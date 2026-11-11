@@ -78,7 +78,8 @@ job() {
   mkdir -p "$P"
   build
 
-  strip=$(mktemp)  # a copy, since the seed's strip strips itself too
+  strip=$B/strip  # a copy, since the seed's strip strips itself too
+  mkdir -p "$B"
   cp "$SEED/bin/$ARCH-linux-cosmo-strip" "$strip"
   find "$P" -type f ! -name 'ape-*' | while read -r f; do
     if is_exe "$f"; then
