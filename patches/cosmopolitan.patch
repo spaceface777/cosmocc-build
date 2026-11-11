@@ -1,0 +1,104 @@
+--- a/third_party/libcxx/__type_traits/add_lvalue_reference.h
++++ b/third_party/libcxx/__type_traits/add_lvalue_reference.h
+@@ -18,7 +18,7 @@
+ 
+ _LIBCPP_BEGIN_NAMESPACE_STD
+ 
+-#if __has_builtin(__add_lvalue_reference)
++#if __has_builtin(__add_lvalue_reference) && !defined(_LIBCPP_COMPILER_GCC)
+ 
+ template <class _Tp>
+ using __add_lvalue_reference_t = __add_lvalue_reference(_Tp);
+--- a/third_party/libcxx/__type_traits/add_pointer.h
++++ b/third_party/libcxx/__type_traits/add_pointer.h
+@@ -20,7 +20,7 @@
+ 
+ _LIBCPP_BEGIN_NAMESPACE_STD
+ 
+-#if !defined(_LIBCPP_WORKAROUND_OBJCXX_COMPILER_INTRINSICS) && __has_builtin(__add_pointer)
++#if !defined(_LIBCPP_WORKAROUND_OBJCXX_COMPILER_INTRINSICS) && __has_builtin(__add_pointer) && !defined(_LIBCPP_COMPILER_GCC)
+ 
+ template <class _Tp>
+ using __add_pointer_t = __add_pointer(_Tp);
+--- a/third_party/libcxx/__type_traits/add_rvalue_reference.h
++++ b/third_party/libcxx/__type_traits/add_rvalue_reference.h
+@@ -18,7 +18,7 @@
+ 
+ _LIBCPP_BEGIN_NAMESPACE_STD
+ 
+-#if __has_builtin(__add_rvalue_reference)
++#if __has_builtin(__add_rvalue_reference) && !defined(_LIBCPP_COMPILER_GCC)
+ 
+ template <class _Tp>
+ using __add_rvalue_reference_t = __add_rvalue_reference(_Tp);
+--- a/third_party/libcxx/__type_traits/decay.h
++++ b/third_party/libcxx/__type_traits/decay.h
+@@ -25,7 +25,7 @@
+ 
+ _LIBCPP_BEGIN_NAMESPACE_STD
+ 
+-#if __has_builtin(__decay)
++#if __has_builtin(__decay) && !defined(_LIBCPP_COMPILER_GCC)
+ template <class _Tp>
+ using __decay_t _LIBCPP_NODEBUG = __decay(_Tp);
+ 
+--- a/third_party/libcxx/__type_traits/remove_all_extents.h
++++ b/third_party/libcxx/__type_traits/remove_all_extents.h
+@@ -18,7 +18,7 @@
+ 
+ _LIBCPP_BEGIN_NAMESPACE_STD
+ 
+-#if __has_builtin(__remove_all_extents)
++#if __has_builtin(__remove_all_extents) && !defined(_LIBCPP_COMPILER_GCC)
+ template <class _Tp>
+ struct remove_all_extents {
+   using type _LIBCPP_NODEBUG = __remove_all_extents(_Tp);
+--- a/third_party/libcxx/__type_traits/remove_extent.h
++++ b/third_party/libcxx/__type_traits/remove_extent.h
+@@ -18,7 +18,7 @@
+ 
+ _LIBCPP_BEGIN_NAMESPACE_STD
+ 
+-#if __has_builtin(__remove_extent)
++#if __has_builtin(__remove_extent) && !defined(_LIBCPP_COMPILER_GCC)
+ template <class _Tp>
+ struct remove_extent {
+   using type _LIBCPP_NODEBUG = __remove_extent(_Tp);
+--- a/third_party/libcxx/__type_traits/remove_pointer.h
++++ b/third_party/libcxx/__type_traits/remove_pointer.h
+@@ -17,7 +17,7 @@
+ 
+ _LIBCPP_BEGIN_NAMESPACE_STD
+ 
+-#if !defined(_LIBCPP_WORKAROUND_OBJCXX_COMPILER_INTRINSICS) && __has_builtin(__remove_pointer)
++#if !defined(_LIBCPP_WORKAROUND_OBJCXX_COMPILER_INTRINSICS) && __has_builtin(__remove_pointer) && !defined(_LIBCPP_COMPILER_GCC)
+ template <class _Tp>
+ struct remove_pointer {
+   using type _LIBCPP_NODEBUG = __remove_pointer(_Tp);
+--- a/libc/stdio/getdelim_unlocked.c
++++ b/libc/stdio/getdelim_unlocked.c
+@@ -44,6 +44,24 @@
+   }
+   if (!*s)
+     *n = 0;
++  if (!f->size) {  // unbuffered (setvbuf _IONBF): read a byte at a time
++    int c;
++    for (i = 0; (c = fgetc_unlocked(f)) != -1;) {
++      if (i + 2 > *n) {
++        if (!(s2 = realloc(*s, (n2 = i + 2 > *n * 2 ? i + 2 : *n * 2)))) {
++          f->state = errno;
++          return -1;
++        }
++        *s = s2;
++        *n = n2;
++      }
++      (*s)[i++] = c;
++      (*s)[i] = 0;
++      if (c == delim)
++        return i;
++    }
++    return i ? (ssize_t)i : -1;
++  }
+   for (i = 0;; i += m) {
+     m = f->end - f->beg;
+     if ((p = memchr(f->buf + f->beg, delim, m)))

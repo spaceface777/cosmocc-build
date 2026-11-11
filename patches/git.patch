@@ -1,0 +1,33 @@
+--- a/exec-cmd.c
++++ b/exec-cmd.c
+@@ -187,6 +187,19 @@
+ }
+ #endif /* HAVE_WPGMPTR */
+ 
++#ifdef __COSMOPOLITAN__
++#include <cosmo.h>
++/*
++ * Resolves the executable path with GetProgramExecutableName(), because
++ * /proc/self/exe names the APE loader rather than git when run through it.
++ */
++static int git_get_exec_path_cosmo(struct strbuf *buf)
++{
++	strbuf_addstr(buf, GetProgramExecutableName());
++	return 0;
++}
++#endif /* __COSMOPOLITAN__ */
++
+ /*
+  * Resolves the absolute path of the current executable.
+  *
+@@ -209,6 +222,10 @@
+ 	 * after the first successful method.
+ 	 */
+ 	if (
++#ifdef __COSMOPOLITAN__
++		git_get_exec_path_cosmo(buf) &&
++#endif /* __COSMOPOLITAN__ */
++
+ #ifdef HAVE_BSD_KERN_PROC_SYSCTL
+ 		git_get_exec_path_bsd_sysctl(buf) &&
+ #endif /* HAVE_BSD_KERN_PROC_SYSCTL */

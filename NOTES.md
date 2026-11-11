@@ -1,0 +1,142 @@
+# Development log
+
+Running notes on problems hit and how they were fixed. These get condensed into the
+README once the build is stable.
+
+## Sources / patches
+- `patches/gcc-portcosmo.patch`: ahgamut/gcc `portcosmo-14.1` (8 commits on top of
+  `releases/gcc-14.1.0`) cherry-picked onto `releases/gcc-16.2.0`, minus its README.
+  Conflicts were trivial:
+  - include lists in c-common.cc, c-opts.cc, constexpr.cc and decl.cc: kept both sides.
+  - `C_COMMON_OBJS` in gcc/Makefile.in: kept the new `c-type-mismatch.o` plus `$(PORTCOSMO_OBJS)`.
+  - cp/module.cc: dropped `INCLUDE_STRING` (the intent of the "remove INCLUDE_STRING" commit).
+  - cp/decl.cc `finish_function`: GCC 16 moved `maybe_save_constexpr_fundef` after the
+    PRE_GENERICIZE plugin callback. The `portcosmo_pre_genericize` hook stays next to
+    that callback, so it now runs before the constexpr save, like plugins do.
+  - To regenerate: clone ahgamut/gcc, fetch tag `releases/gcc-16.2.0`, then
+    `git cherry-pick releases/gcc-14.1.0..portcosmo-14.1`.
+- `patches/binutils-cosmo.patch`: of superconfigure's 51-line `minimal.diff`, only one
+  config.sub line (accept `linux-cosmo`) is still needed for 2.47. The opcodes sigsetjmp
+  and peicode.h hunks were dropped; re-add them only if the build or tests show they are needed.
+
+## Build host
+- Per-arch cosmo outputs (`$ARCH-unknown-cosmo-cc`) are plain Linux ELF, and macOS can't
+  exec them. GCC's configure and driver run them constantly, so the arm64 column builds
+  in a `debian:trixie-slim` arm64 container (Docker Desktop on the Mac), which matches
+  the CI runners. Host deps: ca-certificates curl xz-utils bzip2 unzip patch m4 make git.
+- Fat APE files from cosmocc 4.0.2 run in the container without binfmt_misc (shell fallback).
+- cosmopolitan's Makefile pins its own `.cosmocc/3.9.2`. Overriding `COSMOCC=`,
+  `TOOLCHAIN=` on the make command line works without patches.
+- MiniPC (amd64 column): user isn't in the docker group, so builds run natively on Ubuntu 26.04.
+  m4 is missing there and GMP needs it, so m4 1.4.21 was built into ~/cosmo-work/host
+  (1.4.20 doesn't compile against glibc 2.43's C23 headers).
+
+## Stage1 GCC
+- Passing `--enable-lto` to GCC's top-level configure leaks into MPFR's configure, which then
+  tries to *build itself* with -flto and fails. LTO is on by default, so the flag is omitted.
+- Stage1 GCC 16.2.0 builds cleanly with cosmocc 4.0.2 (GCC 14.1) on the first try, portcosmo
+  patch included. Binutils 2.47 builds without superconfigure's sigsetjmp/peicode hunks.
+
+## Cosmopolitan libc with GCC 16
+- cosmo vendors GCC's intrinsics headers (third_party/{aarch64,intel}), which are tied to the
+  compiler version. GCC 16 removed builtins like `__builtin_aarch64_vget_hi_halfv8bf`. Fix:
+  regenerate them from GCC 16's gcc/config/{aarch64,i386} sources like cosmo's own upgrade.sh
+  does (rewrite includes, add an arch guard), plus `#pragma GCC system_header` instead of the
+  script's per-file warning fixups. Gotcha: only rewrite `.h` names on `#include` lines, never in
+  `#pragma GCC aarch64 "arm_neon.h"`, which registers the NEON builtins. cosmo's hand-edited
+  mm_malloc is kept.
+- libc++ 19 uses GCC's type-transform builtins (`__decay`, `__add_pointer`, `__remove_extent`, ...)
+  in alias templates whenever `__has_builtin()` says so. GCC 16 provides them but can't mangle them
+  in function signatures ("use of built-in trait in function signature; use library traits
+  instead"). patches/cosmopolitan.patch adds `&& !defined(_LIBCPP_COMPILER_GCC)` to those guards,
+  the same idiom libc++ already uses for remove_cvref, so it falls back to the portable versions.
+  Not remove_reference.h: it has no fallback (#error), and it didn't break.
+- New GCC 16 warnings (e.g. -Wdangling-pointer false positives in libc++ streambuf) trip cosmo's
+  -Werror. cosmo's unused user hook `CCFLAGS=-Wno-error` lands after -Werror.
+- The 4.0.2 release had `$ARCH-unknown-cosmo-{ar,nm,strip,...}` symlinks that aren't in
+  tool/cosmocc/bin, so the libc step recreates them.
+
+## LTO
+- Without a linker plugin, collect2 does run lto-wrapper on fat objects named on the command line,
+  but lto1 gets no symbol resolution, so nothing is internalized (e.g. a small helper isn't inlined
+  away). The plugin is needed even for plain objects, not just for archives.
+- liblto_plugin builds only as a static .a on cosmo, and lto-plugin/Makefile then refuses to copy
+  it into gcc/ ("is static, not copying"), so gcc/configure sets HAVE_LTO_PLUGIN=0. Fix: create
+  the `gcc/liblto_plugin.la` marker that configure tests for, and placeholder liblto_plugin.so
+  files for the driver (libexec) and bfd (lib/bfd-plugins).
+- lto-plugin-static.c #includes gcc/lto-plugin/lto-plugin.c and overrides libc's dlopen stubs.
+  It's linked into all binutils via make-time LDFLAGS, after `make configure-host`, so configure
+  tests never see it. Its libiberty refs are satisfied by binutils' own libiberty.
+- With the plugin in place, lto1 failed with "invalid line in the resolution file". Cause: a
+  cosmocc 4.0.2 libc bug. After an fread(), `fscanf("%u %lx %26s %*[^\n]\n")` parses all
+  fields but returns -1. cosmo master is fine (verified with a 10-line repro built against each).
+  So stage1 must not link 4.0.2's libc. The seed now first builds cosmo master's libc (default mode
+  only) with 4.0.2's GCC 14, which is the compiler master expects. That forms "tc0" = 4.0.2
+  compilers + new libc, and stage1 is built with it. Then all 6 libc modes are rebuilt with
+  stage1 GCC 16. This costs about 3 extra minutes, versus a whole extra GCC build.
+
+## Cosmopolitan libc with GCC 16 (cont.)
+- "privileged code referenced unprivileged symbol memcpy/memset" (siginfo2cosmo.o, aarch64):
+  NOT a cosmo/GCC 16 problem. seed() exported CFLAGS=-Os for stage1, and cosmo's make imported
+  it from the environment, so privileged files built at -Os. At -Os GCC's aarch64 backend inlines
+  copies only up to 64 bytes (siginfo is 128). Fix: unset CFLAGS & co. before cosmo's make (no patch).
+- libc uses cosmo's standard build flags (no -O3/LTO overrides; tried, see below). Never pass
+  flags via env CFLAGS: cosmo's make imports them after its per-file pins and overrides them.
+- libc is NOT built with LTO bytecode. With a working plugin, GCC always loads it and LTO-links
+  every IR-carrying archive member, even without -flto, so fat libc objects affect every user.
+  Cosmo isn't LTO-safe: global register variables (libc/sysv/sysv.c: "global register variable
+  follows a function definition") and function/variable symbol aliasing (pthread_cancel.c:
+  "systemfive_cancellable redeclared as variable") both fail in lto1 merging. Fixing that would
+  need per-file -fno-lto patches across cosmo's BUILD.mk files.
+
+## Tool builds (arm64 first)
+- General: tools get CFLAGS/CXXFLAGS/LDFLAGS="-Os -flto=auto -ffat-lto-objects". Cross-archive
+  LTO verified (a helper in a static lib is inlined and an unused function dropped).
+- libtool/gettext probe `$CC -print-prog-name=ld`, which the cosmocc wrapper can't answer, so
+  `LD` is exported. With a GNU ld visible, though, libtool decides it can build shared libs. GCC
+  forces `--enable-shared` on its lto-plugin dir, which then tries `cc -shared` (MiniPC hit this
+  even without LD, via the host's /usr/bin/ld). Fix: GCC's own hook
+  `--enable-linker-plugin-configure-flags=--disable-shared`.
+- GCC stage2 with LTO: lto1 was OOM-killed (8 GB Docker VM) with the big links running in
+  parallel. Fix: `--enable-link-serialization`.
+- Debug info: cosmo's default libc mode is built with -g, so unstripped tool slices are ~4x their
+  code size. apelink only copies loadable segments (upstream's fat make is 1.6 MB), so slices
+  stay unstripped.
+- CMake projects: cmake's find_path/find_library search host /usr/include and /usr/lib, never the
+  compiler's -isystem. libarchive's iconv check failed that way, and on a CI image with -dev
+  packages it would silently pick up glibc bits. cmake_() re-roots all finds to "$SEED;$D" with
+  CMAKE_FIND_ROOT_PATH + mode ONLY.
+- ccache: cosmo ships one include dir for both arches, so `cpuid.h` exists (x86-guarded) on
+  aarch64 and ccache's HAVE_CPUID_H check passes. Fix: pre-seed -DHAVE_CPUID_H=0 on aarch64.
+- CMake: bundled libuv has no cosmo port (also superconfigure issue #49). cosmo has no epoll,
+  inotify or eventfd, so libuv's Linux backend is out. patches/cmake.patch (~60 lines) uses
+  libuv's generic POSIX poll backend for cosmo (CMakeLists + uv/unix.h), and adds cosmo to the
+  existing platform guards for source-specific multicast, if_nametoindex and if_indextoname. The
+  signal-name `switch` hunks from the issue's patch aren't needed (portcosmo handles them). The
+  errno-enum hunk isn't either: since Nov 2025 cosmo master's errnos are constants (commit
+  5ddb5c2ad). Smoke-tested: configure+build+ctest of a C project, `cmake -E tar`, `-E sha256sum`.
+- git 2.56: Makefile knobs only: NO_REGEX=NeedsStartEnd (cosmo regex lacks REG_STARTEND),
+  HAVE_SYNC_FILE_RANGE=, FSMONITOR_DAEMON_BACKEND= FSMONITOR_OS_SETTINGS= (Linux fsmonitor needs
+  inotify), NO_RUST=1 (Rust becomes mandatory in Git 3.0: future maintenance item),
+  RUNTIME_PREFIX=YesPlease (relocatable). Deps zlib, OpenSSL 4.1 and curl 8.23 are built static
+  per job.
+- cosmo master regression: setvbuf(_IONBF) now drops the buffer (size=0), but getdelim() still
+  calls read(fd, buf, f->size), so it reads 0 bytes and reports EOF. This broke git's protocol v2
+  (transport-helper reads the helper with getline on an unbuffered stream; v0/v1 worked).
+  10-line repro: getline after setvbuf(_IONBF) returns -1 on master, works on 4.0.2.
+  patches/cosmopolitan.patch adds a byte-at-a-time path for unbuffered streams. Worth upstreaming.
+- x86_64 libc build: "the call requires 'ifunc', which is not supported by this target"
+  (libc/intrin/memmove.c target_clones). GCC needs --enable-gnu-indirect-function, which
+  superconfigure passes (cosmocc 4.0.2's `gcc -v` shows it). Only affects x86_64 targets.
+- Ops gotcha: `pkill -f "build.sh seed"` over ssh, or a /proc kill loop matching "build.sh", also
+  matches the calling shell's own command line. Use a `[b]uild.sh` pattern.
+- ccache (x86_64): its downloaded zstd adds huf_decompress_amd64.S, which assembles to an empty
+  object under cosmo, and cosmocc's fixupobj rejects that ("missing elf symbol table").
+  -DZSTD_HAS_NOEXECSTACK=OFF makes zstd skip the .S file and define ZSTD_DISABLE_ASM.
+- cosmo's libc/integral/normalize.inc (force-included by cosmocc for compiles, but NOT with -E)
+  #undefs __linux__/__linux, so code sees an unknown "unix". Don't test platform macros with -E.
+- clang-format 22.1.8 only (user decision: drop libexec/clang). patches/llvm.patch (~40 lines):
+  bit.h endian.h for cosmo, Path.inc statvfs f_flag and "is local" (reusing the z/OS
+  conservative branch), and one `error_code != errc` that's ambiguous with cosmo's libc++
+  (made explicit with make_error_condition). Needs python3 on the host. Installed as
+  clang-format-22, plus a clang-format symlink.
