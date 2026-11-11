@@ -170,3 +170,16 @@ README once the build is stable.
 - bsdtar instead of 7-Zip as the "can unpack anything" tool: superconfigure's 7-Zip port is a
   710-line patch over ~30 files, its libarchive port 23 lines (and maybe not needed anymore).
 - bash 5.3 (official bash53-001..020 patches not applied yet).
+- Pipelines #3-#4: the debug-stripping step tried to strip the seed's own `strip` while it ran
+  (text file busy), which is probably also what killed pipeline #2's seeds. Then superseded:
+- -mtiny everywhere instead of stripping: all debug info came from linking cosmo's default-mode
+  libraries (built with -g -ggdb); our own code never had -g. Tiny mode is -Os, no -g, DWARFLESS,
+  -DTINY. Costs: cosmo's minimal crash handler instead of symbolized backtraces, no --strace or
+  --ftrace in our tools, and a few slower string fast paths (x86 small memmove, word-wise strcmp,
+  AVX variants). Thread stacks still get guard pages (tiny just skips a Linux-only vm-saving
+  allocator). tc0 builds only the tiny libc, stage1 links -mtiny, and its *_FOR_BUILD flags are
+  tiny too. tc0's 4.0.2 libraries are deleted, so nothing can link them with master's headers.
+  The seed builds default + tiny modes, cosmo's own tools come from tiny mode, and the shipped
+  default libraries keep -g like upstream. make: 2.5 MB unstripped -> 977 KB stripped -> 730 KB.
+- Pod evictions (Kubernetes "EvictionByEvictionAPI") show up as runner system failures:
+  default retry covers those.

@@ -34,13 +34,15 @@ gcc16_intrinsics() {
 }
 
 # install_cosmo <toolchain>: everything cosmocc has besides compilers and libraries: headers,
-# wrapper scripts, APE loaders, cosmo's own tools, and stub libraries
+# wrapper scripts, APE loaders, cosmo's own tools (tiny mode, like all our programs), and stub
+# libraries
 install_cosmo() {
   t=$1
-  m=$ARCH
-  cosmo "$t" m=$m o/cosmocc.h.txt o/$m/ape/ape.elf o/$m/third_party/ctags/ctags.dbg \
-    $(for x in $COSMO_TOOLS; do echo o/$m/tool/build/$x.dbg; done) \
-    $([ $ARCH != x86_64 ] || echo o/$m/ape/ape.macho)
+  d=$ARCH
+  m=$ARCH-tiny
+  cosmo "$t" m=$d o/cosmocc.h.txt o/$d/ape/ape.elf $([ $ARCH != x86_64 ] || echo o/$d/ape/ape.macho)
+  cosmo "$t" m=$m o/$m/third_party/ctags/ctags.dbg \
+    $(for x in $COSMO_TOOLS; do echo o/$m/tool/build/$x.dbg; done)
   cd "$SRC/cosmopolitan"
 
   # headers
@@ -57,8 +59,8 @@ install_cosmo() {
   mkdir -p "$t/bin"
   cp tool/cosmocc/README.md tool/cosmocc/LICENSE.* "$t/"
   cp -af tool/cosmocc/bin/* ape/ape-m1.c "$t/bin/"
-  cp -f o/$m/ape/ape.elf "$t/bin/ape-$ARCH.elf"
-  [ $ARCH != x86_64 ] || cp -f o/$m/ape/ape.macho "$t/bin/ape-x86_64.macho"
+  cp -f o/$d/ape/ape.elf "$t/bin/ape-$ARCH.elf"
+  [ $ARCH != x86_64 ] || cp -f o/$d/ape/ape.macho "$t/bin/ape-x86_64.macho"
   for x in $COSMO_TOOLS; do
     case $x in
       ar|chmod|compile|cp|echo|gzip|mkdir|package|rm|sha256sum|touch) y=$x.ape ;;
@@ -88,17 +90,19 @@ build() {
   done
 
   # cosmocc 4.0.2's libc has bugs that break GCC 16 (e.g. its fscanf misreads lto1's linker
-  # resolution file), so stage1 links against cosmopolitan master's libc, built first by the
-  # GCC 14 that master expects ("tc0" = cosmocc 4.0.2 compilers + new libc)
+  # resolution file), so stage1 links against cosmopolitan master's libc (tiny mode), built
+  # first by the GCC 14 that master expects ("tc0" = cosmocc 4.0.2 compilers + new libc)
   TC0=$O/$ARCH/tc0
   rm -rf "$TC0"
   cp -a "$BOOT" "$TC0"
+  rm -rf "$TC0"/*-linux-cosmo/lib  # so nothing can link 4.0.2's libc by accident
   libc_src
-  libc_mode "$TC0" "$TC0" ""
+  libc_mode "$TC0" "$TC0" tiny
   install_cosmo "$TC0"
 
   toolchain "$TC0"
-  export CFLAGS="-Os" CXXFLAGS="-Os"
+  export CFLAGS="$TINY" CXXFLAGS="$TINY" LDFLAGS="$TINY"
+  export CFLAGS_FOR_BUILD="$TINY" CXXFLAGS_FOR_BUILD="$TINY" LDFLAGS_FOR_BUILD="$TINY"
   log "stage1 binutils ($ARCH)"
   build_binutils "$SEED" $ARCH-linux-cosmo
   log "stage1 gcc ($ARCH)"
@@ -107,6 +111,7 @@ build() {
   libc_src
   gcc16_intrinsics
   libc_mode "$SEED" "$SEED" ""
+  libc_mode "$SEED" "$SEED" tiny
   install_cosmo "$SEED"
 }
 

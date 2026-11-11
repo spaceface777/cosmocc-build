@@ -18,13 +18,15 @@ that run on Linux, macOS, Windows and the BSDs, on x86_64 and arm64.
 | bsdtar     | libarchive 3.8.11 | also a release asset, to unpack the tarball where the system's unpacker is too old |
 | clang-format | 22.1.8      | also installed as `clang-format-22`. cosmocc 4.0.2's `libexec/clang` (`-mclang`) is intentionally dropped |
 
-Everything the toolchain builds is compiled with `-Os -flto=auto -ffat-lto-objects`.
+Everything the toolchain builds is compiled with `-Os -flto=auto -ffat-lto-objects` and linked
+with cosmopolitan's tiny mode (`-mtiny`: smaller, no debug info; the default-mode libraries that
+ship keep theirs).
 
 ## Usage
 
 ```sh
 ./seed.sh           # bootstrap: cosmocc 4.0.2 -> GCC 16 (stage1) + cosmopolitan libc (default mode)
-./libc.sh <mode>    # the other library modes: tiny | sysv | dbg | optlinux | tinylinux
+./libc.sh <mode>    # the other library modes: sysv | dbg | optlinux | tinylinux
 ./tools/<name>.sh   # gcc | llvm (= clang-format) | cmake | git | ccache | bsdtar | bash | ninja | make
 ./package.sh        # join both architectures into o/cosmocc.tar.xz (and o/bsdtar)
 ```
@@ -49,12 +51,12 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
 
 ## How it works
 
-1. **seed**: cosmocc 4.0.2's GCC 14 first builds cosmopolitan master's libc ("tc0"), then
-   binutils 2.47 + GCC 16 (stage1) against it. Stage1 then rebuilds cosmopolitan libc in all
-   modes, with cosmo's vendored GCC intrinsics headers regenerated from GCC 16.
+1. **seed**: cosmocc 4.0.2's GCC 14 first builds cosmopolitan master's libc in tiny mode
+   ("tc0"), then binutils 2.47 + GCC 16 (stage1) against it. Stage1 then rebuilds the libc's
+   default and tiny modes, with cosmo's vendored GCC intrinsics headers regenerated from GCC 16.
+   The other modes are separate `libc` jobs.
 2. **tools**: every project, including GCC/binutils themselves (both targets), is built by the
-   seed as an `$ARCH` ELF slice, installed in the cosmocc directory layout. Debug info is
-   stripped before upload (apelink doesn't use it).
+   seed as an `$ARCH` ELF slice (`-mtiny`), installed in the cosmocc directory layout.
 3. **package**: merges seed + tools per architecture, and `apelink`s every executable's two
    slices into one fat APE binary.
 

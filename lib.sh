@@ -15,6 +15,10 @@ BOOT=$SRC/cosmocc   # bootstrap toolchain: cosmocc 4.0.2 (fat APE, runs anywhere
 SEED=$O/$ARCH/seed  # stage1 toolchain: GCC 16 + new libc, in cosmocc layout
 LTO="-flto=auto -ffat-lto-objects"  # fat objects: LTO stays optional for whoever links them
 
+# Everything we build links cosmopolitan's tiny mode: -Os, and unlike the default mode no debug
+# info (so the CI artifacts stay small without stripping). The default mode we ship keeps -g.
+TINY="-Os -mtiny"
+
 # make -s: CI logs are capped at 4 MB, so show warnings, errors and progress, not every command
 export LC_ALL=C SOURCE_DATE_EPOCH=0 MAKEINFO=true
 export MAKEFLAGS="-j${J:-$(nproc)} -s"
@@ -62,9 +66,7 @@ key() {
 }
 
 # job <dir> [extra input file...]: (re)create <dir> with the calling script's build(), unless
-# it was already built from identical inputs (see key). Strips debug info from its executables
-# afterwards: apelink only uses their loadable segments and symbols, so the fat APEs come out
-# identical, while the CI artifacts get ~4x smaller. The APE loaders are left as they are.
+# it was already built from identical inputs (see key)
 job() {
   P=$1
   shift
@@ -77,23 +79,7 @@ job() {
   rm -rf "$P"
   mkdir -p "$P"
   build
-
-  strip=$B/strip  # a copy, since the seed's strip strips itself too
-  mkdir -p "$B"
-  cp "$SEED/bin/$ARCH-linux-cosmo-strip" "$strip"
-  find "$P" -type f ! -name 'ape-*' | while read -r f; do
-    if is_exe "$f"; then
-      "$strip" --strip-debug "$f"
-    fi
-  done
-  rm "$strip"
   echo "$K" >"$P/.key"
-}
-
-# is_exe <file>: is it an ELF executable (not an object file or library)?
-is_exe() {
-  [ "$(head -c4 "$1")" = "$(printf '\177ELF')" ] &&
-    [ "$(od -An -tu2 -j16 -N2 "$1" | tr -d ' ')" = 2 ]
 }
 
 # toolchain <dir>: use <dir>'s cosmocc for $ARCH as the host compiler
@@ -235,7 +221,7 @@ tool() {
   mkdir -p "$D"
 
   toolchain "$SEED"
-  export CFLAGS="-Os $LTO" CXXFLAGS="-Os $LTO" LDFLAGS="-Os $LTO -L$D/lib"
+  export CFLAGS="$TINY $LTO" CXXFLAGS="$TINY $LTO" LDFLAGS="$TINY $LTO -L$D/lib"
   export CPPFLAGS="-I$D/include" PKG_CONFIG_PATH="$D/lib/pkgconfig" PKG_CONFIG_LIBDIR="$D/lib/pkgconfig"
 
   log "$T ($ARCH)"

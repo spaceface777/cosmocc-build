@@ -16,6 +16,12 @@ for a in x86_64 aarch64; do
   done
 done
 
+# is_exe <file>: is it an ELF executable (not an object file or library)?
+is_exe() {
+  [ "$(head -c4 "$1")" = "$(printf '\177ELF')" ] &&
+    [ "$(od -An -tu2 -j16 -N2 "$1" | tr -d ' ')" = 2 ]
+}
+
 # is_slice <file>: an executable to join into a fat APE? (the APE loaders ship as they are)
 is_slice() {
   case $1 in

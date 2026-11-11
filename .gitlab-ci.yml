@@ -51,7 +51,7 @@ libc:
   parallel:
     matrix:
       - RUNNER: [image-build, image-build-arm64]
-        MODE: [tiny, sysv, dbg, optlinux, tinylinux]
+        MODE: [sysv, dbg, optlinux, tinylinux]
   tags: [$RUNNER]
   needs: [seed]
   script: ./libc.sh $MODE

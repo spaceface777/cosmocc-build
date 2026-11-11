@@ -1,6 +1,6 @@
 #!/bin/sh
-# libc job: build one of cosmopolitan's other library modes (tiny, sysv, dbg, optlinux,
-# tinylinux; the seed builds the default one) with the seed compiler, into $O/$ARCH/libc/<mode>.
+# libc job: build one of cosmopolitan's other library modes (sysv, dbg, optlinux, tinylinux;
+# the seed builds the default and tiny ones) with the seed compiler, into $O/$ARCH/libc/<mode>.
 # Only the package needs these, so they build in parallel with the tools.
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
