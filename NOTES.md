@@ -183,3 +183,5 @@ README once the build is stable.
   default libraries keep -g like upstream. make: 2.5 MB unstripped -> 977 KB stripped -> 730 KB.
 - Pod evictions (Kubernetes "EvictionByEvictionAPI") show up as runner system failures:
   default retry covers those.
+- Stage1 must pass -mtiny as part of CC/CXX: GMP checks CC_FOR_BUILD without CFLAGS_FOR_BUILD,
+  and with tc0's 4.0.2 default-mode libraries deleted, a plain link fails (by design).

@@ -180,7 +180,7 @@ build_binutils() {
     --disable-sim --disable-gprof --disable-gprofng
 
   # cosmo binaries can't dlopen(), see patches/binutils.lto-plugin.c
-  "$CC" $CFLAGS -c -o lto-plugin.o -DBASE_VERSION=\"$(cat "$SRC/gcc/gcc/BASE-VER")\" \
+  $CC $CFLAGS -c -o lto-plugin.o -DBASE_VERSION=\"$(cat "$SRC/gcc/gcc/BASE-VER")\" \
     -I"$SRC/gcc/lto-plugin" -I"$SRC/gcc/include" "$ROOT/patches/binutils.lto-plugin.c"
   make configure-host  # first, so that the plugin object never reaches configure tests
   make LDFLAGS="${LDFLAGS:-} $PWD/lto-plugin.o"

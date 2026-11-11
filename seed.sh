@@ -100,9 +100,10 @@ build() {
   libc_mode "$TC0" "$TC0" tiny
   install_cosmo "$TC0"
 
+  # tiny mode is part of the compiler command, so that it also applies to the programs that
+  # GCC, GMP & co. build and run during the build (they use CC_FOR_BUILD without CFLAGS)
   toolchain "$TC0"
-  export CFLAGS="$TINY" CXXFLAGS="$TINY" LDFLAGS="$TINY"
-  export CFLAGS_FOR_BUILD="$TINY" CXXFLAGS_FOR_BUILD="$TINY" LDFLAGS_FOR_BUILD="$TINY"
+  export CC="$CC $TINY" CXX="$CXX $TINY" CFLAGS="-Os" CXXFLAGS="-Os"
   log "stage1 binutils ($ARCH)"
   build_binutils "$SEED" $ARCH-linux-cosmo
   log "stage1 gcc ($ARCH)"
