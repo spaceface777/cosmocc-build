@@ -1,7 +1,7 @@
-# Every seed/tool job runs once on an amd64 and once on an arm64 runner, and builds that
-# architecture's slice. `package` joins both slices into fat APE binaries and produces the
-# toolchain tarball. Each job caches its own output, which carries a hash of all its inputs
-# (.key), so a job whose inputs didn't change just passes its cached output along.
+# Every seed/libc/tool job runs once on an amd64 and once on an arm64 runner, and builds that
+# architecture's slice. `package` joins both slices into fat APE binaries and the toolchain
+# tarball, and `release` publishes it. Each job caches its own output, which carries a hash of
+# all its inputs (.key), so a job whose inputs didn't change just passes that output along.
 default:
   image: debian:trixie-slim
   before_script:
@@ -9,7 +9,7 @@ default:
     - apt-get install -y --no-install-recommends ca-certificates curl xz-utils bzip2 unzip patch
       m4 make perl cmake python3
 
-stages: [seed, tools, package]
+stages: [seed, build, package, release]
 
 seed:
   stage: seed
@@ -27,11 +27,11 @@ seed:
     expire_in: 1 week
 
 tool:
-  stage: tools
+  stage: build
   parallel:
     matrix:
       - RUNNER: [image-build, image-build-arm64]
-        TOOL: [gcc, llvm, cmake, git, ccache, ninja, make]  # longest first
+        TOOL: [gcc, llvm, cmake, git, ccache, bsdtar, bash, ninja, make]  # longest first
   tags: [$RUNNER]
   needs: [seed]
   timeout: 4h
@@ -43,10 +43,52 @@ tool:
     paths: [o/*/tools/$TOOL]
     expire_in: 1 week
 
+libc:
+  stage: build
+  parallel:
+    matrix:
+      - RUNNER: [image-build, image-build-arm64]
+        MODE: [tiny, sysv, dbg, optlinux, tinylinux]
+  tags: [$RUNNER]
+  needs: [seed]
+  script: ./libc.sh $MODE
+  cache:
+    key: $CI_JOB_NAME_SLUG
+    paths: [o/*/libc/$MODE]
+  artifacts:
+    paths: [o/*/libc/$MODE]
+    expire_in: 1 week
+
 package:
   stage: package
   tags: [image-build]
-  needs: [seed, tool]
+  needs: [seed, libc, tool]
   script: ./package.sh
   artifacts:
-    paths: [o/cosmocc.tar.xz]
+    paths: [o/cosmocc.tar.xz, o/bsdtar]
+    expire_in: 1 week
+
+# A dated release with both files, for every pipeline on the default branch. GitLab has no
+# pre-release flag, so the name says so.
+release:
+  stage: release
+  tags: [image-build]
+  needs: [package]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - V=$(date -u +%Y.%m.%d)-$CI_PIPELINE_IID
+    - URL=$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/cosmocc/$V
+    - for f in cosmocc.tar.xz bsdtar; do
+        curl -fS -H "JOB-TOKEN:$CI_JOB_TOKEN" --upload-file o/$f "$URL/$f";
+      done
+    - >
+      curl -fS -H "JOB-TOKEN:$CI_JOB_TOKEN" -H "Content-Type:application/json"
+      "$CI_API_V4_URL/projects/$CI_PROJECT_ID/releases" -d "{
+      \"tag_name\": \"$V\", \"ref\": \"$CI_COMMIT_SHA\", \"name\": \"cosmocc $V (pre-release)\",
+      \"description\": \"Built by pipeline $CI_PIPELINE_URL from $CI_COMMIT_SHORT_SHA.
+      If your unpacker can't handle the archive's xz filters, use the bsdtar binary:
+      \`chmod +x bsdtar && ./bsdtar -xf cosmocc.tar.xz\`.\",
+      \"assets\": {\"links\": [
+      {\"name\": \"cosmocc.tar.xz\", \"url\": \"$URL/cosmocc.tar.xz\", \"link_type\": \"package\"},
+      {\"name\": \"bsdtar\", \"url\": \"$URL/bsdtar\", \"link_type\": \"package\"}]}}"

@@ -1,7 +1,7 @@
 #!/bin/sh
-# Package job: merge each architecture's seed and tool outputs (later ones override the seed's
+# Package job: merge each architecture's seed, libc and tool outputs (tools override the seed's
 # stage1 compiler), join every executable's x86_64 and aarch64 slices into one fat APE binary,
-# and pack the result as o/cosmocc.tar.xz.
+# smoke-test the result, and pack it as o/cosmocc.tar.xz (plus o/bsdtar, to unpack it with).
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
@@ -11,7 +11,7 @@ rm -rf "$OUT" "$O"/*/merged
 
 for a in x86_64 aarch64; do
   mkdir -p "$O/$a/merged"
-  for t in "$O/$a/seed" "$O/$a"/tools/*; do
+  for t in "$O/$a/seed" "$O/$a"/libc/* "$O/$a"/tools/*; do
     cp -a "$t/." "$O/$a/merged/"
   done
 done
@@ -62,4 +62,29 @@ done
 # drop duplicates and tools that upstream cosmocc doesn't ship either, plus the cache keys
 rm -f "$OUT"/bin/*-gcc-[0-9]* "$OUT"/bin/*-cpp "$OUT"/bin/*-strings "$OUT"/bin/*-gprof "$OUT/.key"
 
-tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cJvf "$O/cosmocc.tar.xz" cosmocc
+# Windows only runs programs named *.exe: give each one in bin/ a hard link with that name
+# (free in the tarball; unpackers that can't make hard links store a copy)
+for f in "$OUT"/bin/*; do
+  if [ "$(head -c2 "$f")" = MZ ]; then
+    ln -L "$f" "$f.exe"
+  fi
+done
+
+# smoke test on this runner: fat binaries, both compilers with LTO, and https (CA bundle)
+log "smoke test"
+t=$(mktemp -d)
+for x in make ninja ccache cmake git bash bsdtar clang-format; do
+  "$OUT/bin/$x" --version | head -1
+done
+printf '#include <stdio.h>\nint main(void) { puts("hello from a fat APE"); }\n' >"$t/hello.c"
+"$OUT/bin/cosmocc" -Os -flto=auto -o "$t/hello" "$t/hello.c"
+"$t/hello"
+"$OUT/bin/git" ls-remote https://github.com/git/git HEAD
+rm -rf "$t"
+
+# xz: BCJ filters for both architectures' code (about 7% smaller); as many threads as fit in
+# half the memory, since -9e needs several hundred MB each
+export XZ_OPT="-T0 --memlimit-compress=50% --x86 --arm64 --lzma2=preset=9e"
+tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cJf "$O/cosmocc.tar.xz" cosmocc
+cp "$OUT/bin/bsdtar" "$O/bsdtar"
+ls -l "$O/cosmocc.tar.xz" "$O/bsdtar"

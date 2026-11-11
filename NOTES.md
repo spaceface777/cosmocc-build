@@ -152,3 +152,21 @@ README once the build is stable.
 - Artifacts: executables are `strip --strip-debug`ped before upload (apelink uses only PT_LOAD
   segments, the symbol table and the .zip section; the APE loaders are left alone).
 - Caching: per-job GitLab cache of the job's own output + .key (see README).
+- Pipeline #2: logs are capped at 4 MB per job. The seed blew through it during its first libc
+  build, both seeds then failed out of sight (cause unknown, the log was already cut). Fixes:
+  `make -s` everywhere (warnings, errors and progress stay), cosmo's terse `V=0` mode (one line
+  per build step, full output on failure), and the five non-default libc modes moved into their
+  own `libc` jobs (~600 KB of log each; only `package` needs them, so they run beside the tools).
+- `.exe`: cosmo itself runs MZ files without the suffix, and inside the toolchain everything is
+  found by its plain name (the gcc driver's cc1/as/ld/collect2, git's libexec helpers). So the
+  plain names stay real files, and bin/ gets `.exe` hard links: symlinks would need Developer Mode
+  or admin rights to unpack on Windows, hard links don't (or become copies).
+- CA certificates: OpenSSL's --openssldir is /zip/usr/share/ssl, i.e. a cosmo binary's own zip.
+  cacert.o (zipobj of curl's dated cacert-*.pem) is linked into just the programs that use TLS:
+  git's curl users (via CURL_LDFLAGS) and cmake/ctest/cpack. curl is built without a CA path
+  (--with-ca-fallback = OpenSSL's default); cmake's own lookup checks $SSL_CERT_FILE/DIR and Linux
+  system bundles first. Verified: a cosmocc program linked with a zipobj object reads
+  /zip/<name>, also with LTO, and apelink carries zip assets into the fat APE.
+- bsdtar instead of 7-Zip as the "can unpack anything" tool: superconfigure's 7-Zip port is a
+  710-line patch over ~30 files, its libarchive port 23 lines (and maybe not needed anymore).
+- bash 5.3 (official bash53-001..020 patches not applied yet).

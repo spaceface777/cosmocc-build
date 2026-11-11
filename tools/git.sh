@@ -3,7 +3,7 @@
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
-USES="git zlib openssl curl"
+USES="git zlib openssl curl cacert"
 
 build() {
   src zlib
@@ -14,13 +14,17 @@ build() {
   make install
 
   dep_openssl
+  dep_cacert
 
+  # no CA path from the build host: use OpenSSL's default, the bundle embedded by cacert.o
   autotools curl --prefix="$D" --disable-shared --with-openssl="$D" --with-zlib="$D" \
-    --without-libpsl --without-brotli --without-zstd --without-libssh2 --without-nghttp2 \
-    --without-libidn2 --disable-ldap --disable-docs --disable-manual
+    --without-ca-bundle --without-ca-path --with-ca-fallback --without-libpsl --without-brotli \
+    --without-zstd --without-libssh2 --without-nghttp2 --without-libidn2 --disable-ldap \
+    --disable-docs --disable-manual
 
   # git builds in-tree, configured by make variables. Things cosmo lacks: REG_STARTEND,
-  # sync_file_range, inotify (fsmonitor). RUNTIME_PREFIX makes it relocatable.
+  # sync_file_range, inotify (fsmonitor). RUNTIME_PREFIX makes it relocatable. CURL_LDFLAGS
+  # only applies to the programs that use curl, which is where the CA bundle is needed.
   src git
   rm -rf "$B/git"
   cp -R "$SRC/git" "$B/git"
@@ -30,7 +34,8 @@ build() {
     SKIP_DASHED_BUILT_INS=YesPlease NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_EXPAT=1 \
     NO_RUST=1 NO_REGEX=NeedsStartEnd HAVE_SYNC_FILE_RANGE= FSMONITOR_DAEMON_BACKEND= \
     FSMONITOR_OS_SETTINGS= CSPRNG_METHOD=getrandom CURL_CONFIG="$D/bin/curl-config" \
-    OPENSSLDIR="$D" ZLIB_PATH="$D" install
+    CURL_LDFLAGS="$("$D/bin/curl-config" --static-libs) $D/cacert.o" OPENSSLDIR="$D" \
+    ZLIB_PATH="$D" install
 }
 
 tool

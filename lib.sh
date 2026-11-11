@@ -1,4 +1,5 @@
-# Shared settings and helpers, sourced by seed.sh, package.sh and tools/*.sh after they set $ROOT.
+# Shared settings and helpers, sourced by every job script (seed.sh, libc.sh, tools/*.sh,
+# package.sh) after it sets $ROOT.
 #
 # Every job builds the slice for the host architecture (ARCH=x86_64|aarch64) under $O, and
 # skips its work when its output's .key file says it was built from identical inputs.
@@ -14,8 +15,9 @@ BOOT=$SRC/cosmocc   # bootstrap toolchain: cosmocc 4.0.2 (fat APE, runs anywhere
 SEED=$O/$ARCH/seed  # stage1 toolchain: GCC 16 + new libc, in cosmocc layout
 LTO="-flto=auto -ffat-lto-objects"  # fat objects: LTO stays optional for whoever links them
 
+# make -s: CI logs are capped at 4 MB, so show warnings, errors and progress, not every command
 export LC_ALL=C SOURCE_DATE_EPOCH=0 MAKEINFO=true
-export MAKEFLAGS="-j${J:-$(nproc)}"
+export MAKEFLAGS="-j${J:-$(nproc)} -s"
 
 log() {
   printf '\033[1m== %s\033[0m\n' "$*"
@@ -37,6 +39,7 @@ src() {
 
     case $2 in
       *.zip) unzip -q -d "$SRC/$n.tmp" "$DL/$n" ;;
+      *.pem) cp "$DL/$n" "$SRC/$n.tmp/${2##*/}" ;;
       *) tar -C "$SRC/$n.tmp" --strip-components=1 -xf "$DL/$n" ;;
     esac
     if [ -f "$ROOT/patches/$n.patch" ]; then
@@ -58,26 +61,35 @@ key() {
   } | sha256sum | cut -d' ' -f1
 }
 
-# fresh <dir> <key>: is <dir> already built from inputs hashing to <key>?
-fresh() {
-  [ "$(cat "$1/.key" 2>/dev/null)" = "$2" ] && log "$1 is up to date"
+# job <dir> [extra input file...]: (re)create <dir> with the calling script's build(), unless
+# it was already built from identical inputs (see key). Strips debug info from its executables
+# afterwards: apelink only uses their loadable segments and symbols, so the fat APEs come out
+# identical, while the CI artifacts get ~4x smaller. The APE loaders are left as they are.
+job() {
+  P=$1
+  shift
+  K=$(key "$0" "$@")
+  if [ "$(cat "$P/.key" 2>/dev/null)" = "$K" ]; then
+    log "$P is up to date"
+    return
+  fi
+
+  rm -rf "$P"
+  mkdir -p "$P"
+  build
+
+  find "$P" -type f ! -name 'ape-*' | while read -r f; do
+    if is_exe "$f"; then
+      "$SEED/bin/$ARCH-linux-cosmo-strip" --strip-debug "$f"
+    fi
+  done
+  echo "$K" >"$P/.key"
 }
 
 # is_exe <file>: is it an ELF executable (not an object file or library)?
 is_exe() {
   [ "$(head -c4 "$1")" = "$(printf '\177ELF')" ] &&
     [ "$(od -An -tu2 -j16 -N2 "$1" | tr -d ' ')" = 2 ]
-}
-
-# shrink <dir>: strip debug info from all ELF executables before they become CI artifacts.
-# apelink only uses their loadable segments and symbols, so the fat APEs come out identical.
-# (The APE loaders are left alone: apelink embeds them verbatim.)
-shrink() {
-  find "$1" -type f ! -name 'ape-*' | while read -r f; do
-    if is_exe "$f"; then
-      "$SEED/bin/$ARCH-linux-cosmo-strip" --strip-debug "$f"
-    fi
-  done
 }
 
 # toolchain <dir>: use <dir>'s cosmocc for $ARCH as the host compiler
@@ -127,6 +139,48 @@ cmake_() {
   cd "$B/$T"
 }
 
+# --- cosmopolitan libc ------------------------------------------------------------------------
+
+# cosmo <toolchain> <make target>...: run cosmopolitan's own build with <toolchain>'s compiler.
+# V=0 prints one line per build step (full output on failure). Its make would import CFLAGS & co.
+# from the environment, overriding cosmo's per-file flags.
+cosmo() {
+  t=$1
+  shift
+  env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS V=0 "$BOOT/bin/make" -C "$SRC/cosmopolitan" \
+    COSMOCC="$BOOT" TOOLCHAIN="$t/bin/$ARCH-linux-cosmo-" CONFIG_TARGET_ARCH= CCFLAGS=-Wno-error "$@"
+}
+
+# libc_src: fresh cosmopolitan sources
+libc_src() {
+  rm -rf "$SRC/cosmopolitan"
+  src cosmopolitan
+}
+
+# libc_mode <toolchain> <dest> <mode>: build one library mode ("" = default) with <toolchain>'s
+# compiler, and install it into <dest>/$ARCH-linux-cosmo/lib/<mode>
+libc_mode() {
+  m=$ARCH${3:+-$3}
+  f="libc/crt/crt.o libc/crt/crtfastmath.o third_party/libcxx/libcxx.a"
+  if [ $ARCH = x86_64 ]; then
+    f="$f ape/ape.lds ape/ape.o ape/ape-no-modify-self.o ape/ape-copy-self.o"
+  else
+    f="$f ape/aarch64.lds"
+  fi
+
+  log "cosmopolitan libc, ${3:-default} mode ($ARCH)"
+  cosmo "$1" m=$m o/$m/cosmopolitan.a $(for x in $f; do echo o/$m/$x; done)
+
+  L=$2/$ARCH-linux-cosmo/lib/$3
+  mkdir -p "$L"
+  cp -f "$SRC/cosmopolitan/o/$m/cosmopolitan.a" "$L/libcosmo.a"
+  for x in $f; do
+    cp -f "$SRC/cosmopolitan/o/$m/$x" "$L/"
+  done
+}
+
+# --- binutils and gcc -------------------------------------------------------------------------
+
 COMMON="--disable-nls --disable-werror --disable-shared --enable-static"
 
 # build_binutils <prefix> <target>: binutils with GCC's LTO plugin linked in statically
@@ -166,7 +220,26 @@ build_gcc() {
   cp gcc/liblto_plugin.la "$1/libexec/gcc/$2/$(cat "$SRC/gcc/gcc/BASE-VER")/liblto_plugin.so"
 }
 
-# dep_openssl: static OpenSSL in $D (for cmake and git)
+# --- tools --------------------------------------------------------------------------------------
+
+# tool: run a tools/<name>.sh job: its build() builds <name> with the seed toolchain into
+# $P=$O/$ARCH/tools/<name> (cosmocc directory layout), with private dependencies in $D
+tool() {
+  T=$(basename "$0" .sh)
+  D=$B/deps-$T
+  rm -rf "$D"
+  mkdir -p "$D"
+
+  toolchain "$SEED"
+  export CFLAGS="-Os $LTO" CXXFLAGS="-Os $LTO" LDFLAGS="-Os $LTO -L$D/lib"
+  export CPPFLAGS="-I$D/include" PKG_CONFIG_PATH="$D/lib/pkgconfig" PKG_CONFIG_LIBDIR="$D/lib/pkgconfig"
+
+  log "$T ($ARCH)"
+  job "$O/$ARCH/tools/$T" "$SEED/.key"  # a new seed rebuilds every tool
+}
+
+# dep_openssl: static OpenSSL in $D. Its default CA bundle is /zip/usr/share/ssl/cert.pem, i.e.
+# inside the executable itself (see dep_cacert); $SSL_CERT_FILE and $SSL_CERT_DIR override it.
 dep_openssl() {
   src openssl
   rm -rf "$B/openssl"
@@ -174,29 +247,13 @@ dep_openssl() {
   cd "$B/openssl"
 
   "$SRC/openssl/Configure" linux-$ARCH no-shared no-asm no-dso no-async no-secure-memory \
-    no-tests no-docs --prefix="$D" --libdir=lib
+    no-tests no-docs --prefix="$D" --libdir=lib --openssldir=/zip/usr/share/ssl
   make install_sw
 }
 
-# tool: run a tools/<name>.sh job, whose build() builds <name> with the seed toolchain into
-# $P=$O/$ARCH/tools/<name> (cosmocc directory layout), with private deps in $D
-tool() {
-  T=$(basename "$0" .sh)
-  P=$O/$ARCH/tools/$T
-  D=$B/deps-$T
-  K=$(key "$0" "$SEED/.key")  # a new seed rebuilds every tool
-  if fresh "$P" "$K"; then
-    return
-  fi
-
-  log "$T ($ARCH)"
-  rm -rf "$P" "$D"
-  mkdir -p "$P" "$D"
-  toolchain "$SEED"
-  export CFLAGS="-Os $LTO" CXXFLAGS="-Os $LTO" LDFLAGS="-Os $LTO -L$D/lib"
-  export CPPFLAGS="-I$D/include" PKG_CONFIG_PATH="$D/lib/pkgconfig" PKG_CONFIG_LIBDIR="$D/lib/pkgconfig"
-  build
-
-  shrink "$P"
-  echo "$K" >"$P/.key"
+# dep_cacert: $D/cacert.o, which embeds Mozilla's CA bundle (as curl distributes it) as
+# /zip/usr/share/ssl/cert.pem in every program it's linked into
+dep_cacert() {
+  src cacert
+  "$SEED/bin/zipobj" -a $ARCH -N usr/share/ssl/cert.pem -o "$D/cacert.o" "$SRC"/cacert/*.pem
 }

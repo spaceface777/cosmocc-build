@@ -14,6 +14,8 @@ that run on Linux, macOS, Windows and the BSDs, on x86_64 and arm64.
 | ccache     | 4.14.3           | |
 | CMake      | 4.4.5            | libuv ported to its POSIX backend (`patches/cmake.patch`) |
 | git        | 2.56.1           | with HTTPS (curl 8.23 + OpenSSL 4.1 + zlib 1.4) |
+| bash       | 5.3              | |
+| bsdtar     | libarchive 3.8.11 | also a release asset, to unpack the tarball where the system's unpacker is too old |
 | clang-format | 22.1.8      | also installed as `clang-format-22`. cosmocc 4.0.2's `libexec/clang` (`-mclang`) is intentionally dropped |
 
 Everything the toolchain builds is compiled with `-Os -flto=auto -ffat-lto-objects`.
@@ -21,15 +23,17 @@ Everything the toolchain builds is compiled with `-Os -flto=auto -ffat-lto-objec
 ## Usage
 
 ```sh
-./seed.sh           # bootstrap: cosmocc 4.0.2 -> GCC 16 (stage1) + cosmopolitan libc
-./tools/<name>.sh   # gcc | llvm (= clang-format) | cmake | git | ccache | ninja | make
-./package.sh        # join both architectures into o/cosmocc.tar.xz
+./seed.sh           # bootstrap: cosmocc 4.0.2 -> GCC 16 (stage1) + cosmopolitan libc (default mode)
+./libc.sh <mode>    # the other library modes: tiny | sysv | dbg | optlinux | tinylinux
+./tools/<name>.sh   # gcc | llvm (= clang-format) | cmake | git | ccache | bsdtar | bash | ninja | make
+./package.sh        # join both architectures into o/cosmocc.tar.xz (and o/bsdtar)
 ```
 
 Each script builds the slice for the host architecture (`ARCH=x86_64|aarch64`, default
-`uname -m`) under `o/` (override with `O=`, parallelism with `J=`). `package.sh` needs the seed
-and tool outputs of *both* architectures in `o/`. In CI (`.gitlab-ci.yml`) every seed/tool job
-runs once on an amd64 and once on an arm64 runner, and `package` collects their artifacts.
+`uname -m`) under `o/` (override with `O=`, parallelism with `J=`). `package.sh` needs the
+outputs of *both* architectures in `o/`. In CI (`.gitlab-ci.yml`) every seed/libc/tool job runs
+once on an amd64 and once on an arm64 runner, `package` collects their artifacts, and on the
+default branch `release` publishes the result as a GitLab release.
 
 Host requirements (Debian/Ubuntu): `ca-certificates curl xz-utils bzip2 unzip patch m4 make perl
 cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 4.0.2 release.
@@ -40,8 +44,8 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
 |---|---|
 | `sources.txt` | every source: name, URL, sha256 |
 | `patches/<name>.*` | changes to source `<name>`, applied when it's unpacked |
-| `lib.sh` | shared settings and helpers (download, configure, cache keys, binutils/gcc recipes) |
-| `seed.sh`, `tools/*.sh`, `package.sh` | one per CI job |
+| `lib.sh` | shared settings and helpers (download, configure, cache keys, libc/binutils/gcc recipes) |
+| `seed.sh`, `libc.sh`, `tools/*.sh`, `package.sh` | one per CI job |
 
 ## How it works
 
@@ -58,5 +62,12 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
 `sources.txt` lines and patches of every source in its `USES` list (tools also include the
 seed's key). Each CI job caches its output, so a job whose key matches skips straight to
 uploading it. `src` refuses sources missing from `USES`, so the key can't silently go stale.
+
+**CA certificates**: OpenSSL (in cmake and git) defaults to Mozilla's CA bundle, embedded in
+the programs that need it (`/zip/usr/share/ssl/cert.pem`, from `sources.txt`'s `cacert`).
+`SSL_CERT_FILE`/`SSL_CERT_DIR` override it; cmake also prefers the usual Linux system bundles.
+
+**Windows**: every program in `bin/` also exists as `<name>.exe` (a hard link), and `bash` is
+included for the wrapper scripts (`cosmocc` & co.).
 
 See `NOTES.md` for the reasoning behind every non-obvious step.
