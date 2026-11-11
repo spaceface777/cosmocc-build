@@ -1,0 +1,25 @@
+# Pinned sources: <name> <url> <sha256>. src() unpacks each into $O/src/<name> and applies
+# patches/<name>.patch if it exists. Bumping a line only invalidates the jobs whose USES list it.
+
+# seed
+cosmocc      https://github.com/jart/cosmopolitan/releases/download/4.0.2/cosmocc-4.0.2.zip                            85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44
+cosmopolitan https://github.com/jart/cosmopolitan/archive/aefad27c09ffda64c6ac64bd69f758e9f9c7b91d.tar.gz              2ad113d1735280479183fee0a6b65159ca1999005a69b6d06cd5ec945e3fa32c
+gcc          https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz                                                  e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e
+gmp          https://gcc.gnu.org/pub/gcc/infrastructure/gmp-6.3.0.tar.bz2                                              ac28211a7cfb609bae2e2c8d6058d66c8fe96434f740cf6fe2e47b000d1c20cb
+mpfr         https://gcc.gnu.org/pub/gcc/infrastructure/mpfr-4.2.2.tar.bz2                                             9ad62c7dc910303cd384ff8f1f4767a655124980bb6d8650fe62c815a231bb7b
+mpc          https://gcc.gnu.org/pub/gcc/infrastructure/mpc-1.3.1.tar.gz                                               ab642492f5cf882b74aa0cb730cd410a81edcdbec895183ce930e706c1c759b8
+binutils     https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz                                                     154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff
+
+# tools
+make         https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz                                                            dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3
+ninja        https://github.com/ninja-build/ninja/archive/refs/tags/v1.13.2.tar.gz                                     974d6b2f4eeefa25625d34da3cb36bdcebe7fbce40f4c16ac0835fd1c0cbae17
+ccache       https://github.com/ccache/ccache/releases/download/v4.14.3/ccache-4.14.3.tar.xz                           e1999132cf7dbce48de7d946b767f3e26ea09adcb5daa4a7103a8fa09ee0637d
+cmake        https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5.tar.gz                              a0c54c88abb8078dd8eccadb717fc6bb194bf18e7d44c86309910288886e04e2
+git          https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz                                    f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
+llvm         https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/llvm-project-22.1.8.src.tar.xz      922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888
+
+# tool dependencies (built static, per job)
+zlib         https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.xz                                     4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c
+zstd         https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz                               eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+openssl      https://github.com/openssl/openssl/releases/download/openssl-4.1.0/openssl-4.1.0.tar.gz                   50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd
+curl         https://github.com/curl/curl/releases/download/curl-8_23_0/curl-8.23.0.tar.xz                             8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5

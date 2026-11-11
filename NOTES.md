@@ -64,7 +64,7 @@ README once the build is stable.
   it into gcc/ ("is static, not copying"), so gcc/configure sets HAVE_LTO_PLUGIN=0. Fix: create
   the `gcc/liblto_plugin.la` marker that configure tests for, and placeholder liblto_plugin.so
   files for the driver (libexec) and bfd (lib/bfd-plugins).
-- lto-plugin-static.c #includes gcc/lto-plugin/lto-plugin.c and overrides libc's dlopen stubs.
+- patches/binutils.lto-plugin.c #includes gcc/lto-plugin/lto-plugin.c and overrides libc's dlopen stubs.
   It's linked into all binutils via make-time LDFLAGS, after `make configure-host`, so configure
   tests never see it. Its libiberty refs are satisfied by binutils' own libiberty.
 - With the plugin in place, lto1 failed with "invalid line in the resolution file". Cause: a
@@ -140,3 +140,15 @@ README once the build is stable.
   conservative branch), and one `error_code != errc` that's ambiguous with cosmo's libc++
   (made explicit with make_error_condition). Needs python3 on the host. Installed as
   clang-format-22, plus a clang-format symlink.
+
+## CI
+- Pipeline #1 (first CI run): both seeds ~20-25 min, gcc ~40 min, llvm ~30, cmake 20-30,
+  git ~20, ninja/make 1-3 (TOOL matrix is ordered by this, longest first). The ~750 MB seed
+  artifacts uploaded fine. ccache failed on both arches:
+  - arm64: ccache's CMake enables dev mode (-Werror) whenever $CI is set, and libc++'s string
+    trips -Werror=null-dereference. Fix: -DCCACHE_DEV_MODE=OFF.
+  - amd64: zstd sets ZSTD_HAS_NOEXECSTACK as a normal variable, so a -D cache entry can't
+    override it. Fix: build zstd 1.5.7 ourselves with ZSTD_NO_ASM=1 (ccache finds it in $D).
+- Artifacts: executables are `strip --strip-debug`ped before upload (apelink uses only PT_LOAD
+  segments, the symbol table and the .zip section; the APE loaders are left alone).
+- Caching: per-job GitLab cache of the job's own output + .key (see README).

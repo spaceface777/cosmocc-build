@@ -1,12 +1,13 @@
 # Every seed/tool job runs once on an amd64 and once on an arm64 runner, and builds that
-# architecture's slice (build.sh picks ARCH from the host). `package` joins both slices into
-# fat APE binaries and produces the toolchain tarball.
+# architecture's slice. `package` joins both slices into fat APE binaries and produces the
+# toolchain tarball. Each job caches its own output, which carries a hash of all its inputs
+# (.key), so a job whose inputs didn't change just passes its cached output along.
 default:
   image: debian:trixie-slim
   before_script:
-    - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends ca-certificates curl xz-utils bzip2 unzip
-      patch m4 make perl cmake python3 >/dev/null
+    - apt-get update
+    - apt-get install -y --no-install-recommends ca-certificates curl xz-utils bzip2 unzip patch
+      m4 make perl cmake python3
 
 stages: [seed, tools, package]
 
@@ -17,7 +18,10 @@ seed:
       - RUNNER: [image-build, image-build-arm64]
   tags: [$RUNNER]
   timeout: 4h
-  script: ./build.sh seed
+  script: ./seed.sh
+  cache:
+    key: $CI_JOB_NAME_SLUG
+    paths: [o/*/seed]
   artifacts:
     paths: [o/*/seed]
     expire_in: 1 week
@@ -27,11 +31,14 @@ tool:
   parallel:
     matrix:
       - RUNNER: [image-build, image-build-arm64]
-        TOOL: [gcc, make, ninja, ccache, cmake, git, llvm]
+        TOOL: [gcc, llvm, cmake, git, ccache, ninja, make]  # longest first
   tags: [$RUNNER]
   needs: [seed]
   timeout: 4h
-  script: ./build.sh tool $TOOL
+  script: ./tools/$TOOL.sh
+  cache:
+    key: $CI_JOB_NAME_SLUG
+    paths: [o/*/tools/$TOOL]
   artifacts:
     paths: [o/*/tools/$TOOL]
     expire_in: 1 week
@@ -40,6 +47,6 @@ package:
   stage: package
   tags: [image-build]
   needs: [seed, tool]
-  script: ./build.sh package
+  script: ./package.sh
   artifacts:
     paths: [o/cosmocc.tar.xz]
