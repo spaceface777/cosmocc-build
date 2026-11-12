@@ -27,7 +27,7 @@ ship keep theirs).
 ```sh
 ./seed.sh           # bootstrap: cosmocc 4.0.2 -> GCC 16 (stage1) + cosmopolitan libc (default mode)
 ./libc.sh <mode>    # the other library modes: sysv | dbg | optlinux | tinylinux
-./tools/<name>.sh   # gcc | llvm (= clang-format) | cmake | git | ccache | bsdtar | bash | ninja | make
+./tools/<name>.sh   # gcc-aarch64 | gcc-x86_64 | llvm (= clang-format) | cmake | git | ccache | bsdtar | bash | ninja | make
 ./package.sh        # join both architectures into o/cosmocc.tar.xz (and o/bsdtar)
 ```
 
@@ -57,6 +57,11 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
    The other modes are separate `libc` jobs.
 2. **tools**: every project, including GCC/binutils themselves (both targets), is built by the
    seed as an `$ARCH` ELF slice (`-mtiny`), installed in the cosmocc directory layout.
+
+   GCC gets built 6 times in total: the two bootstrap (stage1) compilers, one per seed job, and
+   then each of amd64 and arm64 builds two compilers: one that produces native binaries for its
+   own architecture, and one that is a cross compiler for the other. These four are separate
+   jobs (`gcc-aarch64`, `gcc-x86_64` on each runner).
 3. **package**: merges seed + tools per architecture, and `apelink`s every executable's two
    slices into one fat APE binary.
 

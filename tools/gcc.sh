@@ -1,6 +1,7 @@
 #!/bin/sh
-# GCC + binutils for both targets, i.e. the toolchain itself, built by the seed with LTO.
-# (gcc's configure needs its target's as/ld, so the two can't be separate jobs.)
+# GCC + binutils for one target, i.e. half of the toolchain, built by the seed with LTO. Run it as
+# gcc-aarch64.sh or gcc-x86_64.sh (symlinks to this file), so that the two targets are separate,
+# parallel jobs. (gcc's configure needs its target's as/ld, so those two can't be split.)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
@@ -12,10 +13,14 @@ build() {
     ln -sfn ../$p "$SRC/gcc/$p"
   done
 
-  for t in aarch64 x86_64; do
-    build_binutils "$P" $t-linux-cosmo
-    build_gcc "$P" $t-linux-cosmo
-  done
+  t=${T#gcc-}-linux-cosmo
+  build_binutils "$P" $t
+  build_gcc "$P" $t
 }
+
+case $0 in
+  *gcc-*.sh) ;;
+  *) echo "run this as tools/gcc-<target>.sh" >&2; exit 1 ;;
+esac
 
 tool
