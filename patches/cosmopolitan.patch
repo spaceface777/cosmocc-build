@@ -175,3 +175,62 @@
    }
  
    // finish up arguments
+--- a/libc/sysv/syscalls.sh
++++ b/libc/sysv/syscalls.sh
+@@ -233,7 +233,7 @@
+ scall	sys_epoll_create	0xfffffffffffff0d5	0xfff	globl hidden
+ scall	sys_epoll_wait		0xfffffffffffff8e8	0xfff	globl hidden
+ scall	sys_epoll_ctl		0xfffffffffffff0e9	0x015	globl hidden
+-scall	sys_getdents		0x18606311020c40d9	0x03d	globl hidden # use opendir/readdir; four args b/c xnu, getdirentries on xnu, 32-bit on xnu/freebsd, a.k.a. getdents64 on linux, 64-bit on openbsd
++scall	sys_getdents		0x18606311021580d9	0x03d	globl hidden # use opendir/readdir; four args b/c xnu, getdirentries64 on xnu, 32-bit on freebsd, a.k.a. getdents64 on linux, 64-bit on openbsd
+ scall	sys_set_tid_address	0xfffffffffffff0da	0x060	globl # no wrapper
+ scall	sys_restart_syscall	0xfffffffffffff0db	0x080	globl # no wrapper
+ scall	sys_semtimedop		0xfffffffffffff0dc	0x0c0	globl # no wrapper
+--- a/libc/sysv/calls/sys_getdents.S
++++ b/libc/sysv/calls/sys_getdents.S
+@@ -1,2 +1,2 @@
+ #include "libc/sysv/macros.internal.h"
+-.scall sys_getdents,0x18606311020c40d9,61,196,272,globl,hidden
++.scall sys_getdents,0x18606311021580d9,61,344,272,globl,hidden
+--- a/libc/stdio/dirstream.c
++++ b/libc/stdio/dirstream.c
+@@ -117,8 +117,21 @@
+ };
+ 
+ /**
+- * FreeBSD getdents() and XNU getdirentries() ABI.
++ * XNU getdirentries64() ABI. (The old getdirentries() returns zeroed
++ * records on some file systems, e.g. OpenZFS, so readdir() never ends.)
+  */
++struct dirent_xnu {
++  uint64_t d_ino;
++  uint64_t d_seekoff;
++  uint16_t d_reclen;
++  uint16_t d_namlen;
++  uint8_t d_type;
++  char d_name[1024];
++};
++
++/**
++ * FreeBSD getdents() ABI.
++ */
+ struct dirent_bsd {
+   uint32_t d_fileno;
+   uint16_t d_reclen;
+@@ -568,6 +581,16 @@
+     size_t n =
+         MIN(nbsd->d_namlen, MIN(sizeof(ent->d_name) - 1, sizeof(nbsd->d_name)));
+     memcpy(ent->d_name, nbsd->d_name, n);
++    ent->d_name[n] = 0;
++  } else if (IsXnu()) {
++    struct dirent_xnu *xnu = (struct dirent_xnu *)(dir->buf + dir->buf_pos);
++    dir->buf_pos += xnu->d_reclen;
++    ent = &dir->ent;
++    ent->d_ino = xnu->d_ino;
++    ent->d_off = dir->offset++;
++    ent->d_type = xnu->d_type;
++    size_t n = MIN(xnu->d_namlen, sizeof(ent->d_name) - 1);
++    memcpy(ent->d_name, xnu->d_name, n);
+     ent->d_name[n] = 0;
+   } else {
+     struct dirent_bsd *bsd = (struct dirent_bsd *)(dir->buf + dir->buf_pos);

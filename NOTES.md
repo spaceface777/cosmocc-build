@@ -216,6 +216,19 @@ README once the build is stable.
   aarch64 libgcov.a: aarch64 binary (run through ape-m1) wrote obj/.aarch64/p.gcda with counts,
   and `-fprofile-use -Werror=missing-profile -Werror=coverage-mismatch` read it. x86_64 is
   covered by package.sh's smoke test on the amd64 runner.
-- Unrelated, found on the way: `*-linux-cosmo-nm` hangs on every object file on macOS arm64
-  (fine on Linux; --version, ar, readelf, objdump fine on macOS). Not investigated yet.
+
+## readdir() on macOS + OpenZFS
+- Found while testing PGO: `nm` and `ar rcs` hung (100% CPU) on macOS arm64 for any object, on
+  the ZFS volume /Volumes/Shared; fine on Linux, and `nm --target=elf64-littleaarch64` worked.
+  Sampling + the slice's symbols: bfd's plugin search (build_plugin_list, inlined into
+  try_load_plugin) looping over lib/bfd-plugins. Cause: cosmo's readdir() on XNU uses the legacy
+  getdirentries() (syscall 196), which on OpenZFS returns a buffer of zeroed records
+  (d_reclen 0), so readdir() returns empty names forever. Same with cosmocc 4.0.2's libc; APFS is
+  fine either way. Affects anything that lists a directory on such a file system (make's
+  wildcards, cmake globs, git, ...), not just binutils.
+- Fix (patches/cosmopolitan.patch): XNU uses getdirentries64() (syscall 344, what Apple's libc
+  uses; same four arguments) and its 64-bit `struct direntry` records. Tested on the Mac by
+  linking the patched dirstream.c + sys_getdents.S into test programs (aarch64): correct
+  entries on ZFS and APFS, and 602/602 entries for a 600-file directory (many buffer refills).
+  Worth sending upstream.
 
