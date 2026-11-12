@@ -104,6 +104,22 @@
      if ((p = memchr(f->buf + f->beg, delim, m)))
 --- a/tool/cosmocc/bin/cosmocc
 +++ b/tool/cosmocc/bin/cosmocc
+@@ -420,13 +420,13 @@
+ CRT_X86_64="$LIB_X86_64/ape.o $LIB_X86_64/$CRT.o"
+ CPPFLAGS_X86_64="$CPPFLAGS $REDZONE"
+ CFLAGS_X86_64="$CFLAGS $TLSFLAG"
+-LDFLAGS_X86_64="$LDFLAGS -L$LIB_X86_64 -L$BIN/../x86_64-linux-cosmo/lib -Wl,-T,$LIB_X86_64/ape.lds -Wl,-z,common-page-size=4096 -Wl,-z,max-page-size=16384"
++LDFLAGS_X86_64="$LDFLAGS $REDZONE $TLSFLAG -L$LIB_X86_64 -L$BIN/../x86_64-linux-cosmo/lib -Wl,-T,$LIB_X86_64/ape.lds -Wl,-z,common-page-size=4096 -Wl,-z,max-page-size=16384"
+ LDLIBS_X86_64="-lcosmo"
+ 
+ CRT_AARCH64="$LIB_AARCH64/$CRT.o"
+ CPPFLAGS_AARCH64="$CPPFLAGS -fsigned-char"
+ CFLAGS_AARCH64="$CFLAGS -ffixed-x18 -ffixed-x28"
+-LDFLAGS_AARCH64="$LDFLAGS -L$LIB_AARCH64 -L$BIN/../aarch64-linux-cosmo/lib -Wl,-T,$LIB_AARCH64/aarch64.lds -Wl,-z,common-page-size=16384 -Wl,-z,max-page-size=16384"
++LDFLAGS_AARCH64="$LDFLAGS -ffixed-x18 -ffixed-x28 -fsigned-char -L$LIB_AARCH64 -L$BIN/../aarch64-linux-cosmo/lib -Wl,-T,$LIB_AARCH64/aarch64.lds -Wl,-z,common-page-size=16384 -Wl,-z,max-page-size=16384"
+ LDLIBS_AARCH64="-lcosmo"
+ 
+ if [ x"$OPT" != x"-Os" ] &&
 @@ -441,6 +441,14 @@
    LDLIBS_X86_64="-lcxx ${LDLIBS_X86_64}"
    LDLIBS_AARCH64="-lcxx ${LDLIBS_AARCH64}"
@@ -234,3 +250,24 @@
      ent->d_name[n] = 0;
    } else {
      struct dirent_bsd *bsd = (struct dirent_bsd *)(dir->buf + dir->buf_pos);
+--- a/libc/dlopen/dlopen.c
++++ b/libc/dlopen/dlopen.c
+@@ -494,9 +494,6 @@ static uint8_t *movimm(uint8_t p[static 16], int reg, uint64_t val) {
+ static void *foreign_thunk_sysv(void *func) {
+   uint8_t *code, *p;
+ #ifdef __x86_64__
+-  // it is no longer needed
+-  if (1)
+-    return func;
+   // movabs $func,%rax
+   // movabs $foreign_tramp,%r10
+   // jmp *%r10
+@@ -666,7 +663,7 @@ static bool foreign_setup(void) {
+     return false;  // if elf_exec() returns, it failed
+   }
+ #ifdef __x86_64__
+-  __foreign.tib = __get_tls();
++  __asm__("movabsq\t%%fs:0, %0" : "=r"(__foreign.tib));
+   __set_tls(cosmo_tib);
+ #endif
+   __foreign.dlopen = foreign_thunk_sysv(__foreign.dlopen);
