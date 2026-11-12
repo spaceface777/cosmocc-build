@@ -206,8 +206,12 @@ README once the build is stable.
 - tlscc (which every x86_64 compile goes through) compiles to $TMPDIR/tlscc-<random>.s, so GCC
   named the .gcda files (and other auxiliary outputs: -save-temps, -gsplit-dwarf) after that
   temporary file, i.e. x86_64 PGO could never find its profiles. patches/cosmopolitan.patch makes
-  tlscc pass `-dumpbase <output> -dumpbase-ext <its extension>` (unless given, not for clang),
-  which gives exactly GCC's own names (obj/p.o -> obj/p.gcda).
+  tlscc pass `-dumpdir "" -dumpbase <output> -dumpbase-ext <its extension>` (unless -dumpdir or
+  -dumpbase are given; not for clang), which gives exactly GCC's own names (obj/p.o ->
+  $PWD/obj/p.gcda). Without the empty -dumpdir, an output without a directory (`-c hello.c`)
+  still got the temporary .s file's directory: pipeline #14's smoke test caught that.
+- Then verified both runtimes: the Mac ran the fat binary's aarch64 slice (.aarch64/hello.gcda),
+  MiniPC its x86_64 slice (hello.gcda, with GCOV_PREFIX since the build path was the Mac's).
 - Tested on the Mac with pipeline #10's toolchain + patched wrappers/tlscc + pipeline #12's
   aarch64 libgcov.a: aarch64 binary (run through ape-m1) wrote obj/.aarch64/p.gcda with counts,
   and `-fprofile-use -Werror=missing-profile -Werror=coverage-mismatch` read it. x86_64 is

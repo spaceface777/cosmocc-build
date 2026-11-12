@@ -140,7 +140,7 @@
    int input_count = 0;
    const char *output = 0;
    const char *language = 0;
-+  bool has_dumpbase = false;
++  bool has_dumpname = false;
    struct Strings compile_args = {0};
    struct Strings assemble_args = {0};
    for (int i = optind; i < argc; ++i) {
@@ -148,27 +148,30 @@
      } else if (IsJoinArg(argv[i])) {
        if (i + 1 >= argc)
          Die(prog, "missing join argument");
-+      if (!strcmp(argv[i], "-dumpbase"))
-+        has_dumpbase = true;
++      if (!strcmp(argv[i], "-dumpbase") || !strcmp(argv[i], "-dumpdir"))
++        has_dumpname = true;
        AppendString(&compile_args, argv[i]);
        AppendString(&assemble_args, argv[i]);
        ++i;
-@@ -390,6 +393,18 @@
+@@ -388,6 +391,21 @@
+     AppendString(&assemble_args, "-Wno-unused-command-line-argument");
+     // suppress all due to mysterious "inconsistent use of MD5 checksums"
      AppendString(&assemble_args, "-Wa,--no-warn");
-   }
- 
++  }
++
 +  // name auxiliary outputs (e.g. the .gcda files of -fprofile-generate)
 +  // after the object file, like the compiler does, rather than asm_path
-+  if (!has_dumpbase && !strstr(argv[optind], "clang")) {
++  // (whose directory would also become the -dumpdir)
++  if (!has_dumpname && !strstr(argv[optind], "clang")) {
 +    const char *ext = strrchr(output, '.');
++    AppendString(&compile_args, "-dumpdir");
++    AppendString(&compile_args, "");
 +    AppendString(&compile_args, "-dumpbase");
 +    AppendString(&compile_args, output);
 +    if (ext && !strchr(ext, '/')) {
 +      AppendString(&compile_args, "-dumpbase-ext");
 +      AppendString(&compile_args, ext);
 +    }
-+  }
-+
+   }
+ 
    // finish up arguments
-   AppendString(&compile_args, "-mno-red-zone");
-   AppendString(&compile_args, "-mno-tls-direct-seg-refs");
