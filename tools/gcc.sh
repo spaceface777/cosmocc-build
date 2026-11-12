@@ -19,10 +19,11 @@ build() {
 
   # libgcov, the runtime of -fprofile-generate and --coverage. It's a target library like the libc,
   # so the runner of its own architecture builds it, with the seed's cosmocc and cosmo's headers.
-  # (We need none of the rest of libgcc: cosmopolitan has its own runtime.)
+  # (We need none of the rest of libgcc: cosmopolitan has its own runtime.) GCC's headers need C23
+  # (bool), which overrides the wrapper's -std=gnu17.
   if [ $t = $ARCH-linux-cosmo ]; then
     make configure-target-libgcc
-    make -C $t/libgcc libgcov.a CC="$SEED/bin/$ARCH-unknown-cosmo-cc" INHIBIT_LIBC_CFLAGS=
+    make -C $t/libgcc libgcov.a CC="$SEED/bin/$ARCH-unknown-cosmo-cc -std=gnu23" INHIBIT_LIBC_CFLAGS=
     cp $t/libgcc/libgcov.a "$P/$t/lib/"
   fi
 }
