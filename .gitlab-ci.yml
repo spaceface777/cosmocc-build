@@ -51,15 +51,15 @@ libc:
   parallel:
     matrix:
       - RUNNER: [image-build, image-build-arm64]
-        MODE: [sysv, dbg, optlinux, tinylinux]
+        LIBC_MODE: [sysv, dbg, optlinux, tinylinux]  # not MODE: cosmo's make would take that one
   tags: [$RUNNER]
   needs: [seed]
-  script: ./libc.sh $MODE
+  script: ./libc.sh $LIBC_MODE
   cache:
     key: $CI_JOB_NAME_SLUG
-    paths: [o/*/libc/$MODE]
+    paths: [o/*/libc/$LIBC_MODE]
   artifacts:
-    paths: [o/*/libc/$MODE]
+    paths: [o/*/libc/$LIBC_MODE]
     expire_in: 1 week
 
 package:
