@@ -230,5 +230,7 @@ README once the build is stable.
   uses; same four arguments) and its 64-bit `struct direntry` records. Tested on the Mac by
   linking the patched dirstream.c + sys_getdents.S into test programs (aarch64): correct
   entries on ZFS and APFS, and 602/602 entries for a 600-file directory (many buffer refills).
+  Same for x86_64 under Rosetta (`arch -x86_64 bin/ape-x86_64.macho test.elf`), where the old
+  libc loops too.
   Worth sending upstream.
 
