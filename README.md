@@ -6,7 +6,7 @@ that run on Linux, macOS, Windows and the BSDs, on x86_64 and arm64.
 
 | what       | version          | notes |
 |------------|------------------|-------|
-| GCC        | 16.2.0           | + ahgamut's `-fportcosmo` (`patches/gcc.patch`), C/C++ for x86_64 + aarch64 |
+| GCC        | 16.2.0           | + ahgamut's `-fportcosmo` (`patches/gcc.patch`), C/C++ for x86_64 + aarch64, PGO and gcov (libgcov) |
 | binutils   | 2.47             | GCC's LTO plugin linked in statically (`patches/binutils.lto-plugin.c`) |
 | libc       | cosmopolitan `aefad27c0` | standard cosmo build flags, all 6 library modes |
 | GNU make   | 4.4.1            | |
@@ -73,6 +73,14 @@ uploading it. `src` refuses sources missing from `USES`, so the key can't silent
 **CA certificates**: OpenSSL (in cmake and git) defaults to Mozilla's CA bundle, embedded in
 the programs that need it (`/zip/usr/share/ssl/cert.pem`, from `sources.txt`'s `cacert`).
 `SSL_CERT_FILE`/`SSL_CERT_DIR` override it; cmake also prefers the usual Linux system bundles.
+
+**PGO / coverage**: `-fprofile-generate`, `-fprofile-use`, `--coverage` & co. work with
+`cosmocc` and the cross compilers. Each `gcc-<target>` job on that target's own runner also builds
+`libgcov.a` (the profiling runtime), and the wrappers link it before `-lcosmo`. Compile with `-c`,
+as build systems do: profiles are named after the object files, and a one-step
+`cosmocc -o prog prog.c` uses random temporary ones. A training run only profiles the slice that
+ran (`foo.gcda` for x86_64, `.aarch64/foo.gcda` for aarch64), so train on both architectures to
+optimize both; a slice without a profile is just built without one.
 
 **Windows**: every program in `bin/` also exists as `<name>.exe` (a hard link), and `bash` is
 included for the wrapper scripts (`cosmocc` & co.).

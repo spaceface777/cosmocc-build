@@ -185,3 +185,20 @@ README once the build is stable.
   default retry covers those.
 - Stage1 must pass -mtiny as part of CC/CXX: GMP checks CC_FOR_BUILD without CFLAGS_FOR_BUILD,
   and with tc0's 4.0.2 default-mode libraries deleted, a plain link fails (by design).
+
+## PGO
+- cosmocc 4.0.2 had no working PGO: it ships gcov/gcov-tool/gcov-dump but no libgcov.a, so
+  `-fprofile-generate` fails to link (`cannot find -lgcov`; verified with pipeline #10's build too).
+  Cosmo's libc has weak no-op `__gcov_*` stubs (libc/intrin/gcov.S) "to unbreak build if GCOV flags
+  are passed".
+- GCC's LINK_COMMAND_SPEC adds `-lgcov` even with -nostdlib, but after %o, i.e. after the
+  wrapper's -lcosmo: the stubs would satisfy every reference and libgcov would never be pulled in.
+  So patches/cosmopolitan.patch makes cosmocc/cosmocross put -lgcov before -lcosmo when they see a
+  profiling flag (libgcov's own libc references then resolve from the -lcosmo after it).
+- libgcov.a: with --without-headers, gcc's configure sets inhibit_libc, which compiles libgcov to
+  nothing. So the gcc-<target> job on the target's own runner configures libgcc and makes only
+  libgcov.a, with INHIBIT_LIBC_CFLAGS= and CC= the seed's $ARCH-unknown-cosmo-cc (cosmo's headers,
+  plus tlscc/fixupobj, which x86_64 code linked into cosmo programs needs). The rest of libgcc
+  isn't needed: cosmopolitan has its own runtime (compiler-rt).
+- Not testable on the Mac: configure runs the seed's test programs, which are plain aarch64 ELF.
+

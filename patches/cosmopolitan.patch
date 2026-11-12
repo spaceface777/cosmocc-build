@@ -102,3 +102,35 @@
    for (i = 0;; i += m) {
      m = f->end - f->beg;
      if ((p = memchr(f->buf + f->beg, delim, m)))
+--- a/tool/cosmocc/bin/cosmocc
++++ b/tool/cosmocc/bin/cosmocc
+@@ -441,6 +441,14 @@
+   LDLIBS_X86_64="-lcxx ${LDLIBS_X86_64}"
+   LDLIBS_AARCH64="-lcxx ${LDLIBS_AARCH64}"
+ fi
++
++# GCC's driver appends -lgcov after -lcosmo, whose no-op __gcov_* stubs would win: link it first
++case " $* " in
++  *" -fprofile-arcs "*|*" -fprofile-generate"*|*" --coverage "*|*" -fcondition-coverage "*|*" -fpath-coverage "*)
++    LDLIBS_X86_64="-lgcov ${LDLIBS_X86_64}"
++    LDLIBS_AARCH64="-lgcov ${LDLIBS_AARCH64}"
++    ;;
++esac
+ 
+ if [ $MCOSMO -eq 1 ]; then
+   CPPFLAGS_X86_64="${CPPFLAGS_X86_64} -D_COSMO_SOURCE"
+--- a/tool/cosmocc/bin/cosmocross
++++ b/tool/cosmocc/bin/cosmocross
+@@ -135,6 +135,12 @@
+ else
+   CFLAGS="$CFLAGS -std=gnu17 -Wno-implicit-int"
+ fi
++# GCC's driver appends -lgcov after -lcosmo, whose no-op __gcov_* stubs would win: link it first
++case " $* " in
++  *" -fprofile-arcs "*|*" -fprofile-generate"*|*" --coverage "*|*" -fcondition-coverage "*|*" -fpath-coverage "*)
++    LDLIBS="-lgcov $LDLIBS"
++    ;;
++esac
+ 
+ PAGESZ=4096
+ if [ x"$ARCH" = x"x86_64" ]; then

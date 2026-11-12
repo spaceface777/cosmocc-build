@@ -76,7 +76,7 @@ for f in "$OUT"/bin/*; do
   fi
 done
 
-# smoke test on this runner: fat binaries, both compilers with LTO, and https (CA bundle)
+# smoke test on this runner: fat binaries, both compilers with LTO, PGO, and https (CA bundle)
 log "smoke test"
 t=$(mktemp -d)
 for x in make ninja ccache cmake git bash bsdtar clang-format; do
@@ -85,6 +85,14 @@ done
 printf '#include <stdio.h>\nint main(void) { puts("hello from a fat APE"); }\n' >"$t/hello.c"
 "$OUT/bin/cosmocc" -Os -flto=auto -o "$t/hello" "$t/hello.c"
 "$t/hello"
+(
+  cd "$t"
+  "$OUT/bin/cosmocc" -O2 -fprofile-generate -c hello.c
+  "$OUT/bin/cosmocc" -fprofile-generate -o hello hello.o
+  ./hello
+  ls hello.gcda  # x86_64 profile; this runner ran that slice
+  "$OUT/bin/cosmocc" -O2 -fprofile-use -c hello.c
+)
 "$OUT/bin/git" ls-remote https://github.com/git/git HEAD
 rm -rf "$t"
 
