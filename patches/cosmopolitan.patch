@@ -134,3 +134,41 @@
  
  PAGESZ=4096
  if [ x"$ARCH" = x"x86_64" ]; then
+--- a/tool/build/tlscc.c
++++ b/tool/build/tlscc.c
+@@ -269,6 +269,7 @@
+   int input_count = 0;
+   const char *output = 0;
+   const char *language = 0;
++  bool has_dumpbase = false;
+   struct Strings compile_args = {0};
+   struct Strings assemble_args = {0};
+   for (int i = optind; i < argc; ++i) {
+@@ -301,6 +302,8 @@
+     } else if (IsJoinArg(argv[i])) {
+       if (i + 1 >= argc)
+         Die(prog, "missing join argument");
++      if (!strcmp(argv[i], "-dumpbase"))
++        has_dumpbase = true;
+       AppendString(&compile_args, argv[i]);
+       AppendString(&assemble_args, argv[i]);
+       ++i;
+@@ -390,6 +393,18 @@
+     AppendString(&assemble_args, "-Wa,--no-warn");
+   }
+ 
++  // name auxiliary outputs (e.g. the .gcda files of -fprofile-generate)
++  // after the object file, like the compiler does, rather than asm_path
++  if (!has_dumpbase && !strstr(argv[optind], "clang")) {
++    const char *ext = strrchr(output, '.');
++    AppendString(&compile_args, "-dumpbase");
++    AppendString(&compile_args, output);
++    if (ext && !strchr(ext, '/')) {
++      AppendString(&compile_args, "-dumpbase-ext");
++      AppendString(&compile_args, ext);
++    }
++  }
++
+   // finish up arguments
+   AppendString(&compile_args, "-mno-red-zone");
+   AppendString(&compile_args, "-mno-tls-direct-seg-refs");

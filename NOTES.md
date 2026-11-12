@@ -200,5 +200,18 @@ README once the build is stable.
   libgcov.a, with INHIBIT_LIBC_CFLAGS= and CC= the seed's $ARCH-unknown-cosmo-cc (cosmo's headers,
   plus tlscc/fixupobj, which x86_64 code linked into cosmo programs needs). The rest of libgcc
   isn't needed: cosmopolitan has its own runtime (compiler-rt).
-- Not testable on the Mac: configure runs the seed's test programs, which are plain aarch64 ELF.
+- Not buildable on the Mac: configure runs the seed's test programs, which are plain aarch64 ELF.
+- Pipeline #12: x86_64 libgcov failed with "unknown type name 'bool'" (i386.h): the wrapper forces
+  -std=gnu17, while GCC 16 builds libgcc as C23. Fix: CC="... -std=gnu23" (later flag wins).
+- tlscc (which every x86_64 compile goes through) compiles to $TMPDIR/tlscc-<random>.s, so GCC
+  named the .gcda files (and other auxiliary outputs: -save-temps, -gsplit-dwarf) after that
+  temporary file, i.e. x86_64 PGO could never find its profiles. patches/cosmopolitan.patch makes
+  tlscc pass `-dumpbase <output> -dumpbase-ext <its extension>` (unless given, not for clang),
+  which gives exactly GCC's own names (obj/p.o -> obj/p.gcda).
+- Tested on the Mac with pipeline #10's toolchain + patched wrappers/tlscc + pipeline #12's
+  aarch64 libgcov.a: aarch64 binary (run through ape-m1) wrote obj/.aarch64/p.gcda with counts,
+  and `-fprofile-use -Werror=missing-profile -Werror=coverage-mismatch` read it. x86_64 is
+  covered by package.sh's smoke test on the amd64 runner.
+- Unrelated, found on the way: `*-linux-cosmo-nm` hangs on every object file on macOS arm64
+  (fine on Linux; --version, ar, readelf, objdump fine on macOS). Not investigated yet.
 
