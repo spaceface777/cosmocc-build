@@ -66,6 +66,20 @@ README once the build is stable.
   tool/cosmocc/bin, so the libc step recreates them.
 
 ## LTO
+- Tool builds explicitly use `-flto=auto -fno-fat-lto-objects`. Their intermediate objects and
+  private dependencies feed LTO links into executables. Fat objects add native code that these
+  links do not use. LTO itself remains enabled, including GCC's expensive serialized links.
+  The seed builds GCC with `-Os` without LTO. Removing fat objects alone does not promise
+  seed-like build times.
+- No current release artifact requires fat LTO. Cosmopolitan's libc does not support LTO
+  (see the failures below). Its makefiles also build the CRT and APE objects separately from
+  the shared tool flags. libc++ is the only theoretical runtime candidate for fat LTO,
+  and its build also uses Cosmopolitan's makefiles. `libgcov.a` needs no LTO IR to work
+  with LTO applications. Empty compatibility archives contain no code.
+- Packaging removes `lib/bfd-plugins/libdep.a` and both targets' installed
+  `libexec/gcc/<target>/<version>/liblto_plugin.a`. These static plugin archives have no
+  runtime role in this toolchain. Binutils contains the GCC LTO plugin, and its placeholder
+  files remain in the release.
 - Without a linker plugin, collect2 does run lto-wrapper on fat objects named on the command line,
   but lto1 gets no symbol resolution, so nothing is internalized (e.g. a small helper isn't inlined
   away). The plugin is needed even for plain objects, not just for archives.
@@ -79,7 +93,7 @@ README once the build is stable.
 - With the plugin in place, lto1 failed with "invalid line in the resolution file". Cause: a
   cosmocc 4.0.2 libc bug. After an fread(), `fscanf("%u %lx %26s %*[^\n]\n")` parses all
   fields but returns -1. cosmo master is fine (verified with a 10-line repro built against each).
-  So stage1 must not link 4.0.2's libc. The seed now first builds cosmo master's libc (default mode
+  So stage1 must not link 4.0.2's libc. The seed now first builds cosmo master's libc (tiny mode
   only) with 4.0.2's GCC 14, which is the compiler master expects. That forms "tc0" = 4.0.2
   compilers + new libc, and stage1 is built with it. Then all 6 libc modes are rebuilt with
   stage1 GCC 16. This costs about 3 extra minutes, versus a whole extra GCC build.
@@ -133,7 +147,8 @@ README once the build is stable.
   need per-file -fno-lto patches across cosmo's BUILD.mk files.
 
 ## Tool builds (arm64 first)
-- General: tools get CFLAGS/CXXFLAGS/LDFLAGS="-Os -flto=auto -ffat-lto-objects". Cross-archive
+- General: tools get CFLAGS/CXXFLAGS/LDFLAGS="-Os -mtiny -flto=auto -fno-fat-lto-objects"
+  (LDFLAGS also includes the private dependency library path). Cross-archive
   LTO verified (a helper in a static lib is inlined and an unused function dropped).
 - libtool/gettext probe `$CC -print-prog-name=ld`, which the cosmocc wrapper can't answer, so
   `LD` is exported. With a GNU ld visible, though, libtool decides it can build shared libs. GCC

@@ -68,7 +68,10 @@ done
 # drop duplicates and tools that upstream cosmocc doesn't ship either, plus the cache keys
 rm -f "$OUT"/bin/*-gcc-[0-9]* "$OUT"/bin/*-cpp "$OUT"/bin/*-strings "$OUT"/bin/*-gprof "$OUT/.key"
 
-# Windows only runs programs named *.exe: give each one in bin/ a hard link with that name
+# Binutils contains the GCC LTO plugin. These static plugin archives have no runtime role.
+rm -f "$OUT/lib/bfd-plugins/libdep.a" "$OUT"/libexec/gcc/*/*/liblto_plugin.a
+
+# Add *.exe hard links in bin/ so Windows can launch the packaged executables.
 # (free in the tarball; unpackers that can't make hard links store a copy)
 for f in "$OUT"/bin/*; do
   if [ "$(head -c2 "$f")" = MZ ]; then

@@ -13,10 +13,10 @@ SRC=$O/src
 B=$O/$ARCH/build
 BOOT=$SRC/cosmocc   # bootstrap toolchain: cosmocc 4.0.2 (fat APE, runs anywhere)
 SEED=$O/$ARCH/seed  # stage1 toolchain: GCC 16 + new libc, in cosmocc layout
-LTO="-flto=auto -ffat-lto-objects"  # fat objects: LTO stays optional for whoever links them
+LTO="-flto=auto -fno-fat-lto-objects"  # tool objects are linked with LTO; no native fallback needed
 
-# Everything we build links cosmopolitan's tiny mode: -Os, and unlike the default mode no debug
-# info (so the CI artifacts stay small without stripping). The default mode we ship keeps -g.
+# Tool executables and seed compilers use tiny mode: -Os with no debug information.
+# Shipped runtime libraries use their own per-mode flags; default mode keeps -g.
 TINY="-Os -mtiny"
 
 # make -s: CI logs are capped at 4 MB, so show warnings, errors and progress, not every command

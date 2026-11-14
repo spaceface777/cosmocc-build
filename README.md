@@ -18,14 +18,16 @@ that run on Linux, macOS, Windows and the BSDs, on x86_64 and arm64.
 | bsdtar     | libarchive 3.8.11 | also a release asset, to unpack the tarball where the system's unpacker is too old |
 | clang-format | 22.1.8      | also installed as `clang-format-22`. cosmocc 4.0.2's `libexec/clang` (`-mclang`) is intentionally dropped |
 
-Everything the toolchain builds is compiled with `-Os -flto=auto -ffat-lto-objects` and linked
-with cosmopolitan's tiny mode (`-mtiny`: smaller, no debug info; the default-mode libraries that
-ship keep theirs).
+Tool builds use `-Os -mtiny -flto=auto -fno-fat-lto-objects`. Tiny mode reduces size and
+omits debug information. The seed compiler build uses `-Os -mtiny` without LTO.
+Cosmopolitan builds the shipped runtime libraries with its own per-mode flags, without LTO.
+The default-mode libraries retain debug information. Fat APE binaries combine architecture
+slices and are independent of the fat/slim LTO object format.
 
 ## Usage
 
 ```sh
-./seed.sh           # bootstrap: cosmocc 4.0.2 -> GCC 16 (stage1) + cosmopolitan libc (default mode)
+./seed.sh           # bootstrap: cosmocc 4.0.2 -> GCC 16 (stage1) + libc (default + tiny modes)
 ./libc.sh <mode>    # the other library modes: sysv | dbg | optlinux | tinylinux
 ./tools/<name>.sh   # gcc-aarch64 | gcc-x86_64 | llvm (= clang-format) | cmake | git | ccache | bsdtar | bash | ninja | make
 ./package.sh        # join both architectures into o/cosmocc.tar.xz (and o/bsdtar)
@@ -62,8 +64,9 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
    then each of amd64 and arm64 builds two compilers: one that produces native binaries for its
    own architecture, and one that is a cross compiler for the other. These four are separate
    jobs (`gcc-aarch64`, `gcc-x86_64` on each runner).
-3. **package**: merges seed + tools per architecture, and `apelink`s every executable's two
-   slices into one fat APE binary.
+3. **package**: merges seed + libc modes + tools per architecture. It uses `apelink` to combine
+   executable slices into fat APE binaries. It excludes the unused static plugin archives
+   `libdep.a` and `liblto_plugin.a`. The built-in LTO plugin and its placeholder files remain.
 
 **Caching**: each job's output carries a `.key`, a hash of `lib.sh`, its own script, and the
 `sources.txt` lines and patches of every source in its `USES` list (tools also include the
