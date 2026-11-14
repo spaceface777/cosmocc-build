@@ -83,6 +83,40 @@ README once the build is stable.
   only) with 4.0.2's GCC 14, which is the compiler master expects. That forms "tc0" = 4.0.2
   compilers + new libc, and stage1 is built with it. Then all 6 libc modes are rebuilt with
   stage1 GCC 16. This costs about 3 extra minutes, versus a whole extra GCC build.
+- GCC ICE "in add_symbol_to_partition_1, at lto/lto-partition.cc:248" in a partitioned
+  relocatable link (`-r -flinker-output=nolto-rel` with `-flto-partition=balanced|max|cache`),
+  found in the quercus simulator's core prelink. Not cosmo's: Ubuntu's GCC 15.2 does it too.
+  Reproducer (compile with `-O3 -flto`, link with `-r -flto -flinker-output=nolto-rel
+  -flto-partition=max`):
+
+      struct Box { long a; };
+      template<int N> __attribute__((noinline)) long scan(const Box& b, long x) { return b.a ^ x; }
+      template<int N> __attribute__((noinline)) long run(long x) { Box b={x}; return scan<N>(b,x); }
+      extern "C" long f(long x) { return run<0>(x); }
+      extern "C" long g(long x) { return run<0>(x+1); }
+
+  Cause: only in such a link do prevailing COMDATs keep their comdat groups up to partitioning
+  (a final link dissolves them; the later link may still pick another copy here). They are
+  SYMBOL_DUPLICATE: every partition that uses one gets a copy of it and of its group. But a
+  group can also hold local symbols, which were SYMBOL_PARTITION (one partition only), so the
+  second partition that wanted the group hit the assert. Local symbols get into groups two ways:
+  the ipa-comdats pass moves a local symbol into the group of its only user (`.isra`,
+  `.constprop`, `.part` clones, the `._assume` functions of `[[assume]]`), and clones of
+  functions that call comdat-local symbols join their origin's group (decloned constructors at
+  -Os). So `-fno-ipa-sra -fno-partial-inlining` isn't enough, and neither is
+  `-fdisable-ipa-comdats` (it fixes the first way only, and prints a note per lto1).
+  Fix (patches/gcc.patch, symtab_node::get_partitioning_class): a local symbol in a comdat group
+  is SYMBOL_DUPLICATE if a public symbol of its group is, so it's copied along with its group,
+  like on the non-LTO path, where every object carries its own copy.
+  Tested on the MiniPC (x86_64): the reproducers above pass with max and balanced at -O3 and
+  -Os, and their `-flto-partition=none` output is unchanged. The simulator's core prelink with
+  `balanced` takes 47 s instead of ~100 s, has the same comdat groups, undefined symbols and
+  exported symbols as the serial one, and its 464 tests pass.
+  Unrelated to the fix, and still the user's job: a partitioned `-r` output exports the statics
+  that GCC promoted across partitions as hidden GLOBAL symbols (`*.lto_priv.N`, 262 in the
+  simulator's core). Two such objects can clash in a later link, so localize them first: hidden
+  symbols with GLOBAL binding only, never the WEAK ones (those are COMDAT members). Worth
+  sending upstream.
 
 ## Cosmopolitan libc with GCC 16 (cont.)
 - "privileged code referenced unprivileged symbol memcpy/memset" (siginfo2cosmo.o, aarch64):

@@ -2235,3 +2235,26 @@ index 9372cc1d5..cfbd1e475 100644
  
  namespace {
  
+diff --git a/gcc/symtab.cc b/gcc/symtab.cc
+--- a/gcc/symtab.cc
++++ b/gcc/symtab.cc
+@@ -2217,6 +2217,19 @@ symtab_node::get_partitioning_class (void)
+       && !used_from_object_file_p ())
+     return SYMBOL_DUPLICATE;
+ 
++  /* A local symbol in a comdat group is output as part of that group, so it
++     must be duplicated wherever the group is.  Such symbols only reach
++     partitioning in an incremental link, where COMDAT symbols stay
++     discardable and keep their groups: ipa-comdats moves local symbols into
++     the group of their only user, and clones of functions that call
++     comdat-local symbols join the group of their origin.  */
++  if (comdat_local_p ())
++    for (symtab_node *next = same_comdat_group; next != this;
++	 next = next->same_comdat_group)
++      if (!next->comdat_local_p ()
++	  && next->get_partitioning_class () == SYMBOL_DUPLICATE)
++	return SYMBOL_DUPLICATE;
++
+   return SYMBOL_PARTITION;
+ }
+ 
