@@ -75,6 +75,23 @@
  template <class _Tp>
  struct remove_pointer {
    using type _LIBCPP_NODEBUG = __remove_pointer(_Tp);
+--- a/third_party/libcxx/__config
++++ b/third_party/libcxx/__config
+@@ -446,10 +446,10 @@
+ #  if __has_attribute(exclude_from_explicit_instantiation)
+ #    define _LIBCPP_EXCLUDE_FROM_EXPLICIT_INSTANTIATION __attribute__((__exclude_from_explicit_instantiation__))
+ #  else
+-// Try to approximate the effect of exclude_from_explicit_instantiation
+-// (which is that entities are not assumed to be provided by explicit
+-// template instantiations in the dylib) by always inlining those entities.
+-#    define _LIBCPP_EXCLUDE_FROM_EXPLICIT_INSTANTIATION _LIBCPP_ALWAYS_INLINE
++// GCC has no such attribute. Upstream approximates it by always inlining those entities, which
++// under GCC force-inlines nearly all of libc++ at every call site, at every optimization level.
++// cosmo links libc++ statically, so its explicit instantiations provide these entities anyway.
++#    define _LIBCPP_EXCLUDE_FROM_EXPLICIT_INSTANTIATION
+ #  endif
+ 
+ #  ifdef _LIBCPP_COMPILER_CLANG_BASED
 --- a/libc/stdio/getdelim_unlocked.c
 +++ b/libc/stdio/getdelim_unlocked.c
 @@ -44,6 +44,24 @@

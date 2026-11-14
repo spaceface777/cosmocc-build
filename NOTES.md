@@ -51,6 +51,15 @@ README once the build is stable.
   instead"). patches/cosmopolitan.patch adds `&& !defined(_LIBCPP_COMPILER_GCC)` to those guards,
   the same idiom libc++ already uses for remove_cvref, so it falls back to the portable versions.
   Not remove_reference.h: it has no fallback (#error), and it didn't break.
+- GCC has no `exclude_from_explicit_instantiation` attribute, so libc++'s `__config` falls back to
+  `always_inline` for it. `_LIBCPP_HIDE_FROM_ABI` uses that macro, so under GCC nearly all of
+  libc++ is force-inlined at every call site, even at -O0 and -Os. patches/cosmopolitan.patch
+  defines the macro to nothing instead. Measured in the quercus simulator (N100, LTO, no PGO):
+  clean build 211 -> 158 s, core LTO link 100 -> 57 s, router world 4.90 -> 4.16 MB, about 2 %
+  more instructions at -O3. ninja (-Os -mtiny, LTO): compiles 22 % faster, 6.6 % smaller, same
+  test results. No `_LIBCPP_DISABLE_EXTERN_TEMPLATE` and no new libc++ exports are needed.
+  That was measured with patched headers against the unpatched libcosmo.a; a libc built from the
+  patched source, and cmake, ccache and clang-format, haven't been built with it yet.
 - New GCC 16 warnings (e.g. -Wdangling-pointer false positives in libc++ streambuf) trip cosmo's
   -Werror. cosmo's unused user hook `CCFLAGS=-Wno-error` lands after -Werror.
 - The 4.0.2 release had `$ARCH-unknown-cosmo-{ar,nm,strip,...}` symlinks that aren't in
