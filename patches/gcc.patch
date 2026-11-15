@@ -2009,6 +2009,133 @@ index 743421768..a66d9d257 100644
          ;;
  *-*-kfreebsd*-gnu | *-*-kopensolaris*-gnu)
          ;;
+diff --git a/gcc/config/i386/i386-protos.h b/gcc/config/i386/i386-protos.h
+--- a/gcc/config/i386/i386-protos.h
++++ b/gcc/config/i386/i386-protos.h
+@@ -40,6 +40,7 @@
+ extern void ix86_output_addr_diff_elt (FILE *, int, int);
+ 
+ extern const char *ix86_output_ssemov (rtx_insn *, rtx *);
++extern const char *ix86_output_cosmo_tls_call (const char *, rtx);
+ 
+ extern enum calling_abi ix86_cfun_abi (void);
+ extern enum calling_abi ix86_function_type_abi (const_tree);
+diff --git a/gcc/config/i386/i386.cc b/gcc/config/i386/i386.cc
+--- a/gcc/config/i386/i386.cc
++++ b/gcc/config/i386/i386.cc
+@@ -12668,10 +12668,33 @@
+       tp = gen_rtx_ZERO_EXTEND (tp_mode, tp);
+     }
+ 
+-  if (to_reg)
++  if (to_reg && TARGET_COSMO_TLS_CALL && tp_mode == DImode)
++    {
++      /* The helper call clobbers the flags, unlike a load.  */
++      rtx reg = gen_reg_rtx (DImode);
++      emit_insn (gen_load_tp_cosmo (reg));
++      tp = reg;
++    }
++  else if (to_reg)
+     tp = copy_to_mode_reg (tp_mode, tp);
+ 
+   return tp;
++}
++
++/* Return the call to the Cosmopolitan helper that gets (KIND "get") or adds (KIND "add") the
++   thread pointer into REG.  See TARGET_COSMO_TLS_CALL.  */
++
++const char *
++ix86_output_cosmo_tls_call (const char *kind, rtx reg)
++{
++  static char buf[32];
++  unsigned int regno = REGNO (reg);
++
++  gcc_assert ((LEGACY_INT_REGNO_P (regno) || REX_INT_REGNO_P (regno))
++	      && regno != SP_REG);
++  snprintf (buf, sizeof buf, "call\t__%s_tls_%s%s", kind,
++	    LEGACY_INT_REGNO_P (regno) ? "r" : "", reg_names[regno]);
++  return buf;
+ }
+ 
+ /* Construct the SYMBOL_REF for the _tls_index symbol.  */
+diff --git a/gcc/config/i386/i386.h b/gcc/config/i386/i386.h
+--- a/gcc/config/i386/i386.h
++++ b/gcc/config/i386/i386.h
+@@ -619,6 +619,18 @@
+ /* The default abi used by target.  */
+ #define DEFAULT_ABI SYSV_ABI
+ 
++/* Cosmopolitan programs run on XNU and Windows too, where only the C library knows how to reach
++   the thread pointer: x86-64 code calls its __get_tls_<reg> and __add_tls_<reg> helpers instead
++   of reading %fs:0. Those change only their register and the flags. The call pushes its return
++   address below the stack pointer, which needs code without a red zone, as cosmocc compiles it.
++   Code with direct segment references (cosmocc's Linux-only modes) keeps using %fs.  */
++#if defined (DEFAULT_LIBC) && defined (LIBC_COSMO) && DEFAULT_LIBC == LIBC_COSMO
++#define TARGET_COSMO_TLS_CALL \
++  (TARGET_64BIT && !TARGET_X32 && !TARGET_TLS_DIRECT_SEG_REFS && !TARGET_RED_ZONE)
++#else
++#define TARGET_COSMO_TLS_CALL 0
++#endif
++
+ /* The default TLS segment register used by target.  */
+ #define DEFAULT_TLS_SEG_REG \
+   (TARGET_64BIT ? ADDR_SPACE_SEG_FS : ADDR_SPACE_SEG_GS)
+diff --git a/gcc/config/i386/i386.md b/gcc/config/i386/i386.md
+--- a/gcc/config/i386/i386.md
++++ b/gcc/config/i386/i386.md
+@@ -23637,14 +23637,35 @@
+   /* targetm is not visible in the scope of the condition.  */
+   if (!targetm.have_tls)
+     error ("%<__builtin_thread_pointer%> is not supported on this target");
++  if (TARGET_COSMO_TLS_CALL && <MODE>mode == DImode)
++    {
++      emit_insn (gen_load_tp_cosmo (operands[0]));
++      DONE;
++    }
+ })
+ 
++;; Cosmopolitan: see TARGET_COSMO_TLS_CALL.
++(define_insn "load_tp_cosmo"
++  [(set (match_operand:DI 0 "register_operand" "=r")
++	(unspec:DI [(const_int 0)] UNSPEC_TP))
++   (clobber (reg:CC FLAGS_REG))]
++  "TARGET_COSMO_TLS_CALL"
++  { return ix86_output_cosmo_tls_call ("get", operands[0]); }
++  [(set_attr "type" "multi")
++   (set_attr "length" "5")])
++
++;; With TARGET_COSMO_TLS_CALL, load_tp_cosmo is expected instead, but any other load of the thread
++;; pointer still must not read %fs.
+ (define_insn_and_split "*load_tp_<mode>"
+   [(set (match_operand:PTR 0 "register_operand" "=r")
+ 	(unspec:PTR [(const_int 0)] UNSPEC_TP))]
+   ""
+-  "#"
+-  ""
++{
++  if (TARGET_COSMO_TLS_CALL && <MODE>mode == DImode)
++    return ix86_output_cosmo_tls_call ("get", operands[0]);
++  return "#";
++}
++  "!(TARGET_COSMO_TLS_CALL && <MODE>mode == DImode)"
+   [(set (match_dup 0)
+ 	(match_dup 1))]
+ {
+@@ -23673,8 +23694,12 @@
+ 	  (match_operand:PTR 1 "register_operand" "0")))
+    (clobber (reg:CC FLAGS_REG))]
+   ""
+-  "#"
+-  ""
++{
++  if (TARGET_COSMO_TLS_CALL && <MODE>mode == DImode)
++    return ix86_output_cosmo_tls_call ("add", operands[0]);
++  return "#";
++}
++  "!(TARGET_COSMO_TLS_CALL && <MODE>mode == DImode)"
+   [(parallel
+      [(set (match_dup 0)
+ 	   (plus:PTR (match_dup 1) (match_dup 2)))
 diff --git a/gcc/config/linux.h b/gcc/config/linux.h
 index 36f06c172..081dfedbe 100644
 --- a/gcc/config/linux.h

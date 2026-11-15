@@ -131,6 +131,28 @@ README once the build is stable.
   simulator's core). Two such objects can clash in a later link, so localize them first: hidden
   symbols with GLOBAL binding only, never the WEAK ones (those are COMDAT members). Worth
   sending upstream.
+- x86_64 tools from LTO links crashed on macOS x86_64 (Intel and Rosetta), e.g. `as --version`
+  and `cc1 -E`: SIGSEGV on `movq %fs:0x0, %rbx` at address 0, at the first thread-local access in
+  main(). Only Linux and the BSDs let a program set %fs. Cosmo x86_64 code instead calls libc's
+  `__get_tls_<reg>`/`__add_tls_<reg>` helpers, which pick the segment register for the host OS at
+  run time, and this libc no longer rewrites %fs code when it starts (no `__morph_tls`). The
+  calls came only from tlscc, which rewrites the compiler's assembly text, and an LTO link
+  generates code in lto1, which hands its assembly straight to `as`. So every binutils program,
+  cc1, cc1plus and lto1 kept 370-540 raw `%fs:0` reads; programs without thread-locals (the
+  drivers, readelf, the small tools) had none and worked. Windows reaches the same code (its %fs
+  base is 0 too).
+  Fix (patches/gcc.patch, config/i386): for the cosmo target, 64-bit code with
+  `-mno-tls-direct-seg-refs` and no red zone (exactly when cosmo's build and the cosmocc wrapper
+  use tlscc) gets the helper calls from GCC itself, so every path is covered. The new
+  `load_tp_cosmo` insn also declares the flags clobber, which tlscc's textual swap of a `mov`
+  can't (the getters run a `test`); `*load_tp`/`*add_tp` emit the calls instead of splitting into
+  %fs memory operands. Code with direct segment references (the Linux-only modes) is unchanged.
+  tlscc still runs and finds nothing of GCC's to rewrite; it still handles inline assembly (only
+  `__get_tls()` in libc/thread/tls.h, which libc compiles without LTO).
+  Tested on the MiniPC with a patched x86_64-linux-cosmo cc1/lto1: a threaded TLS test gets only
+  helper calls, both compiled normally and through an LTO link (even one without the TLS flags,
+  since they are saved per function), and passes against helpers that clobber the flags; with
+  the red zone or direct segment references it keeps %fs.
 
 ## Cosmopolitan libc with GCC 16 (cont.)
 - "privileged code referenced unprivileged symbol memcpy/memset" (siginfo2cosmo.o, aarch64):
