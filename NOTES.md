@@ -314,3 +314,65 @@ README once the build is stable.
   libc loops too.
   Worth sending upstream.
 
+
+## Exit statuses on Windows (jart/cosmopolitan#1521)
+- Cosmo programs gave Windows their POSIX wait status as the exit code: exit(1) was 256,
+  exit(42) was 10752. Native callers (cmd, PowerShell, CMake, Ninja) saw those numbers, and
+  callers that read only the low byte (MSYS2, Git Bash) saw 0 for every failure. A signal death
+  passed the raw signal number. The wait side returned the Windows code unchanged as the wait
+  status, so it needed the shifted form, and a native child's `exit 1` read as "killed by SIGHUP".
+- Fix (patches/cosmopolitan.patch), both sides in one change:
+  - `__nt_exit_code(rc, sig)` in libc/nt/runtime.h is the only encoder. An exit gives
+    `rc & 255`. A signal gives the NTSTATUS that Windows itself uses for the event, for SIGINT
+    (0xC000013A), SIGILL, SIGTRAP, SIGBUS, SIGFPE and SIGSEGV (0xC0000005), and otherwise
+    `0x2B000080 | sig`. The low byte of that tag is 128 + sig, which is what shells report, so a
+    signal death is never 0 to a low-byte reader. It avoids the `0x23xxxxxx` codes of execve().
+    Every place that ends a process with a status calls it: `_Exit()`, `__sig_terminate()`, the
+    early crash handler in winmain, the three `RaiseSignal()` fallbacks, the CPU limit, fork's
+    abort paths, `kill()`, and tool/build/killall.c.
+  - `__proc_wstatus()` in libc/proc/wait4-nt.c is the only decoder. Its NTSTATUS table is
+    unchanged. Codes 0-255 are exit statuses, the tag is a signal, and nonzero multiples of 256
+    up to 0xff00 are the wait status of an older cosmo child. Any other code is an exit with its
+    low byte, or 255 if that byte is 0, so a foreign failure is never a success. Stop statuses
+    no longer go through the decoder. proc.c uses it for SIGCHLD's CLD_KILLED/CLD_EXITED.
+  - execve() relays the child's Windows code unchanged, so it needed no change for this, and the
+    `0x23000000 | handle` handoff and the 0xc9af3d51 stand-in for 259 are untouched. The
+    kNtStillActive check in `_Exit()` is now dead code (as it was before: a shifted status is
+    never 259). It stays, to keep the patch small.
+  - exit(256) is now 0 on Windows too, like on other systems. Before, a cosmo parent saw 256.
+- Second bug, found with the tests, in the same patch (one line in libc/proc/execve-nt.c): with a
+  native parent, execve() exited with `0x23000000 | handle` instead of waiting for the new
+  program. cmd got ERRORLEVEL=587202680 for every `execer child`, whatever the child returned,
+  and did not wait for it. Cause: `sys_getppid_nt_win32()` falls back to the real parent's pid,
+  so execve() treats any parent that it can open as a cosmo parent. cosmocc 4.0.2 used only the
+  pid from `_COSMO_PPID` and lingered correctly (tested). The fix uses `pib->ppid_win32`, which
+  only fork, vfork and a cosmo parent's `_COSMO_PPID` set. With a native parent, execve() now
+  waits and relays the code. This affects `exec` in a script that a native program starts
+  (cosmocc has several). Drop that hunk if it's unwanted: the rest doesn't depend on it.
+- Mixed versions, which can't be solved:
+  - Old child, new parent: exits decode correctly. An old child that dies of a signal passes the
+    raw number, which now reads as a failed exit with that number (SIGSEGV: "exited 11"), unless
+    the new parent killed it with `kill(pid, SIGKILL)`.
+  - New child, old parent: exit(n) reads as "killed by signal n" (127: "stopped", 255: neither),
+    so an old make or bash still sees a failure, with the wrong description. Signal deaths read
+    as the correct signal, with the core flag set for the tagged ones. exit(0) is always 0.
+- Tested on the MiniPC under Wine 10 (x86_64, default mode libc built from the patched source
+  with the release's GCC 16; "old" = programs linked with release 2026.11.14-24's libc). A cosmo
+  parent decodes exit codes 0, 1, 2, 42, 127, 255 and signal deaths (SIGTERM, SIGKILL, SIGINT,
+  SIGHUP, SIGQUIT, SIGUSR1, SIGPIPE, abort, segfault, SIGFPE, SIGILL, by raise() and by kill())
+  correctly through posix_spawn, fork, vfork, system() and one or two execve() steps: 83 cases,
+  3 runs. cmd shows ERRORLEVEL 1, 42, 255 for those exits (256, 10752, 65280 before). Native
+  children: `cmd /c exit N` gives exited N for 0-255 (before: signaled N), 65536 gives exited 255,
+  0xC0000005 gives SIGSEGV.
+- Not tested: real Windows, arm64 Windows (cosmo's Windows code is x86_64 only), a real Ctrl-C
+  (only raise and kill of SIGINT), the tiny and aarch64 library modes (not even compiled),
+  cosmopolitan's own tests, and make and bash themselves (built with the patched libc, not run).
+- Wine 10 needs `-Wl,--defsym=ape_stack_vaddr=0x500000000000` on every test program. Cosmo puts
+  the stack at 0x700000000000 and maps memory right below it, where Wine loads its DLLs, and
+  mmap() then retries forever. Released tools can't run under Wine for this reason.
+- Seen on the way, not fixed: wait() never returns for a native child that exits with 259.
+  `kill()` with any signal but SIGKILL does nothing to a native child and returns 0 (the parent
+  made a signal file for it). A native child that exits with a `0x23xxxxxx` code is taken for
+  an execve() handoff. SIGCHLD handlers always get si_code SI_KERNEL. `vfork` + `execve` hangs
+  in the parent about once in 60 runs under Wine, with the old libc too.
+  test/libc/proc/fork_test.c expected `42 << 8` from GetExitCodeProcess: the patch changes it.
