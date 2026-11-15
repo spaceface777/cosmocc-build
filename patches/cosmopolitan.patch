@@ -279,7 +279,26 @@
    // movabs $func,%rax
    // movabs $foreign_tramp,%r10
    // jmp *%r10
-@@ -666,7 +663,7 @@ static bool foreign_setup(void) {
+@@ -654,19 +651,22 @@
+ static bool foreign_setup(void) {
+-  // geth path of helper executable
+   char exe[PATH_MAX];
+-  if (!foreign_compile(exe)) {
+-    return false;
++  const char *helper = IsLinux() ? getenv("COSMO_DLOPEN_HELPER") : 0;
++  if (!helper || !*helper) {
++    if (!foreign_compile(exe)) {
++      return false;
++    }
++    helper = exe;
+   }
+   // load helper executable into address space
+ #ifdef __x86_64__
+   struct CosmoTib *cosmo_tib = __get_tls();
+ #endif
+   if (!setjmp(__foreign.jb)) {
+-    elf_exec(exe, environ);
++    elf_exec(helper, environ);
      return false;  // if elf_exec() returns, it failed
    }
  #ifdef __x86_64__
