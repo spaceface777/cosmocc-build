@@ -182,7 +182,8 @@ COMMON="--disable-nls --disable-werror --disable-shared --enable-static"
 build_binutils() {
   configure_ binutils-$2 "$SRC/binutils" $COMMON --prefix="$1" --target="$2" \
     --enable-deterministic-archives --enable-plugins --disable-gdb --disable-gdbserver \
-    --disable-sim --disable-gprof --disable-gprofng
+    --disable-sim --disable-gprof --disable-gprofng \
+    --without-mmap  # bfd maps sections at page-size offsets, which fails on Windows (NOTES.md)
 
   # cosmo binaries can't dlopen(), see patches/binutils.lto-plugin.c
   $CC $CFLAGS -c -o lto-plugin.o -DBASE_VERSION=\"$(cat "$SRC/gcc/gcc/BASE-VER")\" \

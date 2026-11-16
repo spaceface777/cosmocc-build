@@ -460,6 +460,11 @@ README once the build is stable.
   forked child.
 - Not compiled and not tested. The patch adds `fileOffset_pageAligned` to cosmo's
   `mmap_test.c`. Run that test and the fork tests on real Windows before a release uses it.
-- GCC's `gcc_cv_func_mmap_file=no` is not an alternative: it also changes precompiled headers
+- binutils is also configured with `--without-mmap`, so `ld`, `ar`, `strip` and the other bfd
+  tools read sections instead and do not depend on the mmap patch. This option only removes
+  bfd's `USE_MMAP` path; every use has a read fallback. It applies on every host. The cost on
+  LTO link time is not measured.
+- GCC keeps file mapping, so `lto1` depends on the mmap patch.
+  `gcc_cv_func_mmap_file=no` is not an alternative: it also changes precompiled headers
   to a fallback that fails with "PCH allocation failure" on every host. GCC's C++ module writer
   maps MAP_SHARED at page-size offsets, which this patch cannot fix. Not verified on Windows.
