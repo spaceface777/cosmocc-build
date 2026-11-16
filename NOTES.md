@@ -276,10 +276,10 @@ README once the build is stable.
   So patches/cosmopolitan.patch makes cosmocc/cosmocross put -lgcov before -lcosmo when they see a
   profiling flag (libgcov's own libc references then resolve from the -lcosmo after it).
 - libgcov.a: with --without-headers, gcc's configure sets inhibit_libc, which compiles libgcov to
-  nothing. So the gcc-<target> job on the target's own runner configures libgcc and makes only
-  libgcov.a, with INHIBIT_LIBC_CFLAGS= and CC= the seed's $ARCH-unknown-cosmo-cc (cosmo's headers,
-  plus tlscc/fixupobj, which x86_64 code linked into cosmo programs needs). The rest of libgcc
-  isn't needed: cosmopolitan has its own runtime (compiler-rt).
+  nothing. Each `gcc-<target>` job configures libgcc and builds `libgcov.a` with
+  `INHIBIT_LIBC_CFLAGS=`. The host build uses the seed driver. The cross build uses the new
+  compiler with the seed's headers, driver, tlscc, and fixupobj. Cosmopolitan supplies the
+  rest of the compiler runtime.
 - Not buildable on the Mac: configure runs the seed's test programs, which are plain aarch64 ELF.
 - Pipeline #12: x86_64 libgcov failed with "unknown type name 'bool'" (i386.h): the wrapper forces
   -std=gnu17, while GCC 16 builds libgcc as C23. Fix: CC="... -std=gnu23" (later flag wins).
@@ -424,8 +424,8 @@ README once the build is stable.
   because both complete builds exceed the project's 50-job DAG limit.
 - Native packages keep both compiler targets. Each tool executable runs on the package's
   host architecture. Packaging imports the other target's libraries, startup files, APE
-  loader for fat links. It takes the compiler executables and host `libgcov.a` from the host's
-  build outputs. The native package tests PGO with its host-target driver.
+  loader for fat links. It takes both compiler executables and both profiling libraries from
+  the host's GCC jobs. The native package tests PGO through the fat driver.
 - Native packaging runs `apelink` on executable ELF slices and keeps existing APEs. On
   arm64 it also embeds `ape-m1.c`. The default support vector gives the pinned APE loader
   a header it can read. With `linux+mac+bsd` alone, `apelink` writes an unquoted `jartsr=`

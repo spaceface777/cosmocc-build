@@ -89,9 +89,7 @@ the programs that need it (`/zip/usr/share/ssl/cert.pem`, from `sources.txt`'s `
 `SSL_CERT_FILE`/`SSL_CERT_DIR` override it; cmake also prefers the usual Linux system bundles.
 
 **PGO / coverage**: `-fprofile-generate`, `-fprofile-use`, `--coverage` & co. work with
-`cosmocc` and the cross compilers in the fat archive. Native archives contain the profiling
-runtime for their host target. Use the host's target-prefixed driver for PGO in those archives.
-Each `gcc-<target>` job on that target's own runner also builds
+`cosmocc` and the cross compilers in every archive. Each `gcc-<target>` job builds that target's
 `libgcov.a` (the profiling runtime), and the wrappers link it before `-lcosmo`. Compile with `-c`,
 as build systems do: profiles are named after the object files, and a one-step
 `cosmocc -o prog prog.c` uses random temporary ones. A training run only profiles the slice that

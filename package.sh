@@ -213,15 +213,14 @@ is_ape "$t/hello"
 "$t/hello"
 (
   cd "$t"
-  profile_cc=$OUT/bin/cosmocc
-  if [ "$variant" = native ]; then
-    profile_cc=$OUT/bin/$ARCH-unknown-cosmo-cc
-  fi
-  "$profile_cc" -O2 -fprofile-generate -c hello.c
-  "$profile_cc" -fprofile-generate -o hello hello.o
+  "$OUT/bin/cosmocc" -O2 -fprofile-generate -c hello.c
+  "$OUT/bin/cosmocc" -fprofile-generate -o hello hello.o
   ./hello
-  test -s hello.gcda  # native compiler, or the fat compiler on x86_64
-  "$profile_cc" -O2 -fprofile-use -c hello.c
+  case "$ARCH" in
+    x86_64) test -s hello.gcda ;;
+    aarch64) test -s .aarch64/hello.gcda ;;
+  esac
+  "$OUT/bin/cosmocc" -O2 -fprofile-use -c hello.c
 )
 "$OUT/bin/git" ls-remote https://github.com/git/git HEAD
 rm -rf "$t"
