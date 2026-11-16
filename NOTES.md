@@ -473,3 +473,15 @@ README once the build is stable.
   `gcc_cv_func_mmap_file=no` is not an alternative: it also changes precompiled headers
   to a fallback that fails with "PCH allocation failure" on every host. GCC's C++ module writer
   maps MAP_SHARED at page-size offsets, which this patch cannot fix. Not verified on Windows.
+
+## mmap beneath memory the libc does not track (Windows)
+- On Windows, mmap() picks the address below its highest mapping, first the stack at
+  0x700000000000. When other memory was there, it removed its reservation and picked the same
+  address again, without end. Wine 10 loads its DLLs there, so no released tool ran under Wine.
+- The retry patch asks Windows (`VirtualQuery`) where the occupied allocation starts, and
+  retries in the free space below it. It keeps no state and adds nothing to the mapping tree,
+  so fork(), munmap() and mprotect() need no change. Each later mmap() can fail once and
+  search again. MAP_FIXED and MAP_FIXED_NOREPLACE behave as before.
+- Tested under Wine 10: a program with the default stack address did malloc() of 1 MiB and
+  64 MiB and a fork(). If this holds, the `ape_stack_vaddr` override is not necessary.
+  Not tested: cosmo's mmap and fork tests, real Windows.
