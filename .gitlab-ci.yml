@@ -12,7 +12,7 @@ default:
     - apt-get install -y --no-install-recommends ca-certificates curl xz-utils bzip2 unzip patch
       m4 make perl cmake python3
 
-stages: [seed, build, package, release]
+stages: [seed, build, package, verify, release]
 
 seed:
   stage: seed
@@ -34,7 +34,8 @@ tool:
   parallel:
     matrix:
       - RUNNER: [image-build, image-build-arm64]
-        TOOL: [gcc-aarch64, gcc-x86_64, llvm, cmake, git, ccache, bsdtar, bash, ninja, make]  # longest first
+        TOOL: [gcc-aarch64, gcc-x86_64, llvm, cmake, git, ccache, bsdtar, bash, ninja, make,
+               coreutils, dash, sed, grep, gawk, diffutils, findutils, patch, gzip, xz, file]
   tags: [$RUNNER]
   needs: [seed]
   timeout: 4h
@@ -65,18 +66,27 @@ libc:
 package:
   stage: package
   tags: [image-build]
-  needs: [seed, libc, tool]
+  # Stage ordering downloads every build artifact without expanding a needs matrix.
   script: ./package.sh
   artifacts:
     paths: [o/cosmocc.tar.xz, o/bsdtar]
     expire_in: 1 week
+
+# The package job runs the x86_64 slice. Run the same userland test on native arm64.
+package-test-arm64:
+  stage: verify
+  tags: [image-build-arm64]
+  needs: [package]
+  script:
+    - sh o/bsdtar -C o -xf o/cosmocc.tar.xz
+    - ./package.sh --smoke-test o/cosmocc
 
 # A dated release with both files, for every pipeline on the default branch. GitLab has no
 # pre-release flag, so the name says so.
 release:
   stage: release
   tags: [image-build]
-  needs: [package]
+  needs: [package, package-test-arm64]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:

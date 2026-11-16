@@ -1,0 +1,38 @@
+--- a/bin/cosmocc
++++ b/bin/cosmocc
+@@ -6,2 +6,8 @@
+ BIN=${0%/*}
++case $BIN in
++  [A-Za-z]:/*) BIN=/${BIN%%:*}/${BIN#?:/} ;;
++esac
++# Use the utilities shipped alongside this compiler.
++POSIXBIN=$BIN/../posix/bin
++export PATH="$POSIXBIN${PATH:+:$PATH}"
+ PROG=${0##*/}
+@@ -29,6 +35,6 @@
+ if [ "$1" = "--help" ]; then
+-  if [ -t 1 ]; then
++  if [ -t 1 ] && command -v less >/dev/null 2>&1; then
+     exec less "$BIN/../README.md"
+   else
+     exec cat "$BIN/../README.md"
+   fi
+--- a/bin/cosmocross
++++ b/bin/cosmocross
+@@ -6,2 +6,8 @@
+ BIN=${0%/*}
++case $BIN in
++  [A-Za-z]:/*) BIN=/${BIN%%:*}/${BIN#?:/} ;;
++esac
++# Use the utilities shipped alongside this compiler.
++POSIXBIN=$BIN/../posix/bin
++export PATH="$POSIXBIN${PATH:+:$PATH}"
+ PROG=${0##*/}
+@@ -27,6 +33,6 @@
+ if [ "$1" = "--help" ]; then
+-  if [ -t 1 ]; then
++  if [ -t 1 ] && command -v less >/dev/null 2>&1; then
+     exec less "$BIN/../README.md"
+   else
+     exec cat "$BIN/../README.md"
+   fi

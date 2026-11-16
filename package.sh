@@ -5,6 +5,54 @@
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
+smoke_posix() (
+  log "POSIX userland smoke test ($ARCH)"
+  t=$(mktemp -d)
+  trap 'rm -rf "$t"' EXIT
+  cd "$t" || exit
+  # shellcheck disable=SC2016
+  "$OUT/posix/bin/sh" -ec '
+    root=$1
+    PATH=$root/posix/bin
+    export PATH
+
+    printf "hello\n" >before
+    mv.exe before after
+    [ "$(ls after)" = after ]
+    [ "$(sed s/hello/world/ after | grep -x world)" = world ]
+    [ "$(awk "{ print \$1 }" after)" = hello ]
+    [ "$(find . -name after | xargs cat)" = hello ]
+    printf "world\n" >expected
+    diff -u after expected >change || [ "$?" -eq 1 ]
+    patch -s after <change
+    cmp after expected
+    gzip -c after >after.gz
+    [ "$(zcat.exe after.gz)" = world ]
+    xz -c after >after.xz
+    [ "$(xzcat.exe after.xz)" = world ]
+    unset MAGIC
+    [ "$(HOME=$PWD file -b --mime-type after.gz)" = application/gzip ]
+
+    # Invoke each driver with no host commands on PATH. The single-arch .exe link
+    # requires mv before objcopy, and the fat link uses mv for both debug slices.
+    PATH=/nonexistent
+    printf "int main(void) { return 0; }\n" >hello.c
+    "$root/posix/bin/sh" "$root/bin/$2-unknown-cosmo-cc" -o single.exe hello.c
+    [ -s single.exe.dbg ]
+    ./single.exe
+    "$root/posix/bin/sh" "$root/bin/cosmocc" -o hello.exe hello.c
+    [ -s hello.exe.com.dbg ]
+    [ -s hello.exe.aarch64.elf ]
+    ./hello.exe
+  ' smoke "$OUT" "$ARCH"
+)
+
+if [ "${1:-}" = --smoke-test ]; then
+  OUT=$(cd "$2" && pwd)
+  smoke_posix
+  exit
+fi
+
 OUT=$O/cosmocc
 APELINK=$SEED/bin/apelink  # the host's slice
 rm -rf "$OUT" "$O"/*/merged
@@ -71,13 +119,28 @@ rm -f "$OUT"/bin/*-gcc-[0-9]* "$OUT"/bin/*-cpp "$OUT"/bin/*-strings "$OUT"/bin/*
 # Binutils contains the GCC LTO plugin. These static plugin archives have no runtime role.
 rm -f "$OUT/lib/bfd-plugins/libdep.a" "$OUT"/libexec/gcc/*/*/liblto_plugin.a
 
-# Add *.exe hard links in bin/ so Windows can launch the packaged executables.
+# Apply the release-only PATH changes after copying the cached compiler drivers.
+patch -d "$OUT" -p1 <"$ROOT/patches/driver-userland.patch"
+
+# A coreutils applet or other userland alias is a relative symlink in the build.
+# Convert it after apelink so all command names share the same fat executable.
+for f in "$OUT"/posix/bin/*; do
+  if [ -L "$f" ]; then
+    target=${f%/*}/$(readlink "$f")
+    rm "$f"
+    ln "$target" "$f"
+  fi
+done
+
+# Add *.exe hard links so Windows can launch the packaged executables.
 # (free in the tarball; unpackers that can't make hard links store a copy)
-for f in "$OUT"/bin/*; do
+for f in "$OUT"/bin/* "$OUT"/posix/bin/*; do
   if [ "$(head -c2 "$f")" = MZ ]; then
     ln -L "$f" "$f.exe"
   fi
 done
+
+smoke_posix
 
 # smoke test on this runner: fat binaries, both compilers with LTO, PGO, and https (CA bundle)
 log "smoke test"
