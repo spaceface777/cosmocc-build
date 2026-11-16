@@ -178,9 +178,6 @@ rm -f "$OUT"/bin/*-gcc-[0-9]* "$OUT"/bin/*-cpp "$OUT"/bin/*-strings "$OUT"/bin/*
 # Binutils contains the GCC LTO plugin. These static plugin archives have no runtime role.
 rm -f "$OUT/lib/bfd-plugins/libdep.a" "$OUT"/libexec/gcc/*/*/liblto_plugin.a
 
-# Apply the release-only PATH changes after copying the cached compiler drivers.
-patch -d "$OUT" -p1 <"$ROOT/patches/driver-userland.patch"
-
 # A coreutils applet or other userland alias is a relative symlink in the build.
 # Convert it after apelink so all command names share the same APE.
 for f in "$OUT"/posix/bin/*; do

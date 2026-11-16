@@ -48,12 +48,12 @@ README once the build is stable.
 - libc++ 19 uses GCC's type-transform builtins (`__decay`, `__add_pointer`, `__remove_extent`, ...)
   in alias templates whenever `__has_builtin()` says so. GCC 16 provides them but can't mangle them
   in function signatures ("use of built-in trait in function signature; use library traits
-  instead"). patches/cosmopolitan.patch adds `&& !defined(_LIBCPP_COMPILER_GCC)` to those guards,
-  the same idiom libc++ already uses for remove_cvref, so it falls back to the portable versions.
+  instead"). The libc++ type traits patch adds `&& !defined(_LIBCPP_COMPILER_GCC)` to those guards.
+  GCC then uses the portable versions, as it does for remove_cvref.
   Not remove_reference.h: it has no fallback (#error), and it didn't break.
 - GCC has no `exclude_from_explicit_instantiation` attribute, so libc++'s `__config` falls back to
   `always_inline` for it. `_LIBCPP_HIDE_FROM_ABI` uses that macro, so under GCC nearly all of
-  libc++ is force-inlined at every call site, even at -O0 and -Os. patches/cosmopolitan.patch
+  libc++ is force-inlined at every call site, even at -O0 and -Os. The libc++ inlining patch
   defines the macro to nothing instead. Measured in the quercus simulator (N100, LTO, no PGO):
   clean build 211 -> 158 s, core LTO link 100 -> 57 s, router world 4.90 -> 4.16 MB, about 2 %
   more instructions at -O3. ninja (-Os -mtiny, LTO): compiles 22 % faster, 6.6 % smaller, same
@@ -204,7 +204,7 @@ README once the build is stable.
   calls read(fd, buf, f->size), so it reads 0 bytes and reports EOF. This broke git's protocol v2
   (transport-helper reads the helper with getline on an unbuffered stream; v0/v1 worked).
   10-line repro: getline after setvbuf(_IONBF) returns -1 on master, works on 4.0.2.
-  patches/cosmopolitan.patch adds a byte-at-a-time path for unbuffered streams. Worth upstreaming.
+  The getdelim patch adds a byte-at-a-time path for unbuffered streams. Worth upstreaming.
 - x86_64 libc build: "the call requires 'ifunc', which is not supported by this target"
   (libc/intrin/memmove.c target_clones). GCC needs --enable-gnu-indirect-function, which
   superconfigure passes (cosmocc 4.0.2's `gcc -v` shows it). Only affects x86_64 targets.
@@ -273,7 +273,7 @@ README once the build is stable.
   are passed".
 - GCC's LINK_COMMAND_SPEC adds `-lgcov` even with -nostdlib, but after %o, i.e. after the
   wrapper's -lcosmo: the stubs would satisfy every reference and libgcov would never be pulled in.
-  So patches/cosmopolitan.patch makes cosmocc/cosmocross put -lgcov before -lcosmo when they see a
+  The profile runtime patch makes cosmocc/cosmocross put -lgcov before -lcosmo when they see a
   profiling flag (libgcov's own libc references then resolve from the -lcosmo after it).
 - libgcov.a: with --without-headers, gcc's configure sets inhibit_libc, which compiles libgcov to
   nothing. Each `gcc-<target>` job configures libgcc and builds `libgcov.a` with
@@ -285,7 +285,7 @@ README once the build is stable.
   -std=gnu17, while GCC 16 builds libgcc as C23. Fix: CC="... -std=gnu23" (later flag wins).
 - tlscc (which every x86_64 compile goes through) compiles to $TMPDIR/tlscc-<random>.s, so GCC
   named the .gcda files (and other auxiliary outputs: -save-temps, -gsplit-dwarf) after that
-  temporary file, i.e. x86_64 PGO could never find its profiles. patches/cosmopolitan.patch makes
+  temporary file, i.e. x86_64 PGO could never find its profiles. The auxiliary output patch makes
   tlscc pass `-dumpdir "" -dumpbase <output> -dumpbase-ext <its extension>` (unless -dumpdir or
   -dumpbase are given; not for clang), which gives exactly GCC's own names (obj/p.o ->
   $PWD/obj/p.gcda). Without the empty -dumpdir, an output without a directory (`-c hello.c`)
@@ -306,7 +306,7 @@ README once the build is stable.
   (d_reclen 0), so readdir() returns empty names forever. Same with cosmocc 4.0.2's libc; APFS is
   fine either way. Affects anything that lists a directory on such a file system (make's
   wildcards, cmake globs, git, ...), not just binutils.
-- Fix (patches/cosmopolitan.patch): XNU uses getdirentries64() (syscall 344, what Apple's libc
+- The XNU directory patch uses getdirentries64() (syscall 344, what Apple's libc
   uses; same four arguments) and its 64-bit `struct direntry` records. Tested on the Mac by
   linking the patched dirstream.c + sys_getdents.S into test programs (aarch64): correct
   entries on ZFS and APFS, and 602/602 entries for a 600-file directory (many buffer refills).
@@ -321,7 +321,7 @@ README once the build is stable.
   callers that read only the low byte (MSYS2, Git Bash) saw 0 for every failure. A signal death
   passed the raw signal number. The wait side returned the Windows code unchanged as the wait
   status, so it needed the shifted form, and a native child's `exit 1` read as "killed by SIGHUP".
-- Fix (patches/cosmopolitan.patch), both sides in one change:
+- The Windows exit status patch changes both sides:
   - `__nt_exit_code(rc, sig)` in libc/nt/runtime.h is the only encoder. An exit gives
     `rc & 255`. A signal gives the NTSTATUS that Windows itself uses for the event, for SIGINT
     (0xC000013A), SIGILL, SIGTRAP, SIGBUS, SIGFPE and SIGSEGV (0xC0000005), and otherwise
@@ -383,8 +383,8 @@ README once the build is stable.
   Cosmopolitan cannot use Git's MSYS tools as replacements for those commands.
   The release places its commands in `posix/bin`. The drivers add this directory to their own
   `PATH` so applications that add `bin` to `PATH` still use their system utilities.
-  Packaging patches its copies of the drivers. The seed, libc, and GCC jobs keep their
-  existing cache keys. The xz job patches a private source copy so bsdtar keeps its key.
+  The seed applies the driver patches. The drivers add the directory only if it exists.
+  The xz job patches a private source copy so bsdtar keeps the same upstream xz sources.
 - Both drivers run under POSIX `sh`. On Windows, the scripts change a drive-letter prefix
   such as `D:/` into `/D/` before they construct `PATH` and GCC's paths.
   The use of `less` for terminal help requires a discoverable `less`. The scripts use
@@ -430,3 +430,13 @@ README once the build is stable.
   arm64 it also embeds `ape-m1.c`. The default support vector gives the pinned APE loader
   a header it can read. With `linux+mac+bsd` alone, `apelink` writes an unquoted `jartsr=`
   header.
+
+## Cosmopolitan patch series
+
+- Git history and this log define the order in `patches/cosmopolitan/`. Each numbered patch
+  describes one change. The tlscc dump-directory fix is part of its auxiliary output patch.
+  The prebuilt dlopen helper follow-up is part of the Linux dlopen patch.
+- The first ten patches reproduce the previous patch on the pinned upstream tree. The final
+  patch moves the POSIX path setup into the seed.
+- The cache key includes the ordered series. This migration changes the seed key and requires
+  one rebuild of its dependent jobs.
