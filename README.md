@@ -6,7 +6,7 @@ that run on Linux, macOS, Windows and the BSDs, on x86_64 and arm64.
 
 | what       | version          | notes |
 |------------|------------------|-------|
-| GCC        | 16.2.0           | + ahgamut's `-fportcosmo` (`patches/gcc.patch`), C/C++ for x86_64 + aarch64, PGO and gcov (libgcov) |
+| GCC        | 16.2.0           | + ahgamut's `-fportcosmo` (`patches/gcc/`), C/C++ for x86_64 + aarch64, PGO and gcov (libgcov) |
 | binutils   | 2.47             | GCC's LTO plugin linked in statically (`patches/binutils.lto-plugin.c`) |
 | libc       | cosmopolitan `aefad27c0` | standard cosmo build flags, all 6 library modes |
 | GNU make   | 4.4.1            | |

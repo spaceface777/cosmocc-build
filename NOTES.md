@@ -4,8 +4,11 @@ Running notes on problems hit and how they were fixed. These get condensed into 
 README once the build is stable.
 
 ## Sources / patches
-- `patches/gcc-portcosmo.patch`: ahgamut/gcc `portcosmo-14.1` (8 commits on top of
-  `releases/gcc-14.1.0`) cherry-picked onto `releases/gcc-16.2.0`, minus its README.
+- `patches/gcc/` is a numbered series, applied in name order. Upstream work comes first,
+  then one patch per change of ours.
+- `patches/gcc/0001`: ahgamut/gcc `portcosmo-14.1` (8 commits on top of
+  `releases/gcc-14.1.0`) cherry-picked onto `releases/gcc-16.2.0`, minus its README, as one
+  patch. Keep it a plain copy of that branch; put our own GCC changes in later patches.
   Conflicts were trivial:
   - include lists in c-common.cc, c-opts.cc, constexpr.cc and decl.cc: kept both sides.
   - `C_COMMON_OBJS` in gcc/Makefile.in: kept the new `c-type-mismatch.o` plus `$(PORTCOSMO_OBJS)`.
@@ -14,7 +17,8 @@ README once the build is stable.
     PRE_GENERICIZE plugin callback. The `portcosmo_pre_genericize` hook stays next to
     that callback, so it now runs before the constexpr save, like plugins do.
   - To regenerate: clone ahgamut/gcc, fetch tag `releases/gcc-16.2.0`, then
-    `git cherry-pick releases/gcc-14.1.0..portcosmo-14.1`.
+    `git cherry-pick releases/gcc-14.1.0..portcosmo-14.1`, and
+    `git diff releases/gcc-16.2.0 -- . ':!README.md'`.
 - `patches/binutils-cosmo.patch`: of superconfigure's 51-line `minimal.diff`, only one
   config.sub line (accept `linux-cosmo`) is still needed for 2.47. The opcodes sigsetjmp
   and peicode.h hunks were dropped; re-add them only if the build or tests show they are needed.
@@ -119,7 +123,7 @@ README once the build is stable.
   functions that call comdat-local symbols join their origin's group (decloned constructors at
   -Os). So `-fno-ipa-sra -fno-partial-inlining` isn't enough, and neither is
   `-fdisable-ipa-comdats` (it fixes the first way only, and prints a note per lto1).
-  Fix (patches/gcc.patch, symtab_node::get_partitioning_class): a local symbol in a comdat group
+  Fix (patches/gcc/0002, symtab_node::get_partitioning_class): a local symbol in a comdat group
   is SYMBOL_DUPLICATE if a public symbol of its group is, so it's copied along with its group,
   like on the non-LTO path, where every object carries its own copy.
   Tested on the MiniPC (x86_64): the reproducers above pass with max and balanced at -O3 and
@@ -141,7 +145,7 @@ README once the build is stable.
   cc1, cc1plus and lto1 kept 370-540 raw `%fs:0` reads; programs without thread-locals (the
   drivers, readelf, the small tools) had none and worked. Windows reaches the same code (its %fs
   base is 0 too).
-  Fix (patches/gcc.patch, config/i386): for the cosmo target, 64-bit code with
+  Fix (patches/gcc/0003, config/i386): for the cosmo target, 64-bit code with
   `-mno-tls-direct-seg-refs` and no red zone (exactly when cosmo's build and the cosmocc wrapper
   use tlscc) gets the helper calls from GCC itself, so every path is covered. The new
   `load_tp_cosmo` insn also declares the flags clobber, which tlscc's textual swap of a `mov`
