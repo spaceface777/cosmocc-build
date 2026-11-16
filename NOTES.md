@@ -442,3 +442,24 @@ README once the build is stable.
 - The APE bootstrap uses absolute system tool paths. On a fresh Mac, bundled commands
   on `PATH` can otherwise try to extract the same loader recursively. This applies to
   both `apelink` output and the shell stub in `ape.S`.
+
+## File mappings at page-aligned offsets on Windows
+- Cosmo's mmap() rejected a file offset that is not a multiple of the allocation granularity
+  (64 KiB on Windows), but getpagesize() and sysconf(_SC_PAGESIZE) report 4 KiB. POSIX programs
+  align offsets to the reported page size. `lto1` ("Cannot map libcore.a") and bfd (abort in
+  `elf_mmap_section_contents` during `ld -r`) both failed this way on a Windows host.
+- The mmap patch accepts such an offset for MAP_PRIVATE on Windows. It allocates plain memory
+  and copies the file content through a temporary view. POSIX leaves unspecified whether a
+  private mapping sees later changes to the file. Fork already leaves a child's private file
+  mappings in this state, so munmap(), mprotect() and fork() need no change.
+- MAP_SHARED at such an offset still gives EINVAL. An offset that is not page-aligned gives
+  EINVAL on every system.
+- Known limits: the full range is read and committed at once. The temporary view gets an
+  address from Windows, so a concurrent MAP_FIXED mapping in another thread can fail with
+  ENOMEM. msync() on the mapping probably fails, as it does for private file mappings in a
+  forked child.
+- Not compiled and not tested. The patch adds `fileOffset_pageAligned` to cosmo's
+  `mmap_test.c`. Run that test and the fork tests on real Windows before a release uses it.
+- GCC's `gcc_cv_func_mmap_file=no` is not an alternative: it also changes precompiled headers
+  to a fallback that fails with "PCH allocation failure" on every host. GCC's C++ module writer
+  maps MAP_SHARED at page-size offsets, which this patch cannot fix. Not verified on Windows.

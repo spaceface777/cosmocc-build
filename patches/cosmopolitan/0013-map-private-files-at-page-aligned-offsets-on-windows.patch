@@ -1,0 +1,210 @@
+Subject: Map private files at page-aligned offsets on Windows
+
+diff --git a/libc/intrin/mmap.c b/libc/intrin/mmap.c
+index 985fd113f..efdc1b908 100644
+--- a/libc/intrin/mmap.c
++++ b/libc/intrin/mmap.c
+@@ -45,13 +45,16 @@
+ #include "libc/nt/enum/memflags.h"
+ #include "libc/nt/enum/pageflags.h"
+ #include "libc/nt/errors.h"
++#include "libc/nt/files.h"
+ #include "libc/nt/memory.h"
+ #include "libc/nt/runtime.h"
++#include "libc/nt/struct/byhandlefileinformation.h"
+ #include "libc/runtime/runtime.h"
+ #include "libc/runtime/syslib.internal.h"
+ #include "libc/runtime/zipos.internal.h"
+ #include "libc/stdckdint.h"
+ #include "libc/stdio/sysparam.h"
++#include "libc/str/str.h"
+ #include "libc/sysv/consts/map.h"
+ #include "libc/sysv/consts/mremap.h"
+ #include "libc/sysv/consts/o.h"
+@@ -413,6 +416,69 @@ int __maps_untrack(char *addr, size_t size) {
+   return rc;
+ }
+ 
++// creates private file mapping by loading file content into memory
++//
++// win32 can only map views of files at offsets that are aligned on the
++// allocation granularity. posix lets callers align offsets on the page
++// size, which is smaller. posix also leaves unspecified whether or not
++// MAP_PRIVATE mappings observe later changes to the file. so mappings
++// at such offsets may be honored by copying. the result is the same as
++// what fork() leaves a child with for any private file mapping, namely
++// VirtualAlloc() memory that isn't associated with the file anymore.
++textwindows static struct DirectMap sys_mmap_nt_copy(void *addr, size_t size,
++                                                     int prot, int fd,
++                                                     int64_t off) {
++  struct DirectMap dm;
++  dm.hand = MAPS_VIRTUAL;
++  if (!(dm.addr = VirtualAlloc(addr, size, kNtMemReserve | kNtMemCommit,
++                               kNtPageReadwrite))) {
++    dm.addr = MAP_FAILED;
++    return dm;
++  }
++
++  // content is copied from a temporary view of the file which starts
++  // at the nearest granule. pages past the end of file stay zero.
++  bool ok = false;
++  int64_t file_handle = __get_pib()->fds.p[fd].handle;
++  struct NtByHandleFileInformation wst;
++  if (GetFileInformationByHandle(file_handle, &wst)) {
++    int64_t file_size = (wst.nFileSizeHigh + 0ull) << 32 | wst.nFileSizeLow;
++    if (off < file_size) {
++      int64_t view_off = off & -__gransize;
++      size_t skip = off - view_off;
++      size_t want = MIN(size, (size_t)(file_size - off));
++      int64_t hand;
++      if ((hand = CreateFileMapping(file_handle, 0, kNtPageReadonly, 0, 0,
++                                    0))) {
++        char *view;
++        if ((view = MapViewOfFileEx(hand, kNtFileMapRead, view_off >> 32,
++                                    view_off, skip + want, 0))) {
++          memcpy(dm.addr, view + skip, want);
++          UnmapViewOfFile(view);
++          ok = true;
++        }
++        CloseHandle(hand);
++      }
++    } else {
++      ok = true;
++    }
++  } else {
++    __winerr();
++  }
++
++  // apply requested protection now that content is loaded
++  uint32_t oldprot;
++  if (ok && __prot2nt(prot, false) != kNtPageReadwrite)
++    ok = VirtualProtect(dm.addr, size, __prot2nt(prot, false), &oldprot);
++  if (!ok) {
++    int e = errno;
++    VirtualFree(dm.addr, 0, kNtMemRelease);
++    errno = e;
++    dm.addr = MAP_FAILED;
++  }
++  return dm;
++}
++
+ textwindows dontinline static struct DirectMap sys_mmap_nt(
+     void *addr, size_t size, int prot, int flags, int fd, int64_t off) {
+   struct DirectMap dm;
+@@ -427,6 +493,10 @@ textwindows dontinline static struct DirectMap sys_mmap_nt(
+     return dm;
+   }
+ 
++  // polyfill private file mappings at offsets win32 is unable to map
++  if (!(flags & MAP_ANONYMOUS) && (off & (__gransize - 1)))
++    return sys_mmap_nt_copy(addr, size, prot, fd, off);
++
+   int64_t file_handle;
+   if (flags & MAP_ANONYMOUS) {
+     file_handle = -1;
+@@ -621,7 +691,11 @@ static void *__mmap_impl(char *addr, size_t size, int prot, int flags, int fd,
+     off = 0;
+   } else {
+     // validate arguments for file mapping
+-    if (off & (__gransize - 1))
++    if (off & (__pagesize - 1))
++      return (void *)einval();
++    // only private mappings can be polyfilled when the system is unable
++    // to map files at every page aligned offset; see sys_mmap_nt_copy()
++    if ((off & (__gransize - 1)) && (flags & MAP_TYPE) != MAP_PRIVATE)
+       return (void *)einval();
+     if (IsWindows()) {
+       if (!__isfdkind(fd, kFdFile))
+@@ -795,7 +869,8 @@ static void *__mmap_impl(char *addr, size_t size, int prot, int flags, int fd,
+   map->flags = flags;
+   map->hand = res.hand;
+   if (IsWindows()) {
+-    map->iscow = (flags & MAP_TYPE) != MAP_SHARED && fd != -1;
++    map->iscow = (flags & MAP_TYPE) != MAP_SHARED && fd != -1 &&
++                 res.hand != MAPS_VIRTUAL;
+     map->readonlyfile = (flags & MAP_TYPE) == MAP_SHARED && fd != -1 &&
+                         (__get_pib()->fds.p[fd].flags & O_ACCMODE) == O_RDONLY;
+   }
+@@ -1138,8 +1213,13 @@ static void __mmap_expand_memory_space(void) {
+  * via `flags`.
+  *
+  * Your `off` argument specifies the offset into a, file at which mapped
+- * memory shall begin. It must be aligned to the allocation granularity,
+- * which may be obtained from getgransize() or sysconf(_SC_GRANSIZE).
++ * memory shall begin. It must be aligned to the system page size. Where
++ * allocation granularity is larger than the page size, i.e. Windows, an
++ * offset that isn't aligned to the granularity is only supported if you
++ * use `MAP_PRIVATE`. In that case, file content is copied to memory. It
++ * means the mapping costs memory up front and won't observe any changes
++ * later made to the file, which POSIX leaves unspecified. Your offset
++ * needs to be aligned to getgransize() if `MAP_SHARED` is used.
+  *
+  * The `MAP_FIXED_NOREPLACE` flag may be passed in `flags` which has the
+  * same behavior as `MAP_FIXED` except it raises `EEXIST` when a mapping
+@@ -1164,7 +1244,8 @@ static void __mmap_expand_memory_space(void) {
+  * @raise EINVAL if `flags` or `prot` hold invalid values
+  * @raise EACCESS if `fd` isn't a regular file
+  * @raise EACCESS if `fd` was opened in write-only mode
+- * @raise EACCESS if `off` isn't getgransize() aligned
++ * @raise EINVAL if `off` isn't getpagesize() aligned
++ * @raise EINVAL if `off` isn't getgransize() aligned with `MAP_SHARED`
+  */
+ void *mmap(void *addr, size_t size, int prot, int flags, int fd, int64_t off) {
+   if (IsXnu() || IsFreebsd() || IsOpenbsd()) {
+diff --git a/test/libc/intrin/mmap_test.c b/test/libc/intrin/mmap_test.c
+index 98b36df94..ddf32d3f6 100644
+--- a/test/libc/intrin/mmap_test.c
++++ b/test/libc/intrin/mmap_test.c
+@@ -295,6 +295,52 @@ TEST(mmap, fileOffset) {
+   EXPECT_NE(-1, close(fd));
+ }
+ 
++// posix lets file offsets be aligned on the page size, which on windows
++// is smaller than the granularity at which the system can map files
++TEST(mmap, fileOffset_pageAligned) {
++  int fd;
++  char *map, buf[6];
++  ASSERT_NE(-1, (fd = open("foo", O_CREAT | O_RDWR, 0644)));
++  EXPECT_NE(-1, ftruncate(fd, pagesz * 2 + 5));
++  EXPECT_NE(-1, pwrite(fd, "hello", 5, pagesz * 0));
++  EXPECT_NE(-1, pwrite(fd, "there", 5, pagesz * 1));
++  EXPECT_NE(-1, pwrite(fd, "world", 5, pagesz * 2));
++  EXPECT_NE(-1, fdatasync(fd));
++  ASSERT_SYS(EINVAL, MAP_FAILED,
++             mmap(NULL, pagesz, PROT_READ, MAP_PRIVATE, fd, pagesz - 1));
++  if (pagesz < gransz)
++    ASSERT_SYS(EINVAL, MAP_FAILED,
++               mmap(NULL, pagesz, PROT_READ, MAP_SHARED, fd, pagesz));
++  // mapping extends past the end of file, where memory must be zero
++  ASSERT_NE(MAP_FAILED, (map = mmap(NULL, pagesz * 2, PROT_READ | PROT_WRITE,
++                                    MAP_PRIVATE, fd, pagesz)));
++  EXPECT_EQ(0, (uintptr_t)map & (gransz - 1));
++  EXPECT_EQ(0, memcmp(map, "there", 5), "%#.*s", 5, map);
++  EXPECT_EQ(0, memcmp(map + pagesz, "world", 5), "%#.*s", 5, map + pagesz);
++  EXPECT_EQ(0, map[5]);
++  EXPECT_EQ(0, map[pagesz + 5]);
++  EXPECT_EQ(0, map[pagesz * 2 - 1]);
++  // writes are private
++  map[0] = 'T';
++  EXPECT_EQ(5, pread(fd, buf, 5, pagesz));
++  EXPECT_EQ(0, memcmp(buf, "there", 5), "%#.*s", 5, buf);
++  // mapping is inherited across fork
++  SPAWN(fork);
++  EXPECT_EQ(0, memcmp(map, "There", 5), "%#.*s", 5, map);
++  EXPECT_EQ(0, memcmp(map + pagesz, "world", 5), "%#.*s", 5, map + pagesz);
++  EXITS(0);
++  // protection may be changed and the mapping may be removed
++  EXPECT_SYS(0, 0, mprotect(map, pagesz * 2, PROT_READ));
++  EXPECT_EQ(0, memcmp(map, "There", 5), "%#.*s", 5, map);
++  EXPECT_SYS(0, 0, munmap(map, pagesz * 2));
++  // read-only mappings work too
++  ASSERT_NE(MAP_FAILED,
++            (map = mmap(NULL, 5, PROT_READ, MAP_PRIVATE, fd, pagesz * 2)));
++  EXPECT_EQ(0, memcmp(map, "world", 5), "%#.*s", 5, map);
++  EXPECT_SYS(0, 0, munmap(map, 5));
++  EXPECT_NE(-1, close(fd));
++}
++
+ TEST(mmap, mapPrivate_writesDontChangeFile) {
+   int fd;
+   char *map, buf[6];
