@@ -1,0 +1,6 @@
+--- a/configure
++++ b/configure
+@@ -15052,0 +15053 @@
++		test -f "$i/Makefile" || continue
+@@ -15059,0 +15061 @@
++		test -f "$i/Makefile" || continue

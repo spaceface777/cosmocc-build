@@ -1,0 +1,8 @@
+--- a/xargs/xargs.c
++++ b/xargs/xargs.c
+@@ -413,5 +413,0 @@
+-  /* We #define __STDC_LIMIT_MACROS above for its side effect on
+-   * <limits.h>, but we use it here to avoid getting what would
+-   * otherwise be a spurious compiler warning. */
+-  (void) __STDC_LIMIT_MACROS;
+-

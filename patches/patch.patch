@@ -1,0 +1,6 @@
+--- a/src/safe.h
++++ b/src/safe.h
+@@ -26 +26,2 @@
+-enum { DIRFD_INVALID = -1 - (AT_FDCWD == -1) };
++/* Cosmopolitan selects AT_FDCWD at run time.  */
++#define DIRFD_INVALID (-1 - (AT_FDCWD == -1))
