@@ -36,8 +36,8 @@ tool:
   parallel:
     matrix:
       - RUNNER: [image-build, image-build-arm64]
-        TOOL: &tools [gcc-aarch64, gcc-x86_64, llvm, cmake, git, ccache, bsdtar, bash, ninja, make,
-               coreutils, dash, sed, grep, gawk, diffutils, findutils, patch, gzip, xz, file]
+        TOOL: &tools [libc, gcc-aarch64, gcc-x86_64, llvm, cmake, git, ccache, bsdtar, bash, ninja,
+               make, coreutils, dash, sed, grep, gawk, diffutils, findutils, patch, gzip, xz, file]
   tags: [$RUNNER]
   needs:
     - job: seed
@@ -53,26 +53,6 @@ tool:
     paths: [o/*/tools/$TOOL]
     expire_in: 1 week
 
-libc:
-  stage: build
-  parallel:
-    matrix:
-      - RUNNER: [image-build, image-build-arm64]
-        LIBC_MODE: &libc_modes [sysv, dbg, optlinux, tinylinux]  # not MODE: cosmo's make would take that one
-  tags: [$RUNNER]
-  needs:
-    - job: seed
-      parallel:
-        matrix:
-          - RUNNER: ['$[[ matrix.RUNNER ]]']
-  script: ./libc.sh $LIBC_MODE
-  cache:
-    key: $CI_JOB_NAME_SLUG
-    paths: [o/*/libc/$LIBC_MODE]
-  artifacts:
-    paths: [o/*/libc/$LIBC_MODE]
-    expire_in: 1 week
-
 .package-native:
   stage: package
   script: ./package.sh --native
@@ -80,6 +60,7 @@ libc:
     paths: [o/cosmocc-$PACKAGE_ARCH.tar.xz]
     expire_in: 1 week
 
+# Both native packages request seed artifacts directly for headers, default libc, and loaders.
 package-amd64:
   extends: .package-native
   tags: [image-build]
@@ -95,11 +76,8 @@ package-amd64:
         matrix:
           - RUNNER: [image-build]
             TOOL: *tools
-    - job: libc
-      parallel:
-        matrix:
-          - RUNNER: [image-build, image-build-arm64]
-            LIBC_MODE: *libc_modes
+          - RUNNER: [image-build-arm64]
+            TOOL: [libc]
 
 package-arm64:
   extends: .package-native
@@ -116,11 +94,8 @@ package-arm64:
         matrix:
           - RUNNER: [image-build-arm64]
             TOOL: *tools
-    - job: libc
-      parallel:
-        matrix:
-          - RUNNER: [image-build, image-build-arm64]
-            LIBC_MODE: *libc_modes
+          - RUNNER: [image-build]
+            TOOL: [libc]
 
 package-fat:
   stage: package

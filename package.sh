@@ -1,5 +1,5 @@
 #!/bin/sh
-# Package seed, libc and tool outputs as fat APEs or native APEs (--native).
+# Package seed and tool outputs as fat APEs or native APEs (--native).
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
@@ -63,7 +63,7 @@ rm -rf "$OUT"
 
 merge() {
   mkdir -p "$2"
-  for t in "$O/$1/seed" "$O/$1"/libc/* "$O/$1"/tools/*; do
+  for t in "$O/$1/seed" "$O/$1"/tools/*; do
     cp -a "$t/." "$2/"
   done
 }
@@ -141,9 +141,7 @@ package_native() {
   for f in "$runtime"/*.a "$runtime"/*.o "$runtime"/*.lds "$runtime/tiny"; do
     cp -a "$f" "$OUT/$target/lib/"
   done
-  for t in "$other_build"/libc/*; do
-    cp -a "$t/$target/lib/." "$OUT/$target/lib/"
-  done
+  cp -a "$other_build/tools/libc/$target/lib/." "$OUT/$target/lib/"
   cp -a "$other_build/seed/bin/ape-$other.elf" "$OUT/bin/"
 
   find "$OUT" -type f | sort | while read -r f; do

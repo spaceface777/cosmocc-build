@@ -29,7 +29,7 @@ slices and are independent of the fat/slim LTO object format.
 
 ```sh
 ./seed.sh           # bootstrap: cosmocc 4.0.2 -> GCC 16 (stage1) + libc (default + tiny modes)
-./libc.sh <mode>    # the other library modes: sysv | dbg | optlinux | tinylinux
+./tools/libc.sh     # build sysv, dbg, optlinux, and tinylinux
 ./tools/<name>.sh   # build one tool job (see tools/)
 ./package.sh        # join both architectures into o/cosmocc.tar.xz (and o/bsdtar)
 ./package.sh --native  # package the host architecture as cosmocc-amd64.tar.xz or cosmocc-arm64.tar.xz
@@ -40,11 +40,11 @@ Each script builds the slice for the host architecture (`ARCH=x86_64|aarch64`, d
 uses full build outputs from both architectures. The native package uses its host's tool
 outputs and imports the other target's runtime files for linking.
 
-In CI, each tool and libc job starts after its own architecture's seed succeeds. Each native
-package waits for its host's build jobs and the other target's runtime artifacts. The fat
-package waits for both builds. The release job
-tests the fat archive on arm64. On the default branch, it publishes all three archives and one
-fat `bsdtar` extractor. Release tags do not start another pipeline.
+In CI, the tool matrix starts with `libc`. Each tool job needs its architecture's seed.
+Each native package waits for its host's tools and both targets' runtime artifacts. The fat
+package waits for both builds. The release job tests the fat archive on arm64. On the default
+branch, it publishes all three archives and one fat `bsdtar` extractor. Release tags do not
+start another pipeline.
 
 Host requirements (Debian/Ubuntu): `ca-certificates curl xz-utils bzip2 unzip patch m4 make perl
 cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 4.0.2 release.
@@ -57,16 +57,15 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
 | `patches/<name>.*` | single-source patches and build sidecars |
 | `patches/<name>/NNNN-*.patch` | ordered changes applied when the source is unpacked |
 | `lib.sh` | shared settings and helpers (download, configure, cache keys, libc/binutils/gcc recipes) |
-| `seed.sh`, `libc.sh`, `tools/*.sh`, `package.sh` | one per CI job |
+| `seed.sh`, `tools/*.sh`, `package.sh` | one per CI job |
 
 ## How it works
 
 1. **seed**: cosmocc 4.0.2's GCC 14 first builds cosmopolitan master's libc in tiny mode
    ("tc0"), then binutils 2.47 + GCC 16 (stage1) against it. Stage1 then rebuilds the libc's
    default and tiny modes, with cosmo's vendored GCC intrinsics headers regenerated from GCC 16.
-   The other modes are separate `libc` jobs.
-2. **tools**: every project, including GCC/binutils themselves (both targets), is built by the
-   seed as an `$ARCH` ELF slice (`-mtiny`), installed in the cosmocc directory layout.
+2. **tools**: `libc` builds the four remaining library modes. The seed builds the other tools,
+   including GCC/binutils for both targets, as `$ARCH` ELF slices (`-mtiny`).
 
    GCC gets built 6 times in total: the two bootstrap (stage1) compilers, one per seed job, and
    then each of amd64 and arm64 builds two compilers: one that produces native binaries for its

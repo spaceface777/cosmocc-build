@@ -418,10 +418,9 @@ README once the build is stable.
 
 ## Native packages and CI
 
-- The architecture split keeps the existing matrix job names and build inputs. Each tool
-  or libc job needs only the seed for its runner. Each native package needs its own build
-  jobs plus five opposite-target seed and libc jobs for runtime files. Fat packaging uses stage ordering
-  because both complete builds exceed the project's 50-job DAG limit.
+- `libc` comes first in the tool matrix and builds four library variants in one job per
+  architecture. Each native package needs its host's tools, the other target's `libc` job,
+  and both seeds. Fat packaging uses stage ordering to collect both builds.
 - Native packages keep both compiler targets. Each tool executable runs on the package's
   host architecture. Packaging imports the other target's libraries, startup files, APE
   loader for fat links. It takes both compiler executables and both profiling libraries from
