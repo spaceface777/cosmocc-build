@@ -2,6 +2,10 @@
 # architecture's slice. `package` joins both slices into fat APE binaries and the toolchain
 # tarball, and `release` publishes it. Each job caches its own output, which carries a hash of
 # all its inputs (.key), so a job whose inputs didn't change just passes that output along.
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH
+
 default:
   image: debian:trixie-slim
   retry:  # e.g. the cluster evicting the build pod; never for genuine build failures
