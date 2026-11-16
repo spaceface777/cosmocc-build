@@ -1,0 +1,17 @@
+Subject: Unixify a forward-slash drive path in argv[0] on Windows
+
+diff --git a/libc/runtime/winmain.greg.c b/libc/runtime/winmain.greg.c
+index d7b817ca0..db0070502 100644
+--- a/libc/runtime/winmain.greg.c
++++ b/libc/runtime/winmain.greg.c
+@@ -247,7 +247,9 @@ abi wontreturn static void WinInit(const char16_t *cmdline) {
+   for (int i = 0; wa->argv[i]; ++i) {
+     if (IsAlpha(wa->argv[i][0]) &&  //
+         wa->argv[i][1] == ':' &&    //
+-        wa->argv[i][2] == '\\') {
++        (wa->argv[i][2] == '\\' ||  //
++         // the program name is always a path
++         (!i && wa->argv[i][2] == '/'))) {
+       // turn c:/... into /c/...
+       wa->argv[i][1] = wa->argv[i][0];
+       wa->argv[i][0] = '/';

@@ -1,0 +1,23 @@
+Subject: Accept drive-letter paths as absolute on Windows
+
+diff --git a/include/filenames.h b/include/filenames.h
+--- a/include/filenames.h
++++ b/include/filenames.h
+@@ -54,6 +54,17 @@
+ #  define IS_ABSOLUTE_PATH(f) IS_UNIX_ABSOLUTE_PATH (f)
+ #endif
+ 
++/* Cosmopolitan programs also run on Windows, where native tools pass X:/
++   paths and the C library opens them as absolute.  __hostos & 4 is its
++   IsWindows().  */
++#if defined(__COSMOPOLITAN__)
++extern const int __hostos;
++#  undef IS_ABSOLUTE_PATH
++#  define IS_ABSOLUTE_PATH(f) (IS_UNIX_ABSOLUTE_PATH (f) \
++     || ((__hostos & 4) && HAS_DRIVE_SPEC_1 (1, f) \
++	 && IS_DOS_DIR_SEPARATOR ((f)[2])))
++#endif
++
+ #define IS_DIR_SEPARATOR_1(dos_based, c)				\
+   (((c) == '/')								\
+    || (((c) == '\\') && (dos_based)))

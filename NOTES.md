@@ -7,6 +7,8 @@ README once the build is stable.
 - `patches/gcc/` and `patches/binutils/` are numbered series, applied in name order.
   Upstream work comes first, then one patch per change of ours. Other files in these
   directories are sidecars that a job uses by name; the cache key includes them.
+  The drive-letter patch is last in both series and is one file: the binutils entry is a
+  symbolic link to the GCC one.
 - `patches/gcc/0001`: ahgamut/gcc `portcosmo-14.1` (8 commits on top of
   `releases/gcc-14.1.0`) cherry-picked onto `releases/gcc-16.2.0`, minus its README, as one
   patch. Keep it a plain copy of that branch; put our own GCC changes in later patches.
@@ -473,6 +475,35 @@ README once the build is stable.
   `gcc_cv_func_mmap_file=no` is not an alternative: it also changes precompiled headers
   to a fallback that fails with "PCH allocation failure" on every host. GCC's C++ module writer
   maps MAP_SHARED at page-size offsets, which this patch cannot fix. Not verified on Windows.
+
+## Drive-letter paths from native Windows tools
+- Native tools such as CMake and Ninja pass `D:/...` paths. Cosmo's file functions open them,
+  and at startup the libc rewrites an argument that starts with `D:\` into `/D/...`. It leaves
+  `D:/` alone, because an ordinary argument such as the sed script `s:/a/:b:` has that shape.
+- The tools must accept native paths as they are. If the paths were rewritten to `/D/...`,
+  GCC would write that form into depfiles, and Ninja would not match them to its `D:/` files.
+- GCC and binutils treated `D:/x` as relative, because `include/filenames.h` uses the Unix
+  rules on a cosmo host. cpplib then opened `./D:/x` for `-include`, `-imacros` and
+  `#include "D:/x"`. The `filenames.h` patch makes `IS_ABSOLUTE_PATH` accept a drive letter
+  followed by a slash, on Windows only. `__hostos & 4` is the libc's `IsWindows()`; the
+  compiler does not define `_COSMO_SOURCE`, so `libc/dce.h` is not usable there.
+  On other systems `D:/x` stays relative, as it is for the kernel.
+- `IS_DIR_SEPARATOR`, `HAVE_DOS_BASED_FILE_SYSTEM` and file name comparison stay Unix.
+  A drive-relative path (`D:x`) stays relative; the libc rejects it.
+- The same hunk applies to both trees. `patches/binutils/` holds a symbolic link to the file
+  in `patches/gcc/`, so the two copies cannot differ.
+- A driver started as `D:/.../gcc.exe` did not find `ld`. This is a different fault. The driver
+  put `D:/a:D:/b:D:/c` in `COMPILER_PATH`. The libc rewrites only the first entry of such a
+  variable, and `collect2` splits the others at each colon. The `argv[0]` patch rewrites a
+  program name that starts with `D:/`, as the libc already did for `D:\`. A program name is
+  always a path. `-B D:/x` still gives a list that `collect2` cannot split.
+- Known: a path that the libc rewrote (`D:\...` arguments, and GCC's own headers through
+  `argv[0]`) appears as `/D/...` in depfiles.
+- Tested under Wine 10 on the MiniPC: the three include forms find their files and the depfile
+  keeps `Z:/`; a program started as `Z:/.../x.exe` sees `/Z/.../x.exe`; the same `cc1` on Linux
+  keeps `D:/x.h` relative. Only `files.o` and `macro.o` of cpplib were built with the header.
+  Not tested: a full GCC and binutils build with it, the driver's `ld` lookup with the new libc,
+  real Windows.
 
 ## mmap beneath memory the libc does not track (Windows)
 - On Windows, mmap() picks the address below its highest mapping, first the stack at
