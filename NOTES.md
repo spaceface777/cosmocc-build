@@ -376,3 +376,42 @@ README once the build is stable.
   an execve() handoff. SIGCHLD handlers always get si_code SI_KERNEL. `vfork` + `execve` hangs
   in the parent about once in 60 runs under Wine, with the old libc too.
   test/libc/proc/fork_test.c expected `42 << 8` from GetExitCodeProcess: the patch changes it.
+
+## POSIX userland
+
+- Compiler scripts use commands such as `mv` and `rm` during a link. On Windows,
+  Cosmopolitan cannot use Git's MSYS tools as replacements for those commands.
+  The release places its commands in `posix/bin`. The drivers add this directory to their own
+  `PATH` so applications that add `bin` to `PATH` still use their system utilities.
+  Packaging patches its copies of the drivers. The seed, libc, and GCC jobs keep their
+  existing cache keys. The xz job patches a private source copy so bsdtar keeps its key.
+- Both drivers run under POSIX `sh`. On Windows, the scripts change a drive-letter prefix
+  such as `D:/` into `/D/` before they construct `PATH` and GCC's paths.
+  The use of `less` for terminal help requires a discoverable `less`. The scripts use
+  `cat` if the pager is absent.
+- Coreutils builds one executable and generates the list of applet links. Packaging merges the
+  executable's two slices before it creates the hard links. The dispatcher accepts the
+  `.exe` suffix and Windows path separators. Gzip and xz also accept Windows path separators
+  when they select a mode from the command name. Gzip enables its built-in name dispatch
+  so `gunzip` and `zcat` can be executable links.
+- The coreutils job permits configure to run as root in the Debian CI image. The coreutils
+  job uses `make install-exec` to generate gnulib's headers and install the applets.
+  The job omits `hostid` because Cosmopolitan has no `gethostid`.
+  The `stty` control table uses an `int` for the default character.
+  This preserves deferred constants such as `_POSIX_VDISABLE` until `fixupobj` resolves them.
+  In findutils, Cosmopolitan's empty `__STDC_LIMIT_MACROS` makes an unused expression fail.
+  GNU patch computes its invalid file descriptor at run time because `AT_FDCWD` varies by OS.
+- These jobs use static builds. Grep uses GNU regular expressions. Gawk disables MPFR and
+  dynamic extensions. Its configure script must skip the extension Makefile in this mode.
+  Xz disables OS-specific sandbox setup. Findutils ships `find`, `locate`, and `xargs`.
+  `locate` reads a database supplied by the caller.
+- The `file` job uses its own build of `file -C` to compile the matching magic database.
+  The final link embeds `magic.mgc` at `/zip/usr/share/misc/magic.mgc`.
+  Libmagic uses that database by default and still accepts an explicit `MAGIC` or `-m` path.
+- The package smoke test runs on x86_64. A second CI job extracts the same archive and runs the
+  userland test on native arm64. Both runs exercise the tools and link single-slice and fat
+  `.exe` files with the host commands removed from `PATH`.
+- Wine 10 ran dash and the coreutils dispatch checks with the alternate stack address.
+  With the release 27 libc, an external command in a dash command substitution timed out.
+  A standalone `fork` + `exec` pipe test reproduced the timeout after it received the output.
+  Native Windows still needs a full compiler smoke test.

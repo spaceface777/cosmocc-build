@@ -16,6 +16,7 @@ that run on Linux, macOS, Windows and the BSDs, on x86_64 and arm64.
 | git        | 2.56.1           | with HTTPS (curl 8.23 + OpenSSL 4.1 + zlib 1.4) |
 | bash       | 5.3              | |
 | bsdtar     | libarchive 3.8.11 | also a release asset, to unpack the tarball where the system's unpacker is too old |
+| POSIX userland | | GNU coreutils 9.4, dash 0.5.12, sed 4.9, grep 3.11, gawk 5.3.2, diffutils 3.10, findutils 4.10.0, patch 2.8, gzip 1.13, xz 5.8.4, file 5.46 |
 | clang-format | 22.1.8      | also installed as `clang-format-22`. cosmocc 4.0.2's `libexec/clang` (`-mclang`) is intentionally dropped |
 
 Tool builds use `-Os -mtiny -flto=auto -fno-fat-lto-objects`. Tiny mode reduces size and
@@ -29,7 +30,7 @@ slices and are independent of the fat/slim LTO object format.
 ```sh
 ./seed.sh           # bootstrap: cosmocc 4.0.2 -> GCC 16 (stage1) + libc (default + tiny modes)
 ./libc.sh <mode>    # the other library modes: sysv | dbg | optlinux | tinylinux
-./tools/<name>.sh   # gcc-aarch64 | gcc-x86_64 | llvm (= clang-format) | cmake | git | ccache | bsdtar | bash | ninja | make
+./tools/<name>.sh   # build one tool job (see tools/)
 ./package.sh        # join both architectures into o/cosmocc.tar.xz (and o/bsdtar)
 ```
 
@@ -85,7 +86,12 @@ as build systems do: profiles are named after the object files, and a one-step
 ran (`foo.gcda` for x86_64, `.aarch64/foo.gcda` for aarch64), so train on both architectures to
 optimize both; a slice without a profile is just built without one.
 
-**Windows**: every program in `bin/` also exists as `<name>.exe` (a hard link), and `bash` is
-included for the wrapper scripts (`cosmocc` & co.).
+The compiler drivers add `posix/bin` to the front of their own `PATH`.
+To use the same commands in an interactive shell, add the release's `posix/bin` to your `PATH`.
+The directory contains dash as `sh`, and `bin/` contains bash.
+
+On Windows, executables in `bin/` and `posix/bin/` also have `<name>.exe` hard links.
+From the release directory in Command Prompt, run a compiler wrapper with
+`posix\bin\sh.exe bin/cosmocc -o hello.exe hello.c`.
 
 See `NOTES.md` for the reasoning behind every non-obvious step.
