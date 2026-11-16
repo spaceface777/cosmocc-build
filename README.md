@@ -54,7 +54,8 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
 | file | |
 |---|---|
 | `sources.txt` | every source: name, URL, sha256 |
-| `patches/<name>.*` | changes to source `<name>`, applied when it's unpacked |
+| `patches/<name>.*` | single-source patches and build sidecars |
+| `patches/<name>/NNNN-*.patch` | ordered changes applied when the source is unpacked |
 | `lib.sh` | shared settings and helpers (download, configure, cache keys, libc/binutils/gcc recipes) |
 | `seed.sh`, `libc.sh`, `tools/*.sh`, `package.sh` | one per CI job |
 

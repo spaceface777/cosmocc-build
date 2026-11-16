@@ -1,0 +1,276 @@
+Subject: Use native Windows process exit statuses
+
+diff --git a/libc/calls/ftruncate-nt.c b/libc/calls/ftruncate-nt.c
+index 35db6e2..a961a78 100644
+--- a/libc/calls/ftruncate-nt.c
++++ b/libc/calls/ftruncate-nt.c
+@@ -36,7 +36,7 @@ static inline void RaiseSignal(int sig) {
+   if (_weaken(__sig_raise)) {
+     _weaken(__sig_raise)(sig, SI_KERNEL);
+   } else {
+-    TerminateThisProcess(sig);
++    TerminateThisProcess(__nt_exit_code(0, sig));
+   }
+ }
+ 
+diff --git a/libc/calls/readwrite-nt.c b/libc/calls/readwrite-nt.c
+index f69de49..14d5834 100644
+--- a/libc/calls/readwrite-nt.c
++++ b/libc/calls/readwrite-nt.c
+@@ -55,7 +55,7 @@ static inline void RaiseSignal(int sig) {
+   if (_weaken(__sig_raise)) {
+     _weaken(__sig_raise)(sig, SI_KERNEL);
+   } else {
+-    TerminateThisProcess(sig);
++    TerminateThisProcess(__nt_exit_code(0, sig));
+   }
+ }
+ 
+diff --git a/libc/calls/write-nt.c b/libc/calls/write-nt.c
+index 6de3b51..22dbb8c 100644
+--- a/libc/calls/write-nt.c
++++ b/libc/calls/write-nt.c
+@@ -45,7 +45,7 @@ static inline void RaiseSignal(int sig) {
+   if (_weaken(__sig_raise)) {
+     _weaken(__sig_raise)(sig, SI_KERNEL);
+   } else {
+-    TerminateThisProcess(sig);
++    TerminateThisProcess(__nt_exit_code(0, sig));
+   }
+ }
+ 
+diff --git a/libc/intrin/exit.c b/libc/intrin/exit.c
+index 1338e18..c06b3ab 100644
+--- a/libc/intrin/exit.c
++++ b/libc/intrin/exit.c
+@@ -88,8 +88,8 @@ wontreturn void _Exit(int exitcode) {
+     uint32_t waitstatus;
+     // What Microsoft calls an exit code, POSIX calls a status code. See
+     // also the WEXITSTATUS() and WIFEXITED() macros that POSIX defines.
+-    waitstatus = exitcode;
+-    waitstatus <<= 8;
++    // Windows wants the exit code: its callers know no wait statuses.
++    waitstatus = __nt_exit_code(exitcode, 0);
+     // "The GetExitCodeProcess function returns a valid error code
+     //  defined by the application only after the thread terminates.
+     //  Therefore, an application should not use kNtStillActive (259) as
+diff --git a/libc/intrin/rlimit.c b/libc/intrin/rlimit.c
+index 76671ea..3f4c459 100644
+--- a/libc/intrin/rlimit.c
++++ b/libc/intrin/rlimit.c
+@@ -84,7 +84,7 @@ textwindows dontinstrument static uint32_t __rlimit_worker(void *arg) {
+           WindowsDurationToTimeSpec(ReadFileTime(k) + ReadFileTime(u));
+       if (cputime.tv_sec >= ~__get_pib()->rlimit[RLIMIT_CPU].rlim_max) {
+         STRACE("process exceeded cpu hard limit");
+-        TerminateThisProcess(SIGKILL);
++        TerminateThisProcess(__nt_exit_code(0, SIGKILL));
+       }
+       if (i >= next_sigxcpu_signal &&
+           cputime.tv_sec >= ~__get_pib()->rlimit[RLIMIT_CPU].rlim_cur) {
+diff --git a/libc/intrin/sig.c b/libc/intrin/sig.c
+index d125174..690d28c 100644
+--- a/libc/intrin/sig.c
++++ b/libc/intrin/sig.c
+@@ -313,7 +313,7 @@ HAIRY static bool __sig_should_use_altstack(unsigned flags,
+ 
+ textwindows wontreturn static void __sig_terminate(int sig) {
+   STRACE("terminating on %G", sig);
+-  TerminateThisProcess(sig);
++  TerminateThisProcess(__nt_exit_code(0, sig));
+ }
+ 
+ textwindows static void __sig_wake(struct PosixThread *pt) {
+diff --git a/libc/nt/runtime.h b/libc/nt/runtime.h
+index 485eb78..a502428 100644
+--- a/libc/nt/runtime.h
++++ b/libc/nt/runtime.h
+@@ -21,6 +21,42 @@
+ 
+ COSMOPOLITAN_C_START_
+ 
++/**
++ * Returns the Windows exit code for a process that exits with status
++ * `rc` (if `sig` is 0) or that signal `sig` terminates.
++ *
++ * Windows has exit codes, not wait statuses. A native parent reads all
++ * 32 bits; POSIX layers such as MSYS2 read the low byte only. So an
++ * exit status is passed as it is. A signal becomes the NTSTATUS that
++ * Windows itself reports for that event if it has one, and otherwise
++ * 0x2B000080 | sig, whose low byte is the 128 + sig of shells. The low
++ * byte of a signal's code is never zero, and none of these codes is
++ * kNtStillActive or one of the 0x23xxxxxx codes with which execve()
++ * hands a process handle to its parent.
++ *
++ * @see __proc_wstatus() which turns exit codes into wait statuses
++ */
++forceinline uint32_t __nt_exit_code(int rc, int sig) {
++  switch (sig) {
++    case 0:
++      return rc & 255;
++    case 2:
++      return 0xC000013Au;  // SIGINT: kNtStatusControlCExit
++    case 4:
++      return 0xC000001Du;  // SIGILL: kNtStatusIllegalInstruction
++    case 5:
++      return 0x80000003u;  // SIGTRAP: kNtStatusBreakpoint
++    case 7:
++      return 0xC0000006u;  // SIGBUS: kNtStatusInPageError
++    case 8:
++      return 0xC0000094u;  // SIGFPE: kNtStatusIntegerDivideBYZero
++    case 11:
++      return 0xC0000005u;  // SIGSEGV: kNtStatusAccessViolation
++    default:
++      return 0x2B000080u | (sig & 127);
++  }
++}
++
+ char16_t *GetCommandLine(void) nosideeffect;
+ char16_t *GetEnvironmentStrings(void) __wur;
+ bool32 FreeEnvironmentStrings(char16_t *) paramsnonnull();
+diff --git a/libc/proc/fork-nt.c b/libc/proc/fork-nt.c
+index c9acfff..7fd5e6e 100644
+--- a/libc/proc/fork-nt.c
++++ b/libc/proc/fork-nt.c
+@@ -88,7 +88,7 @@ textwindows wontreturn static void AbortFork(const char *func, void *addr) {
+   kprintf("fork() %!s(%lx) failed with win32 error %u\n", func, addr,
+           GetLastError());
+ #endif
+-  __imp_TerminateProcess(-1, SIGURG);
++  __imp_TerminateProcess(-1, __nt_exit_code(0, SIGURG));
+   __builtin_unreachable();
+ }
+ 
+@@ -331,7 +331,7 @@ textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
+   } else {
+     if (errno != ENOMEM)
+       eagain();  // posix fork() only specifies two errors
+-    TerminateProcess(procinfo.hProcess, SIGKILL);
++    TerminateProcess(procinfo.hProcess, __nt_exit_code(0, SIGKILL));
+     CloseHandle(procinfo.hProcess);
+     dll_make_first(&__proc.free, &proc->elem);
+     return -1;
+diff --git a/libc/proc/kill-nt.c b/libc/proc/kill-nt.c
+index 05d302b..106beac 100644
+--- a/libc/proc/kill-nt.c
++++ b/libc/proc/kill-nt.c
+@@ -73,7 +73,7 @@ textwindows int sys_kill_nt(int pid, int sig) {
+                                      memory_order_release);
+             UnmapViewOfFile(sigproc);
+           } else {
+-            TerminateProcess(pr->hProcess, sig);
++            TerminateProcess(pr->hProcess, __nt_exit_code(0, sig));
+           }
+         }
+         __proc_unlock();
+@@ -118,7 +118,7 @@ textwindows int sys_kill_nt(int pid, int sig) {
+   // process will report WIFSIGNALED with WTERMSIG(sig)
+   if (sig != 9)
+     STRACE("warning: kill() sending %G via terminate", sig);
+-  bool32 ok = TerminateProcess(handle, sig);
++  bool32 ok = TerminateProcess(handle, __nt_exit_code(0, sig));
+   if (closeme)
+     CloseHandle(closeme);
+   if (ok)
+diff --git a/libc/proc/proc.c b/libc/proc/proc.c
+index 0e34197..5798b77 100644
+--- a/libc/proc/proc.c
++++ b/libc/proc/proc.c
+@@ -179,7 +179,7 @@ textwindows int __proc_harvest(struct Proc *pr, bool iswait4) {
+       dll_make_first(&__proc.zombies, &pr->elem);
+       SetEvent(__proc.haszombies);
+       if (!pr->waiters && !__proc.waiters) {
+-        if (WIFSIGNALED(dwExitCode)) {
++        if (WIFSIGNALED(__proc_wstatus(dwExitCode))) {
+           sic = CLD_KILLED;
+         } else {
+           sic = CLD_EXITED;
+diff --git a/libc/proc/proc.h b/libc/proc/proc.h
+index e9245e5..6893e38 100644
+--- a/libc/proc/proc.h
++++ b/libc/proc/proc.h
+@@ -58,6 +58,7 @@ void __proc_add(struct Proc *);
+ void __proc_wipe_and_reset(void);
+ intptr_t __proc_worker_handle(void);
+ int __proc_harvest(struct Proc *, bool);
++int __proc_wstatus(uint32_t);
+ int sys_wait4_nt(int, int *, int, struct rusage *);
+ 
+ COSMOPOLITAN_C_END_
+diff --git a/libc/proc/wait4-nt.c b/libc/proc/wait4-nt.c
+index 1478d42..701105f 100644
+--- a/libc/proc/wait4-nt.c
++++ b/libc/proc/wait4-nt.c
+@@ -43,8 +43,8 @@
+ __msabi extern typeof(WaitForMultipleObjects)
+     *const __imp_WaitForMultipleObjects;
+ 
+-// turns some win32 wait statuses into unix style ones
+-textwindows static int __proc_wstatus(uint32_t dwExitCode) {
++// turns win32 exit code into unix wait status; see __nt_exit_code()
++textwindows int __proc_wstatus(uint32_t dwExitCode) {
+   switch (dwExitCode) {
+     case kNtStatusControlCExit:
+       return SIGINT;
+@@ -77,14 +77,21 @@ textwindows static int __proc_wstatus(uint32_t dwExitCode) {
+     case kNtStatusAssertionFailure:
+       return SIGABRT;
+     default:
+-      return dwExitCode;
++      if (dwExitCode < 256)
++        return dwExitCode << 8;  // exit status
++      if ((dwExitCode & 0xFFFFFF80u) == 0x2B000080u && (dwExitCode & 127))
++        return dwExitCode & 127;  // signal without an NTSTATUS
++      if (!(dwExitCode & 0xFFFF00FFu))
++        return dwExitCode;  // older cosmo exits with its wait status
++      // any other code is some program's failure: never report zero
++      return (dwExitCode & 255 ?: 255) << 8;
+   }
+ }
+ 
+ textwindows static int __proc_unstop(struct Proc *pr, int *wstatus,
+                                      struct rusage *opt_out_rusage) {
+   if (wstatus)
+-    *wstatus = __proc_wstatus(pr->dwExitCode);
++    *wstatus = pr->dwExitCode;  // stop status from __proc_checkstop()
+   if (opt_out_rusage)
+     *opt_out_rusage = (struct rusage){0};
+   dll_remove(&__proc.stopped, &pr->stopelem);
+diff --git a/libc/runtime/winmain.greg.c b/libc/runtime/winmain.greg.c
+index 5cdeb60..d7b817c 100644
+--- a/libc/runtime/winmain.greg.c
++++ b/libc/runtime/winmain.greg.c
+@@ -162,7 +162,7 @@ abi static bool32 HasEnvironmentVariable(const char16_t *name) {
+ // if the program links sigaction() then __sig_crash() replaces this
+ abi static unsigned OnEarlyWinCrash(struct NtExceptionPointers *ep) {
+   int code, sig = __sig_crash_sig(ep->ExceptionRecord->ExceptionCode, &code);
+-  __imp_TerminateProcess(-1, sig);
++  __imp_TerminateProcess(-1, __nt_exit_code(0, sig));
+   __builtin_unreachable();
+ }
+ 
+diff --git a/test/libc/proc/fork_test.c b/test/libc/proc/fork_test.c
+index 1390cfe..e3137e7 100644
+--- a/test/libc/proc/fork_test.c
++++ b/test/libc/proc/fork_test.c
+@@ -221,7 +221,7 @@ static void CreateProcess_in_serial(void) {
+   ASSERT_TRUE(CloseHandle(pi.hThread));
+   ASSERT_EQ(0, WaitForSingleObject(pi.hProcess, -1u));
+   ASSERT_TRUE(GetExitCodeProcess(pi.hProcess, &status));
+-  ASSERT_EQ(42 << 8, status);
++  ASSERT_EQ(42, status);
+   ASSERT_TRUE(CloseHandle(pi.hProcess));
+ }
+ #endif
+diff --git a/tool/build/killall.c b/tool/build/killall.c
+index d3df641..c0d0f95 100644
+--- a/tool/build/killall.c
++++ b/tool/build/killall.c
+@@ -199,7 +199,7 @@ int main(int argc, char *argv[]) {
+                 printf("%5u %hs\n", pids[i], name);
+               }
+               ++subcount;
+-            } else if (TerminateProcess(hProcess, SIGKILL)) {
++            } else if (TerminateProcess(hProcess, __nt_exit_code(0, SIGKILL))) {
+               if (!silent) {
+                 printf("%5u %hs killed\n", pids[i], name);
+               }

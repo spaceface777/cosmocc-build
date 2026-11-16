@@ -46,21 +46,26 @@ src() {
       *.pem) cp "$DL/$n" "$SRC/$n.tmp/${2##*/}" ;;
       *) tar -C "$SRC/$n.tmp" --strip-components=1 -xf "$DL/$n" ;;
     esac
-    if [ -f "$ROOT/patches/$n.patch" ]; then
-      patch -d "$SRC/$n.tmp" -p1 <"$ROOT/patches/$n.patch"
-    fi
+    for source_patch in "$ROOT/patches/$n.patch" "$ROOT/patches/$n"/*.patch; do
+      if [ -f "$source_patch" ]; then
+        patch -d "$SRC/$n.tmp" -p1 <"$source_patch"
+      fi
+    done
     mv "$SRC/$n.tmp" "$SRC/$n"
   done
 }
 
 # key <file>...: hash of everything a job's output depends on: lib.sh, the given files, and
-# the pins and patches/<name>.* of every source in $USES
+# the pins, sidecars and ordered patch series of every source in $USES
 key() {
   {
     cat "$ROOT/lib.sh" "$@"
     for n in $USES; do
       grep "^$n " "$ROOT/sources.txt"
       cat "$ROOT/patches/$n".* 2>/dev/null || true
+      for source_patch in "$ROOT/patches/$n"/*.patch; do
+        [ ! -f "$source_patch" ] || cat "$source_patch"
+      done
     done
   } | sha256sum | cut -d' ' -f1
 }
