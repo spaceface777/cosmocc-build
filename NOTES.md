@@ -440,3 +440,6 @@ README once the build is stable.
   patch moves the POSIX path setup into the seed.
 - The cache key includes the ordered series. This migration changes the seed key and requires
   one rebuild of its dependent jobs.
+- The APE bootstrap uses absolute system tool paths. On a fresh Mac, bundled commands
+  on `PATH` can otherwise try to extract the same loader recursively. This applies to
+  both `apelink` output and the shell stub in `ape.S`.

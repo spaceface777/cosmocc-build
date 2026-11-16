@@ -1,0 +1,206 @@
+Subject: Use system tools to bootstrap the APE loader
+
+--- a/ape/ape.S
++++ b/ape/ape.S
+@@ -594,7 +594,7 @@
+ 
+ #ifdef APE_IS_SHELL_SCRIPT
+ apesh:	.ascii	"\n@\n#'\"\n"			// sixth edition shebang
+-	.ascii	"m=$(uname -m 2>/dev/null) || m=x86_64\n"
++	.ascii	"m=$(/bin/uname -m 2>/dev/null || /usr/bin/uname -m 2>/dev/null) || m=x86_64\n"
+ 
+ 	.ascii	"if [ \"$m\" = x86_64 ] || [ \"$m\" = amd64 ]; then\n"
+ //	Until all operating systems can be updated to support APE,
+@@ -617,15 +617,15 @@
+ 	.ascii	     APE_VERSION_STR
+ 	.ascii	     "\"\n"
+ 	.ascii	    "[ -x \"$t\" ] || {\n"
+-	.ascii	      "mkdir -p \"${t%/*}\" &&\n"
+-	.ascii	      "dd if=\"$o\" of=\"$t.$$\" skip="
++	.ascii	      "/bin/mkdir -p \"${t%/*}\" &&\n"
++	.ascii	      "/bin/dd if=\"$o\" of=\"$t.$$\" skip="
+ 	.shstub	        ape_loader_dd_skip,2
+ 	.ascii	        " count="
+ 	.shstub	        ape_loader_dd_count,2
+ 	.ascii	        " bs=64 2>/dev/null\n"
+ #if SupportsXnu()
+ 	.ascii	      "[ -d /Applications ] && "
+-	.ascii	        "dd if=\"$t.$$\""
++	.ascii	        "/bin/dd if=\"$t.$$\""
+ 	.ascii	          " of=\"$t.$$\""
+ 	.ascii	          " skip=5"
+ 	.ascii	          " count=8"
+@@ -633,8 +633,8 @@
+ 	.ascii	          " conv=notrunc"
+ 	.ascii	          " 2>/dev/null\n"
+ #endif /* SupportsXnu() */
+-	.ascii	      "chmod 755 \"$t.$$\"\n"
+-	.ascii	      "mv -f \"$t.$$\" \"$t\"\n"
++	.ascii	      "/bin/chmod 755 \"$t.$$\"\n"
++	.ascii	      "/bin/mv -f \"$t.$$\" \"$t\"\n"
+ 	.ascii	    "}\n"
+ 	.ascii	    "exec \"$t\" \"$o\" \"$@\"\n"
+ 	.ascii	  "}\n"
+@@ -650,9 +650,9 @@
+ 	.ascii	  "t=\"${TMPDIR:-${HOME:-.}}/$0\"\n"
+ 	.ascii	  "[ x\"$1\" != x--assimilate ] || [ ! -e \"$t\" ] && {\n"
+ 	.ascii	    "[ x\"$1\" != x--assimilate ] && {\n"
+-	.ascii	      "mkdir -p \"${t%/*}\" 2>/dev/null\n"
+-	.ascii	      "cp -f \"$o\" \"$t.$$\" &&\n"
+-	.ascii	      "mv -f \"$t.$$\" \"$t\" || exit 120\n"
++	.ascii	      "/bin/mkdir -p \"${t%/*}\" 2>/dev/null\n"
++	.ascii	      "/bin/cp -f \"$o\" \"$t.$$\" &&\n"
++	.ascii	      "/bin/mv -f \"$t.$$\" \"$t\" || exit 120\n"
+ 	.ascii	      "o=\"$t\"\n"
+ 	.ascii	    "}\n"
+ #endif /* APE_NO_MODIFY_SELF */
+@@ -683,7 +683,7 @@
+ 	.ascii	  "exec 7<&-\n"
+ #if SupportsXnu()
+ 	.ascii	  "[ -d /Applications ] && "
+-	.ascii	    "dd if=\"$o\""
++	.ascii	    "/bin/dd if=\"$o\""
+ 	.ascii	      " of=\"$o\""
+ 	.ascii	      " bs=8"
+ 	.ascii	      " skip="
+--- a/tool/build/apelink.c
++++ b/tool/build/apelink.c
+@@ -2030,8 +2030,10 @@
+                     "exec \"$t\" \"$o\" \"$@\"\n");
+     }
+ 
+-    // otherwise this is a fresh install so consider the platform
+-    p = stpcpy(p, "m=$(uname -m 2>/dev/null) || m=x86_64\n");
++    // Use system tools here. Packaged APEs may need this loader themselves.
++    p = stpcpy(p, "ape_gzip=/bin/gzip\n"
++                  "[ -x \"$ape_gzip\" ] || ape_gzip=/usr/bin/gzip\n");
++    p = stpcpy(p, "m=$(/bin/uname -m 2>/dev/null || /usr/bin/uname -m 2>/dev/null) || m=x86_64\n");
+     if (support_vector & _HOSTXNU) {
+       p = stpcpy(p, "if [ ! -d /Applications ]; then\n");
+     }
+@@ -2132,7 +2134,7 @@
+           p = stpcpy(p, "if [ x\"$1\" = x--assimilate ]; then\n");
+         }
+         p = GenerateScriptIfMachine(p, in);
+-        p = stpcpy(p, "dd if=\"$o\" of=\"$o\" bs=1");
++        p = stpcpy(p, "/bin/dd if=\"$o\" of=\"$o\" bs=1");
+         p = stpcpy(p, " skip=");
+         in->ddarg_macho_skip = p;
+         p = GenerateDecimalOffsetRelocation(p);
+@@ -2158,25 +2160,25 @@
+         if ((loader = GetLoader(in->elf->e_machine, _HOSTXNU))) {
+           loader->used = true;
+           p = GenerateScriptIfMachine(p, in);  // <if-machine>
+-          p = stpcpy(p, "mkdir -p \"${t%/*}\" ||exit\n"
+-                        "dd if=\"$o\"");
++          p = stpcpy(p, "/bin/mkdir -p \"${t%/*}\" ||exit\n"
++                        "/bin/dd if=\"$o\"");
+           p = stpcpy(p, " skip=");
+           loader->ddarg_skip1 = p;
+           p = GenerateDecimalOffsetRelocation(p);
+           p = stpcpy(p, " count=");
+           loader->ddarg_size1 = p;
+           p = GenerateDecimalOffsetRelocation(p);
+-          p = stpcpy(p, " bs=1 2>/dev/null | gzip -dc >\"$t.$$\" ||exit\n");
++          p = stpcpy(p, " bs=1 2>/dev/null | \"$ape_gzip\" -dc >\"$t.$$\" ||exit\n");
+           if (loader->macho_offset) {
+-            p = stpcpy(p, "dd if=\"$t.$$\" of=\"$t.$$\"");
++            p = stpcpy(p, "/bin/dd if=\"$t.$$\" of=\"$t.$$\"");
+             p = stpcpy(p, " skip=");
+             p = FormatInt32(p, loader->macho_offset / 64);
+             p = stpcpy(p, " count=");
+             p = FormatInt32(p, ROUNDUP(loader->macho_length, 64) / 64);
+             p = stpcpy(p, " bs=64 conv=notrunc 2>/dev/null ||exit\n");
+           }
+-          p = stpcpy(p, "chmod 755 \"$t.$$\" ||exit\n"
+-                        "mv -f \"$t.$$\" \"$t\" ||exit\n");
++          p = stpcpy(p, "/bin/chmod 755 \"$t.$$\" ||exit\n"
++                        "/bin/mv -f \"$t.$$\" \"$t\" ||exit\n");
+           p = stpcpy(p, "exec \"$t\" \"$o\" \"$@\"\n"
+                         "fi\n");  // </if-machine>
+           gotsome = true;
+@@ -2191,22 +2193,22 @@
+               "build of your program for aarch64 wasn't passed as an argument");
+         }
+         p = GenerateScriptIfMachine(p, in);  // <if-machine>
+-        p = stpcpy(p, "if ! type cc >/dev/null 2>&1; then\n"
++        p = stpcpy(p, "if [ ! -x /usr/bin/cc ]; then\n"
+                       "echo \"$0: please run: xcode-select --install\" >&2\n"
+                       "exit 1\n"
+                       "fi\n"
+-                      "mkdir -p \"${t%/*}\" ||exit\n"
+-                      "dd if=\"$o\"");
++                      "/bin/mkdir -p \"${t%/*}\" ||exit\n"
++                      "/bin/dd if=\"$o\"");
+         p = stpcpy(p, " skip=");
+         macos_silicon_loader_source_ddarg_skip = p;
+         p = GenerateDecimalOffsetRelocation(p);
+         p = stpcpy(p, " count=");
+         macos_silicon_loader_source_ddarg_size = p;
+         p = GenerateDecimalOffsetRelocation(p);
+-        p = stpcpy(p, " bs=1 2>/dev/null | gzip -dc >\"$t.c.$$\" ||exit\n"
+-                      "mv -f \"$t.c.$$\" \"$t.c\" ||exit\n"
+-                      "cc -w -O -o \"$t.$$\" \"$t.c\" ||exit\n"
+-                      "mv -f \"$t.$$\" \"$t\" ||exit\n"
++        p = stpcpy(p, " bs=1 2>/dev/null | \"$ape_gzip\" -dc >\"$t.c.$$\" ||exit\n"
++                      "/bin/mv -f \"$t.c.$$\" \"$t.c\" ||exit\n"
++                      "/usr/bin/cc -w -O -o \"$t.$$\" \"$t.c\" ||exit\n"
++                      "/bin/mv -f \"$t.$$\" \"$t\" ||exit\n"
+                       "exec \"$t\" \"$o\" \"$@\"\n"
+                       "fi\n");  // </if-machine>
+         gotsome = true;
+@@ -2231,17 +2233,17 @@
+       if ((loader = GetLoader(in->elf->e_machine, ~_HOSTXNU))) {
+         loader->used = true;
+         p = GenerateScriptIfMachine(p, in);
+-        p = stpcpy(p, "mkdir -p \"${t%/*}\" ||exit\n"
+-                      "dd if=\"$o\"");
++        p = stpcpy(p, "/bin/mkdir -p \"${t%/*}\" ||exit\n"
++                      "/bin/dd if=\"$o\"");
+         p = stpcpy(p, " skip=");
+         loader->ddarg_skip2 = p;
+         p = GenerateDecimalOffsetRelocation(p);
+         p = stpcpy(p, " count=");
+         loader->ddarg_size2 = p;
+         p = GenerateDecimalOffsetRelocation(p);
+-        p = stpcpy(p, " bs=1 2>/dev/null | gzip -dc >\"$t.$$\" ||exit\n"
+-                      "chmod 755 \"$t.$$\" ||exit\n"
+-                      "mv -f \"$t.$$\" \"$t\" ||exit\n");
++        p = stpcpy(p, " bs=1 2>/dev/null | \"$ape_gzip\" -dc >\"$t.$$\" ||exit\n"
++                      "/bin/chmod 755 \"$t.$$\" ||exit\n"
++                      "/bin/mv -f \"$t.$$\" \"$t\" ||exit\n");
+         p = stpcpy(p, "exec \"$t\" \"$o\" \"$@\"\n"
+                       "fi\n");
+         gotsome = true;
+@@ -2251,7 +2253,7 @@
+     // extract the ape loader for non-input architectures
+     // if the user requested a host kernel check, get the host kernel
+     if (loader_kernel) {
+-      p = stpcpy(p, "k=$(uname -s 2>/dev/null) || k=unknown\n");
++      p = stpcpy(p, "k=$(/bin/uname -s 2>/dev/null || /usr/bin/uname -s 2>/dev/null) || k=unknown\n");
+     }
+     for (i = 0; i < loaders.n; ++i) {
+       struct Loader *loader = loaders.p + i;
+@@ -2260,17 +2262,17 @@
+       }
+       loader->used = true;
+       p = GenerateScriptIfLoaderMachine(p, loader);
+-      p = stpcpy(p, "mkdir -p \"${t%/*}\" ||exit\n"
+-                    "dd if=\"$o\"");
++      p = stpcpy(p, "/bin/mkdir -p \"${t%/*}\" ||exit\n"
++                    "/bin/dd if=\"$o\"");
+       p = stpcpy(p, " skip=");
+       loader->ddarg_skip2 = p;
+       p = GenerateDecimalOffsetRelocation(p);
+       p = stpcpy(p, " count=");
+       loader->ddarg_size2 = p;
+       p = GenerateDecimalOffsetRelocation(p);
+-      p = stpcpy(p, " bs=1 2>/dev/null | gzip -dc >\"$t.$$\" ||exit\n"
+-                    "chmod 755 \"$t.$$\" ||exit\n"
+-                    "mv -f \"$t.$$\" \"$t\" ||exit\n");
++      p = stpcpy(p, " bs=1 2>/dev/null | \"$ape_gzip\" -dc >\"$t.$$\" ||exit\n"
++                    "/bin/chmod 755 \"$t.$$\" ||exit\n"
++                    "/bin/mv -f \"$t.$$\" \"$t\" ||exit\n");
+       p = stpcpy(p, "exec \"$t\" \"$o\" \"$@\"\n"
+                     "fi\n");
+       gotsome = true;
