@@ -1,5 +1,5 @@
 # Pinned sources: <name> <url> <sha256>. src() unpacks each into $O/src/<name> and applies
-# patches/<name>.patch if it exists. Bumping a line only invalidates the jobs whose USES list it.
+# the series patches/<name>/*.patch. Bumping a line only invalidates the jobs whose USES list it.
 
 # seed
 cosmocc      https://github.com/jart/cosmopolitan/releases/download/4.0.2/cosmocc-4.0.2.zip                            85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44

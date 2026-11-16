@@ -1,3 +1,5 @@
+Subject: Accept Windows separators in the program name
+
 --- a/gzip.c
 +++ b/gzip.c
 @@ -427,2 +427,6 @@

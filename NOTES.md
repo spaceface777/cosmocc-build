@@ -4,7 +4,7 @@ Running notes on problems hit and how they were fixed. These get condensed into 
 README once the build is stable.
 
 ## Sources / patches
-- `patches/gcc/` and `patches/binutils/` are numbered series, applied in name order.
+- Each source's patches are a numbered series in `patches/<name>/`, applied in name order.
   Upstream work comes first, then one patch per change of ours. Other files in these
   directories are sidecars that a job uses by name; the cache key includes them.
   The drive-letter patch is last in both series and is one file: the binutils entry is a
@@ -196,7 +196,7 @@ README once the build is stable.
 - ccache: cosmo ships one include dir for both arches, so `cpuid.h` exists (x86-guarded) on
   aarch64 and ccache's HAVE_CPUID_H check passes. Fix: pre-seed -DHAVE_CPUID_H=0 on aarch64.
 - CMake: bundled libuv has no cosmo port (also superconfigure issue #49). cosmo has no epoll,
-  inotify or eventfd, so libuv's Linux backend is out. patches/cmake.patch (~60 lines) uses
+  inotify or eventfd, so libuv's Linux backend is out. patches/cmake/0001 (~60 lines) uses
   libuv's generic POSIX poll backend for cosmo (CMakeLists + uv/unix.h), and adds cosmo to the
   existing platform guards for source-specific multicast, if_nametoindex and if_indextoname. The
   signal-name `switch` hunks from the issue's patch aren't needed (portcosmo handles them). The
@@ -222,7 +222,7 @@ README once the build is stable.
   -DZSTD_HAS_NOEXECSTACK=OFF makes zstd skip the .S file and define ZSTD_DISABLE_ASM.
 - cosmo's libc/integral/normalize.inc (force-included by cosmocc for compiles, but NOT with -E)
   #undefs __linux__/__linux, so code sees an unknown "unix". Don't test platform macros with -E.
-- clang-format 22.1.8 only (user decision: drop libexec/clang). patches/llvm.patch (~40 lines):
+- clang-format 22.1.8 only (user decision: drop libexec/clang). patches/llvm/0001 (~40 lines):
   bit.h endian.h for cosmo, Path.inc statvfs f_flag and "is local" (reusing the z/OS
   conservative branch), and one `error_code != errc` that's ambiguous with cosmo's libc++
   (made explicit with make_error_condition). Needs python3 on the host. Installed as

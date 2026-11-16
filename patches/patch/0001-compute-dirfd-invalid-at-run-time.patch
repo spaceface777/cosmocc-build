@@ -1,3 +1,5 @@
+Subject: Compute DIRFD_INVALID at run time
+
 --- a/src/safe.h
 +++ b/src/safe.h
 @@ -26 +26,2 @@

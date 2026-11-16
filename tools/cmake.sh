@@ -1,5 +1,5 @@
 #!/bin/sh
-# CMake, with a static OpenSSL for https downloads (libuv port: patches/cmake.patch)
+# CMake, with a static OpenSSL for https downloads (libuv port: patches/cmake/)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 

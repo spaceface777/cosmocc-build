@@ -1,3 +1,5 @@
+Subject: Port LLVM's Support library to Cosmopolitan
+
 --- a/llvm/include/llvm/ADT/bit.h
 +++ b/llvm/include/llvm/ADT/bit.h
 @@ -30,7 +30,8 @@

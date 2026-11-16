@@ -12,7 +12,7 @@ that run on Linux, macOS, Windows and the BSDs, on x86_64 and arm64.
 | GNU make   | 4.4.1            | |
 | ninja      | 1.13.2           | |
 | ccache     | 4.14.3           | |
-| CMake      | 4.4.5            | libuv ported to its POSIX backend (`patches/cmake.patch`) |
+| CMake      | 4.4.5            | libuv ported to its POSIX backend (`patches/cmake/`) |
 | git        | 2.56.1           | with HTTPS (curl 8.23 + OpenSSL 4.1 + zlib 1.4) |
 | bash       | 5.3              | |
 | bsdtar     | libarchive 3.8.11 | also a release asset, to unpack the tarball where the system's unpacker is too old |

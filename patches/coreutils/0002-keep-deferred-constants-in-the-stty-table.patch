@@ -1,0 +1,13 @@
+Subject: Keep deferred constants in the stty table
+
+--- a/src/stty.c
++++ b/src/stty.c
+@@ -383,5 +383,7 @@
+   {
+     char const *name;		/* Name given on command line.  */
+-    cc_t saneval;		/* Value to set for 'stty sane'.  */
++    /* The toolchain resolves deferred constants such as _POSIX_VDISABLE
++       after linking. Keep the full value until that happens.  */
++    int saneval;		/* Value to set for 'stty sane'.  */
+     size_t offset;		/* Offset in c_cc.  */
+   };

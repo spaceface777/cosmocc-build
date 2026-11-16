@@ -1,3 +1,5 @@
+Subject: Skip extension Makefiles that configure did not create
+
 --- a/configure
 +++ b/configure
 @@ -15052,0 +15053 @@

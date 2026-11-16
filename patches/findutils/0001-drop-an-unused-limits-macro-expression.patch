@@ -1,3 +1,5 @@
+Subject: Drop an unused __STDC_LIMIT_MACROS expression
+
 --- a/xargs/xargs.c
 +++ b/xargs/xargs.c
 @@ -413,5 +413,0 @@
