@@ -1,0 +1,9 @@
+--- a/gzip.c
++++ b/gzip.c
+@@ -427,2 +427,6 @@
+     program_name = gzip_base_name (argv[0]);
++    /* Accept relative Windows paths when selecting gunzip or zcat.  */
++    char *backslash = strrchr (program_name, '\\');
++    if (backslash)
++      program_name = backslash + 1;
+     proglen = strlen (program_name);
