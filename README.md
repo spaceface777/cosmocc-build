@@ -32,13 +32,19 @@ slices and are independent of the fat/slim LTO object format.
 ./libc.sh <mode>    # the other library modes: sysv | dbg | optlinux | tinylinux
 ./tools/<name>.sh   # build one tool job (see tools/)
 ./package.sh        # join both architectures into o/cosmocc.tar.xz (and o/bsdtar)
+./package.sh --native  # package the host architecture as cosmocc-amd64.tar.xz or cosmocc-arm64.tar.xz
 ```
 
 Each script builds the slice for the host architecture (`ARCH=x86_64|aarch64`, default
-`uname -m`) under `o/` (override with `O=`, parallelism with `J=`). `package.sh` needs the
-outputs of *both* architectures in `o/`. In CI (`.gitlab-ci.yml`) every seed/libc/tool job runs
-once on an amd64 and once on an arm64 runner, `package` collects their artifacts, and on the
-default branch `release` publishes the result as a GitLab release.
+`uname -m`) under `o/` (override with `O=`, parallelism with `J=`). The default package
+uses full build outputs from both architectures. The native package uses its host's tool
+outputs and imports the other target's runtime files for linking.
+
+In CI, each tool and libc job starts after its own architecture's seed succeeds. Each native
+package waits for its host's build jobs and the other target's runtime artifacts. The fat
+package waits for both builds. The release job
+tests the fat archive on arm64. On the default branch, it publishes all three archives and one
+fat `bsdtar` extractor. Release tags do not start another pipeline.
 
 Host requirements (Debian/Ubuntu): `ca-certificates curl xz-utils bzip2 unzip patch m4 make perl
 cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 4.0.2 release.
@@ -66,8 +72,12 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
    own architecture, and one that is a cross compiler for the other. These four are separate
    jobs (`gcc-aarch64`, `gcc-x86_64` on each runner).
 3. **package**: merges seed + libc modes + tools per architecture. It uses `apelink` to combine
-   executable slices into fat APE binaries. It excludes the unused static plugin archives
-   `libdep.a` and `liblto_plugin.a`. The built-in LTO plugin and its placeholder files remain.
+   executable slices into fat APE binaries. Native packages contain one host slice per tool.
+   Both compiler targets are included. `cosmocc` and `cosmoc++` produce fat APEs in every
+   package.
+   The native arm64 package supports Linux, macOS, and the BSDs. The Windows PE slice is x86_64.
+   Packaging excludes the unused static plugin archives `libdep.a` and `liblto_plugin.a`.
+   The built-in LTO plugin and its placeholder files remain.
 
 **Caching**: each job's output carries a `.key`, a hash of `lib.sh`, its own script, and the
 `sources.txt` lines and patches of every source in its `USES` list (tools also include the
@@ -79,7 +89,9 @@ the programs that need it (`/zip/usr/share/ssl/cert.pem`, from `sources.txt`'s `
 `SSL_CERT_FILE`/`SSL_CERT_DIR` override it; cmake also prefers the usual Linux system bundles.
 
 **PGO / coverage**: `-fprofile-generate`, `-fprofile-use`, `--coverage` & co. work with
-`cosmocc` and the cross compilers. Each `gcc-<target>` job on that target's own runner also builds
+`cosmocc` and the cross compilers in the fat archive. Native archives contain the profiling
+runtime for their host target. Use the host's target-prefixed driver for PGO in those archives.
+Each `gcc-<target>` job on that target's own runner also builds
 `libgcov.a` (the profiling runtime), and the wrappers link it before `-lcosmo`. Compile with `-c`,
 as build systems do: profiles are named after the object files, and a one-step
 `cosmocc -o prog prog.c` uses random temporary ones. A training run only profiles the slice that

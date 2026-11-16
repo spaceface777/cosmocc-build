@@ -1,7 +1,5 @@
 #!/bin/sh
-# Package job: merge each architecture's seed, libc and tool outputs (tools override the seed's
-# stage1 compiler), join every executable's x86_64 and aarch64 slices into one fat APE binary,
-# smoke-test the result, and pack it as o/cosmocc.tar.xz (plus o/bsdtar, to unpack it with).
+# Package seed, libc and tool outputs as fat APEs or native APEs (--native).
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
@@ -34,7 +32,7 @@ smoke_posix() (
     [ "$(HOME=$PWD file -b --mime-type after.gz)" = application/gzip ]
 
     # Invoke each driver with no host commands on PATH. The single-arch .exe link
-    # requires mv before objcopy, and the fat link uses mv for both debug slices.
+    # requires mv before objcopy. The public driver also uses the shipped mv.
     PATH=/nonexistent
     printf "int main(void) { return 0; }\n" >hello.c
     "$root/posix/bin/sh" "$root/bin/$2-unknown-cosmo-cc" -o single.exe hello.c
@@ -47,27 +45,40 @@ smoke_posix() (
   ' smoke "$OUT" "$ARCH"
 )
 
-if [ "${1:-}" = --smoke-test ]; then
-  OUT=$(cd "$2" && pwd)
-  smoke_posix
-  exit
-fi
+variant=fat
+case "${1:-}" in
+  --smoke-test)
+    OUT=$(cd "$2" && pwd)
+    smoke_posix
+    exit
+    ;;
+  --native) variant=native ;;
+  '') ;;
+  *) echo "usage: $0 [--native | --smoke-test <directory>]" >&2; exit 2 ;;
+esac
 
 OUT=$O/cosmocc
-APELINK=$SEED/bin/apelink  # the host's slice
-rm -rf "$OUT" "$O"/*/merged
+APELINK=$SEED/bin/apelink
+rm -rf "$OUT"
 
-for a in x86_64 aarch64; do
-  mkdir -p "$O/$a/merged"
-  for t in "$O/$a/seed" "$O/$a"/libc/* "$O/$a"/tools/*; do
-    cp -a "$t/." "$O/$a/merged/"
+merge() {
+  mkdir -p "$2"
+  for t in "$O/$1/seed" "$O/$1"/libc/* "$O/$1"/tools/*; do
+    cp -a "$t/." "$2/"
   done
-done
+}
 
 # is_exe <file>: is it an ELF executable (not an object file or library)?
 is_exe() {
   [ "$(head -c4 "$1")" = "$(printf '\177ELF')" ] &&
     [ "$(od -An -tu2 -j16 -N2 "$1" | tr -d ' ')" = 2 ]
+}
+
+is_ape() {
+  case "$(head -c6 "$1")" in
+    MZ*|jartsr|APEDBG) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 # is_slice <file>: an executable to join into a fat APE? (the APE loaders ship as they are)
@@ -96,22 +107,70 @@ fat_or_copy() {
   fi
 }
 
-(cd "$O/aarch64/merged" && find . -type f -o -type l) | sort | while read -r f; do
-  fat_or_copy "$f"
-done
+package_fat() {
+  for a in x86_64 aarch64; do
+    rm -rf "$O/$a/merged"
+    merge "$a" "$O/$a/merged"
+  done
 
-# files that exist only on the x86_64 side (e.g. its APE loaders) must not be slices
-(cd "$O/x86_64/merged" && find . -type f -o -type l) | sort | while read -r f; do
-  if [ -e "$OUT/$f" ] || [ -L "$OUT/$f" ]; then
-    continue
-  fi
-  if is_slice "$O/x86_64/merged/$f"; then
-    echo "package: no aarch64 slice for $f" >&2
-    exit 1
-  fi
-  mkdir -p "$OUT/${f%/*}"
-  cp -a "$O/x86_64/merged/$f" "$OUT/$f"
-done
+  (cd "$O/aarch64/merged" && find . -type f -o -type l) | sort | while read -r f; do
+    fat_or_copy "$f"
+  done
+
+  # files that exist only on the x86_64 side (e.g. its APE loaders) must not be slices
+  (cd "$O/x86_64/merged" && find . -type f -o -type l) | sort | while read -r f; do
+    if [ -e "$OUT/$f" ] || [ -L "$OUT/$f" ]; then
+      continue
+    fi
+    if is_slice "$O/x86_64/merged/$f"; then
+      echo "package: no aarch64 slice for $f" >&2
+      exit 1
+    fi
+    mkdir -p "$OUT/${f%/*}"
+    cp -a "$O/x86_64/merged/$f" "$OUT/$f"
+  done
+}
+
+package_native() {
+  merge "$ARCH" "$OUT"
+  # Both target compilers already run on the host. Add the opposite target's link inputs.
+  target=$other-linux-cosmo
+  other_build=$O/$other
+  runtime=$other_build/seed/$target/lib
+  mkdir -p "$OUT/$target/lib"
+  for f in "$runtime"/*.a "$runtime"/*.o "$runtime"/*.lds "$runtime/tiny"; do
+    cp -a "$f" "$OUT/$target/lib/"
+  done
+  for t in "$other_build"/libc/*; do
+    cp -a "$t/$target/lib/." "$OUT/$target/lib/"
+  done
+  cp -a "$other_build/seed/bin/ape-$other.elf" "$OUT/bin/"
+
+  find "$OUT" -type f | sort | while read -r f; do
+    if is_slice "$f"; then
+      set -- -l "$OUT/bin/ape-$ARCH.elf"
+      if [ "$ARCH" = aarch64 ]; then
+        set -- "$@" -M "$OUT/bin/ape-m1.c"
+      fi
+      echo "apelink ${f#"$OUT"/}"
+      "$APELINK" "$@" -o "$f.ape-tmp" "$f"
+      mv "$f.ape-tmp" "$f"
+    fi
+  done
+}
+
+archive=cosmocc.tar.xz
+filters="--x86 --arm64"
+if [ "$variant" = native ]; then
+  case "$ARCH" in
+    x86_64) archive=cosmocc-amd64.tar.xz; filters=--x86; other=aarch64 ;;
+    aarch64) archive=cosmocc-arm64.tar.xz; filters=--arm64; other=x86_64 ;;
+    *) echo "package: unsupported architecture $ARCH" >&2; exit 1 ;;
+  esac
+  package_native
+else
+  package_fat
+fi
 
 # drop duplicates and tools that upstream cosmocc doesn't ship either, plus the cache keys
 rm -f "$OUT"/bin/*-gcc-[0-9]* "$OUT"/bin/*-cpp "$OUT"/bin/*-strings "$OUT"/bin/*-gprof "$OUT/.key"
@@ -123,7 +182,7 @@ rm -f "$OUT/lib/bfd-plugins/libdep.a" "$OUT"/libexec/gcc/*/*/liblto_plugin.a
 patch -d "$OUT" -p1 <"$ROOT/patches/driver-userland.patch"
 
 # A coreutils applet or other userland alias is a relative symlink in the build.
-# Convert it after apelink so all command names share the same fat executable.
+# Convert it after apelink so all command names share the same APE.
 for f in "$OUT"/posix/bin/*; do
   if [ -L "$f" ]; then
     target=${f%/*}/$(readlink "$f")
@@ -135,36 +194,43 @@ done
 # Add *.exe hard links so Windows can launch the packaged executables.
 # (free in the tarball; unpackers that can't make hard links store a copy)
 for f in "$OUT"/bin/* "$OUT"/posix/bin/*; do
-  if [ "$(head -c2 "$f")" = MZ ]; then
+  if is_ape "$f"; then
     ln -L "$f" "$f.exe"
   fi
 done
 
 smoke_posix
 
-# smoke test on this runner: fat binaries, both compilers with LTO, PGO, and https (CA bundle)
+# Exercise LTO, PGO, and HTTPS with the packaged tools.
 log "smoke test"
 t=$(mktemp -d)
 for x in make ninja ccache cmake git bash bsdtar clang-format; do
   "$OUT/bin/$x" --version | head -1
 done
-printf '#include <stdio.h>\nint main(void) { puts("hello from a fat APE"); }\n' >"$t/hello.c"
+printf '#include <stdio.h>\nint main(void) { puts("hello from an APE"); }\n' >"$t/hello.c"
 "$OUT/bin/cosmocc" -Os -flto=auto -o "$t/hello" "$t/hello.c"
+is_ape "$t/hello"
 "$t/hello"
 (
   cd "$t"
-  "$OUT/bin/cosmocc" -O2 -fprofile-generate -c hello.c
-  "$OUT/bin/cosmocc" -fprofile-generate -o hello hello.o
+  profile_cc=$OUT/bin/cosmocc
+  if [ "$variant" = native ]; then
+    profile_cc=$OUT/bin/$ARCH-unknown-cosmo-cc
+  fi
+  "$profile_cc" -O2 -fprofile-generate -c hello.c
+  "$profile_cc" -fprofile-generate -o hello hello.o
   ./hello
-  ls hello.gcda  # x86_64 profile; this runner ran that slice
-  "$OUT/bin/cosmocc" -O2 -fprofile-use -c hello.c
+  test -s hello.gcda  # native compiler, or the fat compiler on x86_64
+  "$profile_cc" -O2 -fprofile-use -c hello.c
 )
 "$OUT/bin/git" ls-remote https://github.com/git/git HEAD
 rm -rf "$t"
 
 # xz: BCJ filters for both architectures' code (about 7% smaller); as many threads as fit in
 # half the memory, since -9e needs several hundred MB each
-export XZ_OPT="-T0 --memlimit-compress=50% --x86 --arm64 --lzma2=preset=9e"
-tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cJf "$O/cosmocc.tar.xz" cosmocc
-cp "$OUT/bin/bsdtar" "$O/bsdtar"
-ls -l "$O/cosmocc.tar.xz" "$O/bsdtar"
+export XZ_OPT="-T0 --memlimit-compress=50% $filters --lzma2=preset=9e"
+tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cJf "$O/$archive" cosmocc
+if [ "$variant" = fat ]; then
+  cp "$OUT/bin/bsdtar" "$O/bsdtar"
+fi
+ls -l "$O/$archive"

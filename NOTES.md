@@ -408,10 +408,25 @@ README once the build is stable.
 - The `file` job uses its own build of `file -C` to compile the matching magic database.
   The final link embeds `magic.mgc` at `/zip/usr/share/misc/magic.mgc`.
   Libmagic uses that database by default and still accepts an explicit `MAGIC` or `-m` path.
-- The package smoke test runs on x86_64. A second CI job extracts the same archive and runs the
-  userland test on native arm64. Both runs exercise the tools and link single-slice and fat
-  `.exe` files with the host commands removed from `PATH`.
+- Fat packaging runs the smoke test on x86_64. The release job extracts the same archive and
+  runs the userland test on arm64. Both runs link executables with the host commands removed
+  from `PATH`.
 - Wine 10 ran dash and the coreutils dispatch checks with the alternate stack address.
   With the release 27 libc, an external command in a dash command substitution timed out.
   A standalone `fork` + `exec` pipe test reproduced the timeout after it received the output.
   Native Windows still needs a full compiler smoke test.
+
+## Native packages and CI
+
+- The architecture split keeps the existing matrix job names and build inputs. Each tool
+  or libc job needs only the seed for its runner. Each native package needs its own build
+  jobs plus five opposite-target seed and libc jobs for runtime files. Fat packaging uses stage ordering
+  because both complete builds exceed the project's 50-job DAG limit.
+- Native packages keep both compiler targets. Each tool executable runs on the package's
+  host architecture. Packaging imports the other target's libraries, startup files, APE
+  loader for fat links. It takes the compiler executables and host `libgcov.a` from the host's
+  build outputs. The native package tests PGO with its host-target driver.
+- Native packaging runs `apelink` on executable ELF slices and keeps existing APEs. On
+  arm64 it also embeds `ape-m1.c`. The default support vector gives the pinned APE loader
+  a header it can read. With `linux+mac+bsd` alone, `apelink` writes an unquoted `jartsr=`
+  header.

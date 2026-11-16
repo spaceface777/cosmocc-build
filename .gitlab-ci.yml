@@ -1,7 +1,5 @@
-# Every seed/libc/tool job runs once on an amd64 and once on an arm64 runner, and builds that
-# architecture's slice. `package` joins both slices into fat APE binaries and the toolchain
-# tarball, and `release` publishes it. Each job caches its own output, which carries a hash of
-# all its inputs (.key), so a job whose inputs didn't change just passes that output along.
+# Each architecture builds from its own seed. Package both native releases and a fat release.
+# Keep the matrix job names stable so GitLab can restore the existing caches.
 workflow:
   rules:
     - if: $CI_COMMIT_BRANCH
@@ -16,7 +14,7 @@ default:
     - apt-get install -y --no-install-recommends ca-certificates curl xz-utils bzip2 unzip patch
       m4 make perl cmake python3
 
-stages: [seed, build, package, verify, release]
+stages: [seed, build, package, release]
 
 seed:
   stage: seed
@@ -38,10 +36,14 @@ tool:
   parallel:
     matrix:
       - RUNNER: [image-build, image-build-arm64]
-        TOOL: [gcc-aarch64, gcc-x86_64, llvm, cmake, git, ccache, bsdtar, bash, ninja, make,
+        TOOL: &tools [gcc-aarch64, gcc-x86_64, llvm, cmake, git, ccache, bsdtar, bash, ninja, make,
                coreutils, dash, sed, grep, gawk, diffutils, findutils, patch, gzip, xz, file]
   tags: [$RUNNER]
-  needs: [seed]
+  needs:
+    - job: seed
+      parallel:
+        matrix:
+          - RUNNER: ['$[[ matrix.RUNNER ]]']
   timeout: 4h
   script: ./tools/$TOOL.sh
   cache:
@@ -56,9 +58,13 @@ libc:
   parallel:
     matrix:
       - RUNNER: [image-build, image-build-arm64]
-        LIBC_MODE: [sysv, dbg, optlinux, tinylinux]  # not MODE: cosmo's make would take that one
+        LIBC_MODE: &libc_modes [sysv, dbg, optlinux, tinylinux]  # not MODE: cosmo's make would take that one
   tags: [$RUNNER]
-  needs: [seed]
+  needs:
+    - job: seed
+      parallel:
+        matrix:
+          - RUNNER: ['$[[ matrix.RUNNER ]]']
   script: ./libc.sh $LIBC_MODE
   cache:
     key: $CI_JOB_NAME_SLUG
@@ -67,7 +73,56 @@ libc:
     paths: [o/*/libc/$LIBC_MODE]
     expire_in: 1 week
 
-package:
+.package-native:
+  stage: package
+  script: ./package.sh --native
+  artifacts:
+    paths: [o/cosmocc-$PACKAGE_ARCH.tar.xz]
+    expire_in: 1 week
+
+package-amd64:
+  extends: .package-native
+  tags: [image-build]
+  variables:
+    PACKAGE_ARCH: amd64
+  needs:
+    - job: seed
+      parallel:
+        matrix:
+          - RUNNER: [image-build, image-build-arm64]
+    - job: tool
+      parallel:
+        matrix:
+          - RUNNER: [image-build]
+            TOOL: *tools
+    - job: libc
+      parallel:
+        matrix:
+          - RUNNER: [image-build, image-build-arm64]
+            LIBC_MODE: *libc_modes
+
+package-arm64:
+  extends: .package-native
+  tags: [image-build-arm64]
+  variables:
+    PACKAGE_ARCH: arm64
+  needs:
+    - job: seed
+      parallel:
+        matrix:
+          - RUNNER: [image-build, image-build-arm64]
+    - job: tool
+      parallel:
+        matrix:
+          - RUNNER: [image-build-arm64]
+            TOOL: *tools
+    - job: libc
+      parallel:
+        matrix:
+          - RUNNER: [image-build, image-build-arm64]
+            LIBC_MODE: *libc_modes
+
+package-fat:
   stage: package
   tags: [image-build]
   # Stage ordering downloads every build artifact without expanding a needs matrix.
@@ -76,27 +131,21 @@ package:
     paths: [o/cosmocc.tar.xz, o/bsdtar]
     expire_in: 1 week
 
-# The package job runs the x86_64 slice. Run the same userland test on native arm64.
-package-test-arm64:
-  stage: verify
+# Smoke-test the fat archive on arm64, then publish all packages from the default branch.
+release:
+  stage: release
   tags: [image-build-arm64]
-  needs: [package]
+  needs:
+    - package-amd64
+    - package-arm64
+    - package-fat
   script:
     - sh o/bsdtar -C o -xf o/cosmocc.tar.xz
     - ./package.sh --smoke-test o/cosmocc
-
-# A dated release with both files, for every pipeline on the default branch. GitLab has no
-# pre-release flag, so the name says so.
-release:
-  stage: release
-  tags: [image-build]
-  needs: [package, package-test-arm64]
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-  script:
+    - if [ "$CI_COMMIT_BRANCH" != "$CI_DEFAULT_BRANCH" ]; then exit 0; fi
     - V=$(date -u +%Y.%m.%d)-$CI_PIPELINE_IID
     - URL=$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/cosmocc/$V
-    - for f in cosmocc.tar.xz bsdtar; do
+    - for f in cosmocc.tar.xz cosmocc-amd64.tar.xz cosmocc-arm64.tar.xz bsdtar; do
         curl -fS -H "JOB-TOKEN:$CI_JOB_TOKEN" --upload-file o/$f "$URL/$f";
       done
     - >
@@ -108,4 +157,6 @@ release:
       \`chmod +x bsdtar && ./bsdtar -xf cosmocc.tar.xz\`.\",
       \"assets\": {\"links\": [
       {\"name\": \"cosmocc.tar.xz\", \"url\": \"$URL/cosmocc.tar.xz\", \"link_type\": \"package\"},
+      {\"name\": \"cosmocc-amd64.tar.xz\", \"url\": \"$URL/cosmocc-amd64.tar.xz\", \"link_type\": \"package\"},
+      {\"name\": \"cosmocc-arm64.tar.xz\", \"url\": \"$URL/cosmocc-arm64.tar.xz\", \"link_type\": \"package\"},
       {\"name\": \"bsdtar\", \"url\": \"$URL/bsdtar\", \"link_type\": \"package\"}]}}"
