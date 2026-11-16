@@ -29,7 +29,7 @@ seed:
     paths: [o/*/seed]
   artifacts:
     paths: [o/*/seed]
-    expire_in: 1 week
+    expire_in: 4h
 
 tool:
   stage: build
@@ -51,14 +51,14 @@ tool:
     paths: [o/*/tools/$TOOL]
   artifacts:
     paths: [o/*/tools/$TOOL]
-    expire_in: 1 week
+    expire_in: 4h
 
 .package-native:
   stage: package
   script: ./package.sh --native
   artifacts:
     paths: [o/cosmocc-$PACKAGE_ARCH.tar.xz]
-    expire_in: 1 week
+    expire_in: 4h
 
 # Both native packages request seed artifacts directly for headers, default libc, and loaders.
 package-amd64:
@@ -104,7 +104,7 @@ package-fat:
   script: ./package.sh
   artifacts:
     paths: [o/cosmocc.tar.xz, o/bsdtar]
-    expire_in: 1 week
+    expire_in: 4h
 
 # Smoke-test the fat archive on arm64, then publish all packages from the default branch.
 release:
