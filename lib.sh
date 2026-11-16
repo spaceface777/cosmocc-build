@@ -184,9 +184,9 @@ build_binutils() {
     --disable-sim --disable-gprof --disable-gprofng \
     --without-mmap  # bfd maps sections at page-size offsets, which fails on Windows (NOTES.md)
 
-  # cosmo binaries can't dlopen(), see patches/binutils/lto-plugin.c
+  # cosmo binaries can't dlopen(), see patches/binutils/builtin-lto-plugin.c
   $CC $CFLAGS -c -o lto-plugin.o -DBASE_VERSION=\"$(cat "$SRC/gcc/gcc/BASE-VER")\" \
-    -I"$SRC/gcc/lto-plugin" -I"$SRC/gcc/include" "$ROOT/patches/binutils/lto-plugin.c"
+    -I"$SRC/gcc/lto-plugin" -I"$SRC/gcc/include" "$ROOT/patches/binutils/builtin-lto-plugin.c"
   make configure-host  # first, so that the plugin object never reaches configure tests
   make LDFLAGS="${LDFLAGS:-} $PWD/lto-plugin.o"
   make install

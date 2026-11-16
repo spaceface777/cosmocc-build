@@ -94,7 +94,8 @@ README once the build is stable.
   it into gcc/ ("is static, not copying"), so gcc/configure sets HAVE_LTO_PLUGIN=0. Fix: create
   the `gcc/liblto_plugin.la` marker that configure tests for, and placeholder liblto_plugin.so
   files for the driver (libexec) and bfd (lib/bfd-plugins).
-- patches/binutils/lto-plugin.c #includes gcc/lto-plugin/lto-plugin.c and overrides libc's dlopen stubs.
+- patches/binutils/builtin-lto-plugin.c #includes gcc/lto-plugin/lto-plugin.c and overrides libc's dlopen stubs.
+  It must not be named lto-plugin.c: its quoted #include would then find the file itself.
   It's linked into all binutils via make-time LDFLAGS, after `make configure-host`, so configure
   tests never see it. Its libiberty refs are satisfied by binutils' own libiberty.
 - With the plugin in place, lto1 failed with "invalid line in the resolution file". Cause: a
