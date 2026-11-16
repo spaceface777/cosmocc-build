@@ -63,8 +63,8 @@ key() {
     for n in $USES; do
       grep "^$n " "$ROOT/sources.txt"
       cat "$ROOT/patches/$n".* 2>/dev/null || true
-      for source_patch in "$ROOT/patches/$n"/*.patch; do
-        [ ! -f "$source_patch" ] || cat "$source_patch"
+      for source_file in "$ROOT/patches/$n"/*; do  # the series and its sidecars
+        [ ! -f "$source_file" ] || cat "$source_file"
       done
     done
   } | sha256sum | cut -d' ' -f1
@@ -185,9 +185,9 @@ build_binutils() {
     --disable-sim --disable-gprof --disable-gprofng \
     --without-mmap  # bfd maps sections at page-size offsets, which fails on Windows (NOTES.md)
 
-  # cosmo binaries can't dlopen(), see patches/binutils.lto-plugin.c
+  # cosmo binaries can't dlopen(), see patches/binutils/lto-plugin.c
   $CC $CFLAGS -c -o lto-plugin.o -DBASE_VERSION=\"$(cat "$SRC/gcc/gcc/BASE-VER")\" \
-    -I"$SRC/gcc/lto-plugin" -I"$SRC/gcc/include" "$ROOT/patches/binutils.lto-plugin.c"
+    -I"$SRC/gcc/lto-plugin" -I"$SRC/gcc/include" "$ROOT/patches/binutils/lto-plugin.c"
   make configure-host  # first, so that the plugin object never reaches configure tests
   make LDFLAGS="${LDFLAGS:-} $PWD/lto-plugin.o"
   make install

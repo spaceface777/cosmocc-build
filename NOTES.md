@@ -4,8 +4,9 @@ Running notes on problems hit and how they were fixed. These get condensed into 
 README once the build is stable.
 
 ## Sources / patches
-- `patches/gcc/` is a numbered series, applied in name order. Upstream work comes first,
-  then one patch per change of ours.
+- `patches/gcc/` and `patches/binutils/` are numbered series, applied in name order.
+  Upstream work comes first, then one patch per change of ours. Other files in these
+  directories are sidecars that a job uses by name; the cache key includes them.
 - `patches/gcc/0001`: ahgamut/gcc `portcosmo-14.1` (8 commits on top of
   `releases/gcc-14.1.0`) cherry-picked onto `releases/gcc-16.2.0`, minus its README, as one
   patch. Keep it a plain copy of that branch; put our own GCC changes in later patches.
@@ -19,7 +20,7 @@ README once the build is stable.
   - To regenerate: clone ahgamut/gcc, fetch tag `releases/gcc-16.2.0`, then
     `git cherry-pick releases/gcc-14.1.0..portcosmo-14.1`, and
     `git diff releases/gcc-16.2.0 -- . ':!README.md'`.
-- `patches/binutils-cosmo.patch`: of superconfigure's 51-line `minimal.diff`, only one
+- `patches/binutils/0001`: of superconfigure's 51-line `minimal.diff`, only one
   config.sub line (accept `linux-cosmo`) is still needed for 2.47. The opcodes sigsetjmp
   and peicode.h hunks were dropped; re-add them only if the build or tests show they are needed.
 
@@ -91,7 +92,7 @@ README once the build is stable.
   it into gcc/ ("is static, not copying"), so gcc/configure sets HAVE_LTO_PLUGIN=0. Fix: create
   the `gcc/liblto_plugin.la` marker that configure tests for, and placeholder liblto_plugin.so
   files for the driver (libexec) and bfd (lib/bfd-plugins).
-- patches/binutils.lto-plugin.c #includes gcc/lto-plugin/lto-plugin.c and overrides libc's dlopen stubs.
+- patches/binutils/lto-plugin.c #includes gcc/lto-plugin/lto-plugin.c and overrides libc's dlopen stubs.
   It's linked into all binutils via make-time LDFLAGS, after `make configure-host`, so configure
   tests never see it. Its libiberty refs are satisfied by binutils' own libiberty.
 - With the plugin in place, lto1 failed with "invalid line in the resolution file". Cause: a
