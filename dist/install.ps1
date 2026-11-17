@@ -8,7 +8,8 @@
 #   $env:COSMOCC_ARCHIVE  install this cosmocc.tar.xz instead of downloading one
 #   $env:COSMOCC_BSDTAR   use this bsdtar.exe instead of downloading the release's
 #   $env:COSMOCC_FORCE    1: replace files at alias locations that the installer did not make
-#   $env:COSMOCC_URL, $env:COSMOCC_API, $env:COSMOCC_TOKEN (GitLab, as for install.sh)
+#   $env:COSMOCC_URL, $env:COSMOCC_API, $env:COSMOCC_TOKEN (optional, as for install.sh;
+#   by default it downloads anonymously from the public project)
 #
 # Running it again repairs an installation. Another version replaces it: the new release is
 # unpacked and set up next to it, then takes its place.

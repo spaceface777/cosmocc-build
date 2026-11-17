@@ -115,16 +115,20 @@ On Windows, from the release directory in Command Prompt, run
 The installer puts the release in a directory of your own. It needs no administrator rights.
 
 ```sh
-curl -fsSL <release>/install.sh | sh            # Linux (glibc) and macOS: ~/.local/share/cosmocc
-curl -fsSL <release>/install.sh | sh -s -- --dir DIR --version 2026.11.16-39
+# Linux (glibc) and macOS: installs in ~/.local/share/cosmocc
+curl -fsSL https://gitlab.tue.nl/20223853/cosmopolitan-distribution-builder-test/-/releases/permalink/latest/downloads/install.sh | sh
+# another directory or release
+curl -fsSL https://gitlab.tue.nl/20223853/cosmopolitan-distribution-builder-test/-/releases/permalink/latest/downloads/install.sh | sh -s -- --dir DIR --version VERSION
 ```
 
 ```powershell
-irm <release>/install.ps1 | iex                  # Windows: %LOCALAPPDATA%\cosmocc
+# Windows: installs in %LOCALAPPDATA%\cosmocc
+irm https://gitlab.tue.nl/20223853/cosmopolitan-distribution-builder-test/-/releases/permalink/latest/downloads/install.ps1 | iex
 ```
 
-`install.ps1` reads `COSMOCC_DIR`, `COSMOCC_VERSION` and the other variables that its first
-lines list. Both installers send `COSMOCC_TOKEN` as a GitLab token, for a private project.
+The installers download anonymously from the public project. `install.ps1` reads
+`COSMOCC_DIR`, `COSMOCC_VERSION` and the other variables that its first lines list. For a
+private mirror, set `COSMOCC_URL` and `COSMOCC_API`, and `COSMOCC_TOKEN` (a GitLab token).
 Linux with musl and other systems are not supported: the installer stops.
 
 The archive holds regular files only. The installer creates the command aliases that

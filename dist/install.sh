@@ -11,8 +11,9 @@
 #   --archive FILE     install this cosmocc.tar.xz instead of downloading one
 #   --no-home-loader   do not install the APE loader as ~/.ape-<version>
 #   --force            replace files at alias locations that the installer did not make
-# Environment: COSMOCC_URL (the package registry), COSMOCC_API (the GitLab API), and
-# COSMOCC_TOKEN (a GitLab token, sent as the PRIVATE-TOKEN header).
+# Environment, all optional: COSMOCC_URL (the package registry), COSMOCC_API (the GitLab API),
+# and COSMOCC_TOKEN (a GitLab token, sent as the PRIVATE-TOKEN header, for a private mirror).
+# By default it downloads anonymously from the public project.
 #
 # Running it again repairs an installation. Another version replaces it: the new release is
 # unpacked and set up next to it, then takes its place.

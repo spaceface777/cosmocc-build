@@ -940,8 +940,10 @@ README once the build is stable.
   uses xz's ARM64 filter, which needs liblzma 5.4. A Windows 11 `tar --version` reportedly lists
   liblzma 5.2.5, and Windows 10's has no liblzma; neither was checked on real Windows.
   `install.sh` tries the system's `tar -xJ` first and falls back to the `bsdtar` asset.
-- The release's GitLab project is private: unauthenticated downloads give 401/404, so the
-  installers need `COSMOCC_TOKEN` there, or a public location (`COSMOCC_URL`, `COSMOCC_API`).
+- The release's GitLab project is public: the installers download anonymously.
+  `COSMOCC_TOKEN` (with `COSMOCC_URL` and `COSMOCC_API`) only serves a private mirror. The
+  README's URLs use the release permalink with the assets' `direct_asset_path`, so they work
+  from the first release that publishes the installers.
 - Unsupported hosts: `install.sh` stops on Linux without glibc (`getconf GNU_LIBC_VERSION`; musl's
   `execvp` does not retry through `sh`), on MSYS/Cygwin (use `install.ps1`) and on the BSDs.
 
@@ -992,7 +994,8 @@ README once the build is stable.
   (Docker), and under Wine 10 on the MiniPC, with a bundle made from release 39 by
   `bundle.sh` (the manifest was the same on macOS and Linux). `install.sh` stops in
   `alpine:3`. Not tested: real Windows, PowerShell (`activate.ps1`, `install.ps1`), x86-64 macOS
-  and Linux, downloads (the project is private), and `package.sh` itself in CI.
+  and Linux, and `package.sh` itself in CI. An anonymous download and latest-release lookup
+  worked on macOS (release 39 has no installer program, so it stopped there).
 - Under Wine 10, a pipeline in the bundle's dash (`make --version | sed 1q`) can hang: the
   reader waits after the writer exited (also seen with release 27, under "POSIX userland").
 - The fat `cosmocc` driver fails when the toolchain's path has spaces (`tlscc: fatal error: too
