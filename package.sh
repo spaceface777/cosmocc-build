@@ -175,7 +175,7 @@ fat_or_copy() {
   elif [ -f "$x" ]; then
     echo "apelink $1"
     "$APELINK" -l "$O/x86_64/seed/bin/ape-x86_64.elf" -l "$O/aarch64/seed/bin/ape-aarch64.elf" \
-      -M "$O/aarch64/seed/bin/ape-m1.c" -o "$OUT/$1" "$x" "$a"
+      -M "$O/aarch64/seed/bin/ape-m1.c" -s -o "$OUT/$1" "$x" "$a"
   else
     echo "package: no x86_64 slice for $1" >&2
     exit 1
