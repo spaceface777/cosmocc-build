@@ -11,7 +11,8 @@ default:
   image: debian:trixie-slim
   retry:  # e.g. the cluster evicting the build pod; never for genuine build failures
     max: 2
-    when: [runner_system_failure, stuck_or_timeout_failure, unknown_failure]
+    when: [runner_system_failure, unknown_failure, stuck_pending_with_matching_runners,
+      stuck_pending_no_matching_runners, no_updates_running, no_updates_canceling]
   before_script:
     - apt-get update
     - apt-get install -y --no-install-recommends ca-certificates curl xz-utils bzip2 unzip patch
