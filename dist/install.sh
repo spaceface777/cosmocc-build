@@ -1,0 +1,133 @@
+#!/bin/sh
+# Install the cosmocc bundle for this user (Linux with glibc, or macOS):
+#
+#   curl -fsSL <release>/install.sh | sh
+#   curl -fsSL <release>/install.sh | sh -s -- --dir DIR --version VERSION
+#   sh install.sh --archive cosmocc.tar.xz
+#
+# Options:
+#   --dir DIR          where to install (default: ~/.local/share/cosmocc)
+#   --version VERSION  a release such as 2026.11.16-39 (default: the latest)
+#   --archive FILE     install this cosmocc.tar.xz instead of downloading one
+#   --no-home-loader   do not install the APE loader as ~/.ape-<version>
+#   --force            replace files at alias locations that the installer did not make
+# Environment: COSMOCC_URL (the package registry), COSMOCC_API (the GitLab API), and
+# COSMOCC_TOKEN (a GitLab token, sent as the PRIVATE-TOKEN header).
+#
+# Running it again repairs an installation. Another version replaces it: the new release is
+# unpacked and set up next to it, then takes its place.
+set -eu
+
+api=${COSMOCC_API:-https://gitlab.tue.nl/api/v4/projects/29704}
+url=${COSMOCC_URL:-$api/packages/generic/cosmocc}
+dir=${HOME:?}/.local/share/cosmocc
+version='' archive='' opts=''
+
+die() {
+  echo "install.sh: $*" >&2
+  exit 1
+}
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --dir) dir=${2:?--dir needs a directory}; shift ;;
+    --version) version=${2:?--version needs a version}; shift ;;
+    --archive) archive=${2:?--archive needs a file}; shift ;;
+    --no-home-loader|--force) opts="$opts $1" ;;
+    *) die "unknown option $1" ;;
+  esac
+  shift
+done
+
+# Supported hosts: Linux with glibc, and macOS. musl's execvp() does not retry a file that the
+# kernel cannot start through sh, so a native program's #!/usr/bin/env cannot start APE files.
+os=$(uname -s)
+case $(uname -m) in
+  x86_64|amd64) arch=x86_64 ;;
+  aarch64|arm64) arch=aarch64 ;;
+  *) die "unsupported CPU: $(uname -m)" ;;
+esac
+case $os in
+  Linux)
+    if ! getconf GNU_LIBC_VERSION >/dev/null 2>&1 ||
+       ldd --version 2>&1 | grep -qi musl; then
+      die "unsupported system: Linux without glibc (musl, for example)"
+    fi
+    loader=ape-$arch.elf
+    ;;
+  Darwin)
+    if [ $arch = aarch64 ]; then loader=ape-arm64.macho; else loader=ape-x86_64.macho; fi
+    ;;
+  MINGW*|MSYS*|CYGWIN*) die "on Windows, run install.ps1 in PowerShell" ;;
+  *) die "unsupported system: $os" ;;
+esac
+
+fetch() {  # fetch <url> <file>
+  if command -v curl >/dev/null 2>&1; then
+    curl -fL --retry 3 ${COSMOCC_TOKEN:+-H "PRIVATE-TOKEN: $COSMOCC_TOKEN"} -o "$2" "$1"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q ${COSMOCC_TOKEN:+--header="PRIVATE-TOKEN: $COSMOCC_TOKEN"} -O "$2" "$1"
+  else
+    die "needs curl or wget"
+  fi
+}
+
+# Absolute, so that the paths stay valid after cd; the parent must exist.
+case $dir in /*) ;; *) dir=$PWD/$dir ;; esac
+dir=${dir%/}
+mkdir -p "$(dirname "$dir")"
+if [ -e "$dir" ] && [ ! -f "$dir/share/cosmocc/installed" ] &&
+   [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then
+  die "$dir exists and is not a cosmocc installation"
+fi
+
+new=$dir.new.$$
+old=$dir.old.$$
+trap 'rm -rf "$new"' EXIT
+mkdir "$new"
+
+if [ -z "$archive" ]; then
+  if [ -z "$version" ]; then
+    fetch "$api/releases/permalink/latest" "$new/latest.json"
+    version=$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$new/latest.json")
+    [ -n "$version" ] || die "cannot find the latest release"
+  fi
+  archive=$new/cosmocc.tar.xz
+  echo "Downloading cosmocc $version"
+  fetch "$url/$version/cosmocc.tar.xz" "$archive"
+fi
+
+# The archive uses xz's ARM64 filter (xz 5.4 or later). Older unpackers can use the release's
+# bsdtar, an APE program.
+if ! tar -C "$new" -xJf "$archive" 2>"$new/tar.log"; then
+  [ -n "$version" ] || die "cannot unpack $archive: $(cat "$new/tar.log")"
+  echo "The system's tar cannot unpack the archive; downloading bsdtar"
+  rm -rf "$new/cosmocc"
+  fetch "$url/$version/bsdtar" "$new/bsdtar"
+  chmod +x "$new/bsdtar"
+  "$new/bsdtar" -C "$new" -xf "$archive" || die "cannot unpack $archive"
+fi
+root=$new/cosmocc
+[ -x "$root/bin/cosmocc-env.exe" ] || die "this release has no installer program (too old?)"
+[ -x "$root/bin/$loader" ] || die "this release has no APE loader for this system ($loader)"
+
+# The loader starts the installer program before any alias or loader is in place.
+# shellcheck disable=SC2086
+"$root/bin/$loader" "$root/bin/cosmocc-env.exe" install $opts
+
+if [ -e "$dir" ]; then
+  mv "$dir" "$old"
+fi
+if ! mv "$root" "$dir"; then
+  [ ! -e "$old" ] || mv "$old" "$dir"
+  die "cannot move the new release to $dir"
+fi
+rm -rf "$old"
+
+q=$(printf '%s' "$dir" | sed "s/'/'\\\\''/g")
+cat <<EOF
+cosmocc is installed in $dir. To use it in a shell:
+  bash, zsh:  . '$q/activate'
+  fish:       source '$q/activate.fish'
+  other sh:   eval "\$('$q/bin/ape' '$q/bin/cosmocc-env.exe' activate sh)"
+EOF

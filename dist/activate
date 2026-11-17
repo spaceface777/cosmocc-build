@@ -1,0 +1,40 @@
+# Use this cosmocc bundle in the current shell. Source this file in bash, zsh or ksh93:
+#
+#   . /path/to/cosmocc/activate [--path=replace]
+#
+# Other POSIX shells (dash, for example) cannot find a sourced file's location. Use:
+#
+#   eval "$(/path/to/cosmocc/bin/ape /path/to/cosmocc/bin/cosmocc-env.exe activate sh)"
+#
+# By default the bundle's directories come before the host's PATH; --path=replace keeps
+# only the bundle's directories. cosmocc_deactivate restores the previous environment.
+# Activation only sets variables: run the installer first.
+if [ -n "${BASH_SOURCE:-}" ]; then
+  _cosmocc_root=$BASH_SOURCE
+elif [ -n "${ZSH_VERSION:-}" ]; then
+  eval '_cosmocc_root=${(%):-%x}'
+elif [ -n "${KSH_VERSION:-}" ] && (eval ': ${.sh.file}') 2>/dev/null; then
+  eval '_cosmocc_root=${.sh.file}'
+else
+  _cosmocc_root=
+  echo 'activate: this shell cannot find the activate file; see its first lines' >&2
+fi
+if [ -n "$_cosmocc_root" ]; then
+  case $_cosmocc_root in
+    */*) _cosmocc_root=${_cosmocc_root%/*} ;;
+    *) _cosmocc_root=. ;;
+  esac
+  _cosmocc_root=$(cd "$_cosmocc_root" && pwd -P)
+  # Only our own option: without arguments, bash passes the caller's.
+  case ${1:-} in
+    --path=*) _cosmocc_mode=$1 ;;
+    *) _cosmocc_mode=--path=prepend ;;
+  esac
+  # Start the program through the installed loader: before activation, no ape is on PATH.
+  if [ -x "$_cosmocc_root/bin/ape" ]; then
+    _cosmocc_env=$("$_cosmocc_root/bin/ape" "$_cosmocc_root/bin/cosmocc-env.exe" activate sh "$_cosmocc_mode")
+  else
+    _cosmocc_env=$("$_cosmocc_root/bin/cosmocc-env.exe" activate sh "$_cosmocc_mode")
+  fi && eval "$_cosmocc_env"
+fi
+unset _cosmocc_root _cosmocc_mode _cosmocc_env
