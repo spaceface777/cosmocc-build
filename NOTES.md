@@ -619,6 +619,37 @@ README once the build is stable.
   survives, but a `;` or `\` in such a value comes back as `:` or `/`. Not changed: no
   failure was seen, and native children need the conversion of `PATH`.
 
+## posix_spawn() and vfork() on Windows
+- Since cosmopolitan 5ddb5c2a (Nov 2025, "Implement true vfork() on Windows"),
+  `posix_spawn()` takes the `vfork()` path only with `POSIX_SPAWN_USEVFORK`, on every
+  system, and otherwise `fork()` (`sys_fork()` on Unix). Before, `USEVFORK` was 0, Unix
+  used `vfork()` unless `POSIX_SPAWN_USEFORK`, and Windows had its own `CreateProcess()`
+  path. The commit gives no reason for the new default, and the comment above the
+  function still says that Windows "avoids fork() entirely".
+- Ninja (`subprocess-posix.cc`) and GNU make (`job.c`) set `POSIX_SPAWN_USEVFORK` when the
+  header defines it, so they already take the `vfork()` path. CPython's `os.posix_spawn()`
+  cannot set it, and a libuv that uses `posix_spawn()` does not.
+- `vfork()` on Windows runs the child in the calling thread until `execve()` or `_Exit()`,
+  on a copy of the process block (`__get_pib()` returns `tib_vfork`): its own fd table
+  (`close()` keeps the parent's handles; descriptors opened in the child are closed after
+  it), its own current directory (`chdir()` sets `pib->cwd`; the libc's
+  `SetCurrentDirectory()` does not call Windows), signal dispositions, `setsid()` creation
+  flags and resource limits. `setpgid()` does nothing on Windows. `sigaction()` refuses a
+  handler in a `vfork()` child, and `posix_spawn()` sets only `SIG_DFL`. The signal mask is
+  per thread, and `posix_spawn()` restores it. So every file action and attribute behaves
+  as on the `fork()` path. One difference: a `vfork()` child cannot open `/zip/` files or
+  start a `/zip/` program (ENOTSUP), which `fork()` can.
+- The vfork patch makes `posix_spawn()` take the `vfork()` path on Windows always, except
+  when the program or an open file action's path starts with `/zip/`. This avoids the
+  emulated `fork()` (item 6 of the handoff) for every other caller.
+- `fork()` + `execve()` under Wine: the parent may never see end of file on a pipe after
+  the child exits, also when `execve()` fails and the forked child calls `_Exit()`. The
+  emulated `fork()` starts the child with `CreateProcess(bInheritHandles=TRUE)`, so the
+  child gets every inheritable handle of the parent, but that does not explain the case
+  without a grandchild. Not investigated further. The `vfork()` path makes no
+  intermediate process, which is why ninja and make do not hang; dash's `$(cmd)`, git's
+  run-command and CPython's `subprocess` use `fork()`.
+
 ## One spelling for the system drive (Windows)
 - `__mkunixpath()` wrote a path on the `$COSMOSDRIVE` drive without its letter:
   `C:\Users\x` became `/Users/x`, but `C:\d\x` became `/C/d/x` (`/d/x` would mean `D:\x`).
@@ -637,3 +668,21 @@ README once the build is stable.
 - The other direction (startup writes the short form) would put `/Users/x` into argv and
   the environment. `mkntcmdline()` and `mkntenvblock()` convert only `/X/...` for native
   children, so `PATH` entries on the system drive would reach them unconverted.
+
+## Tests of these patches
+- `tests/shebang/shebang_test.c` gained: `sh -c` with a command line that starts with a
+  `/X/` path and words with `:` and `\`; `/D/` words with `:`, `;`, `\`, a blank and
+  quotes, given to `sh -c` and to a `#!/bin/sh` script; `cmd.exe /c echo /D/x/y`, which
+  must print `D:\x\y`; `getcwd()` in `C:\windows`, which must keep its drive letter; and
+  ENOENT for a program whose directory is missing.
+- `tests/spawn/spawn_test.c` runs `posix_spawn()` without `POSIX_SPAWN_USEVFORK`: open,
+  dup2, close and chdir file actions, a signal mask, signal defaults, process group and
+  session flags, the parent's state afterwards, and 200 children each read to end of file
+  through a pipe.
+- Tested on the MiniPC under Wine 10 with release `2026.11.16-39`, linked with the patched
+  `ntspawn.o`, `mkntcmdline.o`, `mkunixpath.o` and `posix_spawn.o` built by cosmo's make:
+  `shebang_test` passes 92 cases (the `C:\bin` cases skipped), and `spawn_test` passes.
+  `spawn_test` without the patched `posix_spawn.o` passes the attribute checks, then hangs
+  in the loop of 200 (the `fork()` pipe problem above). Both pass on Linux x86_64, where
+  the patches change nothing. Not tested: real Windows, a full libc build, and ninja, make,
+  CMake and Python with these patches.
