@@ -15,9 +15,10 @@
 # only the C library's spelling (/D/x, or /x on the system drive), one header must reach
 # the build through two spellings and be one file, and a second Ninja run must do no work.
 # First it runs a script (cmake -P) with the commands that take a path and with -D values.
-# Set UNC=//server/share/path to a UNC name of <dir> to test UNC paths too.
-# Set SCRIPT_ONLY=1 to stop after the script: under Wine 10, a configure step never ends,
-# because CMake never sees a child process exit (NOTES.md).
+# Set UNC=//server/share/path to a UNC name of <dir> to test UNC paths in the script, and
+# UNC_BUILD=1 to configure and build there too.
+# Set SCRIPT_ONLY=1 to stop after the script: under Wine 10, a build never ends, because
+# dash's fork() and exec() never give the reader of a pipe its end-of-file (NOTES.md).
 # On other systems, D:/x is a relative path, and the test checks that nothing converts it.
 #
 # The script uses no command substitution of external commands and no pipes: under
@@ -74,7 +75,12 @@ add_custom_command(OUTPUT gen.h
 add_library(t STATIC a.c ${EXTRA_SRC} gen.h)
 # inc twice: once relative, once as EXTRA_INC in another spelling
 target_include_directories(t PRIVATE inc ${EXTRA_INC} "${CMAKE_CURRENT_BINARY_DIR}")
+# A command that starts with an absolute program path and has a colon (see check)
+add_custom_command(OUTPUT colon.txt
+  COMMAND "${CMAKE_COMMAND}" -DV=x:y -P "${CMAKE_CURRENT_SOURCE_DIR}/write.cmake")
+add_custom_target(colon DEPENDS colon.txt)
 EOF
+  printf 'file(WRITE colon.txt "${V}")\n' >"$1/write.cmake"
   printf '#include "x.h"\n#include "gen.h"\nint a(void) { return X + G; }\n' >"$1/a.c"
   printf '#include "x.h"\nint b(void) { return X; }\n' >"$1/b.c"
   printf '#define X 1\n' >"$1/inc/x.h"
@@ -87,7 +93,10 @@ build() {
   n=$1 s=$2
   shift 2
   log=$W/$n.log
+  # CMAKE_SYSTEM_NAME as cosmocc toolchain files set it: on Windows, CMake would otherwise
+  # load its Windows-GNU platform files.
   if ! "$CMAKE" "$@" -G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA" -DCMAKE_C_COMPILER="$CC" \
+       -DCMAKE_SYSTEM_NAME=Linux \
        -DCMAKE_AR="$AR" -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
        -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DGEN_IN="${GEN:-$s}/gen.h.in" \
        -DEXTRA_SRC:FILEPATH="$s/b.c" -DEXTRA_INC:PATH="$s/inc" >"$log" 2>&1 ||
@@ -127,6 +136,14 @@ check() {
   count "$T.deps" -xF "    $2/inc/x.h"
   [ "$N" -eq 2 ] && ok "$1: a.o and b.o depend on $2/inc/x.h" ||
     fail "$1: $N dependencies on $2/inc/x.h"
+  # Known failure on Windows while CMake's own path is /D/...: the libc's mkntcmdline()
+  # rewrites the whole "sh -c" command as a path list (':' to ';'), so the shell runs
+  # "cmake -DV=x" and "y". Not counted until the libc keeps a cosmo child's arguments.
+  if "$NINJA" -C "$b" colon >"$T" 2>&1 && grep -qx 'x:y' "$b/colon.txt"; then
+    ok "$1: a /D/... command keeps its colon"
+  else
+    echo "known failure: $1: a /D/... command lost its colon (libc mkntcmdline)"
+  fi
 }
 
 uname -s >"$T"
@@ -265,10 +282,10 @@ project "$SP"
 win "$SP"
 build "with space/b" "$WIN" -S "$WIN" -B "$WIN/../b" && check "with space/b" "$SP"
 
-if [ -n "${UNC:-}" ]; then
+if [ -n "${UNC:-}" ] && [ -n "${UNC_BUILD:-}" ]; then
   build unc "$UNC/src" -S "$UNC/src" -B "$UNC/unc" && check unc "$UNC/src"
 else
-  echo "skip: UNC paths (set UNC)"
+  echo "skip: a build on a UNC path (set UNC and UNC_BUILD; Wine cannot start a process there)"
 fi
 
 echo "$fails failure(s)"

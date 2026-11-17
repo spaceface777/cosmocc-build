@@ -203,6 +203,17 @@ README once the build is stable.
   signal-name `switch` hunks from the issue's patch aren't needed (portcosmo handles them). The
   errno-enum hunk isn't either: since Nov 2025 cosmo master's errnos are constants (commit
   5ddb5c2ad). Smoke-tested: configure+build+ctest of a C project, `cmake -E tar`, `-E sha256sum`.
+- CMake starts processes through libuv, which forks. On Windows, fork() is an emulation that
+  copies the process, and under Wine its pipes never reach end-of-file. `patches/cmake/0003`
+  uses libuv's `posix_spawn` path (written for macOS) on cosmo, with `POSIX_SPAWN_USEVFORK`:
+  without that flag, cosmo's `posix_spawn` forks on Windows. `posix_spawn_file_actions_addchdir_np`
+  and `POSIX_SPAWN_SETSID` exist in cosmo. Missing: `POSIX_SPAWN_CLOEXEC_DEFAULT` (the child
+  inherits descriptors without FD_CLOEXEC, as with fork) and `addinherit_np` (a descriptor kept
+  in place gets its FD_CLOEXEC cleared by a round trip through a spare number, as the fork path
+  does). setuid/setgid requests return ENOSYS and use the fork path, as on macOS. It applies on
+  every host. Tested: `execute_process` under Wine (hung before), and the Linux reproducer
+  (configure, try_compile, build). Only `exec_program()` (kwsys `ProcessUNIX.c`) still forks;
+  `execute_process`, try_compile, `cmake --build`, ctest and cpack use libuv.
 - git 2.56: Makefile knobs only: NO_REGEX=NeedsStartEnd (cosmo regex lacks REG_STARTEND),
   HAVE_SYNC_FILE_RANGE=, FSMONITOR_DAEMON_BACKEND= FSMONITOR_OS_SETTINGS= (Linux fsmonitor needs
   inotify), NO_RUST=1 (Rust becomes mandatory in Git 3.0: future maintenance item),
@@ -557,11 +568,14 @@ README once the build is stable.
 - Not tested: the configure and build part of the reproducer (source as `D:/x`, `D:\x`, the
   current directory, `D:x`, spaces and UNC, then only `/D/...` in `build.ninja`,
   `compile_commands.json`, `CMakeCache.txt` and `.ninja_deps`, and a second Ninja run). Under
-  Wine 10 no configure step ends, with the released CMake too: after `fork()` and `execve()`, the
-  parent never reads end-of-file from the child's pipe (a 30-line probe reads `Windows\n`, then
-  waits forever; without a pipe, SIGCHLD and `waitpid()` work). CMake runs `ninja --version`
-  before it generates anything. dash's `$(...)` waits the same way. Real Windows was not
-  available.
+  Wine 10, after `fork()` and `execve()`, the parent never reads end-of-file from the child's
+  pipe (a 30-line probe reads `Windows\n`, then waits forever; without a pipe, SIGCHLD and
+  `waitpid()` work). The released CMake therefore stops at `ninja --version`, and dash's `$(...)`
+  waits the same way. With the libuv patch below, configure gets to `try_compile`, whose Ninja
+  starts dash, which starts the compiler with `fork()`: that build never ends. Real Windows was
+  not available; CI runs the reproducer there.
+- The reproducer also builds a custom command `cmake -DV=x:y -P ...`. It is a known failure on
+  Windows while the libc rewrites `/D/...` commands (below): it is reported, not counted.
 - Seen on the way, outside CMake:
   - The libc's `mkntcmdline()` rewrites any argument that starts with `/D/` as a path list
     (`:` to `;`, `/` to `\`), if it is shorter than 1024 bytes. Ninja and make start
