@@ -514,7 +514,9 @@ static int PadPeImage(const char *path) {
     if (size && offset + (uint64_t)size > end)
       end = offset + (uint64_t)size;
   }
-  if (end > (uint64_t)st.st_size) {
+  // the gap is less than ld's page size; a larger one is a broken header,
+  // which pecheck and Windows report
+  if (end > (uint64_t)st.st_size && end - st.st_size < 65536) {
     static const char zeros[4096];
     for (uint64_t off = st.st_size; off < end;) {
       size_t n = end - off < sizeof(zeros) ? end - off : sizeof(zeros);
