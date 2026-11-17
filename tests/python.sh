@@ -79,6 +79,11 @@ cd "$d"
 PATH="$tc/posix/bin:$PATH" PYTHONPATH="$d/env path" PYTHONHOME=/nonexistent HOME="$d/user site" \
   "$py" "$d/test.py"
 
+# getpath finds its prefix and exec_prefix landmarks, so it prints no warnings
+w=$("$py" -c pass 2>&1)
+[ -z "$w" ] || { echo "$w" >&2; exit 1; }
+ok "starts without warnings"
+
 # options of the pre-initialization still work (-X dev), and its environment variables are ignored
 f=$(PYTHONDEVMODE=1 PYTHONUTF8=0 PYTHONMALLOC=malloc_debug "$py" -c 'import sys
 print(int(sys.flags.dev_mode), sys.flags.utf8_mode)')

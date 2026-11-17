@@ -188,6 +188,13 @@ package_fat() {
     merge "$a" "$O/$a/merged"
   done
 
+  # every directory, since the file loops skip empty ones (e.g. Python's lib-dynload landmark)
+  for a in aarch64 x86_64; do
+    (cd "$O/$a/merged" && find . -type d)
+  done | sort -u | while read -r d; do
+    mkdir -p "$OUT/$d"
+  done
+
   (cd "$O/aarch64/merged" && find . -type f -o -type l) | sort | while read -r f; do
     fat_or_copy "$f"
   done
