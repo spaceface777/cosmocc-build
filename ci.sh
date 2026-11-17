@@ -54,7 +54,9 @@ inputs() {  # inputs pkg/<amd64|arm64|fat>: the outputs that the package is made
 # keys: write each output's .key without building anything. The seed and tool keys come from
 # their own scripts (KEY_ONLY, lib.sh). A package's key covers package.sh, dist/, tests/ and the
 # keys of its inputs. The release key is a hash of the three package keys.
-keys() {
+keys() (
+  # Planning stamps live separately from completed build outputs.
+  export O="$O/plan"
   for a in x86_64 aarch64; do
     KEY_ONLY=1 ARCH=$a sh "$ROOT/seed.sh" >/dev/null
     for t in $TOOLS; do
@@ -69,10 +71,10 @@ keys() {
   done
   mkdir -p "$O/release"
   cat "$O"/pkg/*/.key | sha256sum | cut -d' ' -f1 >"$O/release/.key"
-}
+)
 
 url() {  # url <output>: where the build cache stores <output>
-  echo "$CACHE/$(cat "$O/$1/.key")/$(echo "$1" | tr / -).tar.xz"
+  echo "$CACHE/$(cat "$O/plan/$1/.key")/$(echo "$1" | tr / -).tar.xz"
 }
 
 stored() {  # stored <output>: is <output> in the build cache?
@@ -163,10 +165,10 @@ plan() {
 # --- jobs ---------------------------------------------------------------------------------------
 
 build() {  # build <arch>/seed | <arch>/tools/<tool>, for this runner's architecture
+  keys
   case $1 in
     "$ARCH"/seed) sh "$ROOT/seed.sh" ;;
     "$ARCH"/tools/*)
-      KEY_ONLY=1 sh "$ROOT/seed.sh" >/dev/null
       fetch "$ARCH/seed"
       sh "$ROOT/tools/${1##*/}.sh"
       ;;
@@ -186,6 +188,7 @@ package() {  # package pkg/<amd64|arm64|fat>
     sh "$ROOT/package.sh" --native
     set -- "cosmocc-$v.tar.xz"
   fi
+  mkdir -p "$O/pkg/$v"
   for f; do
     mv "$O/$f" "$O/pkg/$v/"
   done
@@ -193,6 +196,7 @@ package() {  # package pkg/<amd64|arm64|fat>
 }
 
 mark() {  # mark <tag>: record that release <tag> has the current packages' files
+  mkdir -p "$O/release"
   echo "$1" >"$O/release/tag"
   store release
 }

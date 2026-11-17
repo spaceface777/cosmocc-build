@@ -34,11 +34,17 @@ src() {
       *" $n "*) ;;
       *) echo "src: '$n' must be listed in USES (it's part of the cache key)" >&2; exit 1 ;;
     esac
-    [ ! -d "$SRC/$n" ] || continue
+    source_key=$(USES="$n" key)
+    [ "$(cat "$SRC/$n/.source-key" 2>/dev/null)" != "$source_key" ] || continue
 
     set -- $(grep "^$n " "$ROOT/sources.txt")
+    rm -rf "$SRC/$n.tmp"
     mkdir -p "$DL" "$SRC/$n.tmp"
-    [ -f "$DL/$n" ] || curl -fL --retry 3 -o "$DL/$n" "$2"
+    if ! echo "$3  $DL/$n" | sha256sum -c >/dev/null 2>&1; then
+      curl -fL --retry 3 -o "$DL/$n.tmp" "$2"
+      echo "$3  $DL/$n.tmp" | sha256sum -c
+      mv "$DL/$n.tmp" "$DL/$n"
+    fi
     echo "$3  $DL/$n" | sha256sum -c
 
     case $2 in
@@ -52,23 +58,29 @@ src() {
         patch -d "$SRC/$n.tmp" -p1 <"$source_patch"
       fi
     done
+    echo "$source_key" >"$SRC/$n.tmp/.source-key"
+    rm -rf "$SRC/$n"
     mv "$SRC/$n.tmp" "$SRC/$n"
   done
 }
 
 # key <file>...: hash of everything a job's output depends on: lib.sh, the given files, and
 # the pins and the patch series and sidecars of every source in $USES
-key() {
-  {
-    cat "$ROOT/lib.sh" "$@"
-    for n in $USES; do
-      grep "^$n " "$ROOT/sources.txt"
-      for source_file in "$ROOT/patches/$n"/*; do  # the series and its sidecars
-        [ ! -f "$source_file" ] || cat "$source_file"
-      done
+key() (
+  key_input=$(mktemp)
+  trap 'rm -f "$key_input"' EXIT
+  cat "$ROOT/lib.sh" "$@" >"$key_input" || exit 1
+  for n in $USES; do
+    grep "^$n " "$ROOT/sources.txt" >>"$key_input" || exit 1
+    for source_file in "$ROOT/patches/$n"/*; do
+      if [ -f "$source_file" ]; then
+        cat "$source_file" >>"$key_input" || exit 1
+      fi
     done
-  } | sha256sum | cut -d' ' -f1
-}
+  done
+  key_sum=$(sha256sum "$key_input") || exit 1
+  printf '%s\n' "${key_sum%% *}"
+)
 
 # job <dir> [extra input file...]: (re)create <dir> with the calling script's build(), unless
 # it was already built from identical inputs (see key). KEY_ONLY=1 writes <dir>/.key and
