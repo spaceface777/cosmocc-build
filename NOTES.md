@@ -442,8 +442,10 @@ README once the build is stable.
 ## Native packages and CI
 
 - `libc` comes first in the tool matrix and builds four library variants in one job per
-  architecture. Each native package needs its host's tools, the other target's `libc` job,
-  and both seeds. Fat packaging uses stage ordering to collect both builds.
+  architecture. It is the only cross-architecture input of the native packages, so a runner
+  starts it at once instead of queueing it behind longer jobs. Each native package needs its
+  host's tools, the other target's `libc` job, and both seeds. Fat packaging uses stage
+  ordering to collect both builds.
 - Native packages keep both compiler targets. Each tool executable runs on the package's
   host architecture. Packaging imports the other target's libraries, startup files, APE
   loader for fat links. It takes both compiler executables and both profiling libraries from

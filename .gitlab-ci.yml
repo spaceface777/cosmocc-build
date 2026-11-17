@@ -36,8 +36,10 @@ tool:
   parallel:
     matrix:
       - RUNNER: [image-build, image-build-arm64]
-        TOOL: &tools [libc, gcc-aarch64, gcc-x86_64, python, llvm, cmake, git, ccache, bsdtar, bash, ninja,
-               make, coreutils, dash, sed, grep, gawk, diffutils, findutils, patch, gzip, xz, file]
+        # Each runner takes 4 jobs at a time, in this order. libc first: it is the native packages'
+        # only cross-architecture input, so it must never wait in the queue. The rest are LPT-scheduled.
+        TOOL: &tools [libc, gcc-aarch64, gcc-x86_64, cmake, llvm, git, python, coreutils, bsdtar, ccache,
+               findutils, bash, diffutils, grep, sed, patch, gzip, gawk, file, xz, make, ninja, dash]
   tags: [$RUNNER]
   needs:
     - job: seed
