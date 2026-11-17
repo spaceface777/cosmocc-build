@@ -26,29 +26,3 @@ index be22ff7..9254e1b 100755
      exec less "$BIN/../README.md"
    else
      exec cat "$BIN/../README.md"
-diff --git a/tool/cosmocc/bin/cosmocross b/tool/cosmocc/bin/cosmocross
-index 317e7c3..dec05d3 100755
---- a/tool/cosmocc/bin/cosmocross
-+++ b/tool/cosmocc/bin/cosmocross
-@@ -4,6 +4,12 @@
- # https://cosmo.zip/
- 
- BIN=${0%/*}
-+case $BIN in
-+  [A-Za-z]:/*) BIN=/${BIN%%:*}/${BIN#?:/} ;;
-+esac
-+# Use the utilities shipped alongside this compiler.
-+POSIXBIN=$BIN/../posix/bin
-+[ ! -d "$POSIXBIN" ] || export PATH="$POSIXBIN${PATH:+:$PATH}"
- PROG=${0##*/}
- GCC_VERSION=14.1.0
- 
-@@ -25,7 +31,7 @@ exit
- fi
- 
- if [ "$1" = "--help" ]; then
--  if [ -t 1 ]; then
-+  if [ -t 1 ] && command -v less >/dev/null 2>&1; then
-     exec less "$BIN/../README.md"
-   else
-     exec cat "$BIN/../README.md"

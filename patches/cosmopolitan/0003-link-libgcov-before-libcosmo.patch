@@ -19,20 +19,3 @@ index c820f64..0840fc5 100755
  if [ $MCOSMO -eq 1 ]; then
    CPPFLAGS_X86_64="${CPPFLAGS_X86_64} -D_COSMO_SOURCE"
    CPPFLAGS_AARCH64="${CPPFLAGS_AARCH64} -D_COSMO_SOURCE"
-diff --git a/tool/cosmocc/bin/cosmocross b/tool/cosmocc/bin/cosmocross
-index 44e4e43..317e7c3 100755
---- a/tool/cosmocc/bin/cosmocross
-+++ b/tool/cosmocc/bin/cosmocross
-@@ -135,6 +135,12 @@ if [ $CPLUSPLUS -eq 1 ]; then
- else
-   CFLAGS="$CFLAGS -std=gnu17 -Wno-implicit-int"
- fi
-+# GCC's driver appends -lgcov after -lcosmo, whose no-op __gcov_* stubs would win: link it first
-+case " $* " in
-+  *" -fprofile-arcs "*|*" -fprofile-generate"*|*" --coverage "*|*" -fcondition-coverage "*|*" -fpath-coverage "*)
-+    LDLIBS="-lgcov $LDLIBS"
-+    ;;
-+esac
- 
- PAGESZ=4096
- if [ x"$ARCH" = x"x86_64" ]; then

@@ -8,10 +8,12 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 
 USES="cosmocc cosmopolitan gcc gmp mpfr mpc binutils"
 
-# cosmopolitan's host tools, installed into bin/ as in its tool/cosmocc/package.sh
-COSMO_TOOLS="apelink assimilate fixupobj mkdeps mktemper march-native objbincopy pecheck
-  resymbol tlscc zipcopy zipobj cocmd ar chmod compile cp echo gzip mkdir package rm sha256sum
-  touch"
+# cosmopolitan's host tools, installed into bin/ as in its tool/cosmocc/package.sh, and our
+# compiled per-architecture driver (patches/cosmopolitan/cosmocross.c), which replaces the
+# cosmocross script behind <arch>-unknown-cosmo-cc and -c++
+COSMO_TOOLS="apelink assimilate cosmocross fixupobj mkdeps mktemper march-native objbincopy
+  pecheck resymbol tlscc zipcopy zipobj cocmd ar chmod compile cp echo gzip mkdir package rm
+  sha256sum touch"
 
 # gcc16_intrinsics: cosmopolitan vendors GCC's intrinsics headers, which are tied to the compiler
 # version: regenerate them from GCC 16's (as third_party/*/upgrade.sh does), except cosmo's own
@@ -40,6 +42,7 @@ install_cosmo() {
   t=$1
   d=$ARCH
   m=$ARCH-tiny
+  cp -f "$ROOT/patches/cosmopolitan/cosmocross.c" "$SRC/cosmopolitan/tool/build/"
   cosmo "$t" m=$d o/cosmocc.h.txt o/$d/ape/ape.elf $([ $ARCH != x86_64 ] || echo o/$d/ape/ape.macho)
   cosmo "$t" m=$m o/$m/third_party/ctags/ctags.dbg \
     $(for x in $COSMO_TOOLS; do echo o/$m/tool/build/$x.dbg; done)
@@ -55,7 +58,7 @@ install_cosmo() {
     cp -f $x "$t/include/${x%/*}/"
   done
 
-  # wrapper scripts, loaders and tools
+  # wrapper scripts, loaders and tools (the compiled cosmocross replaces the script)
   mkdir -p "$t/bin"
   cp tool/cosmocc/README.md tool/cosmocc/LICENSE.* "$t/"
   cp -af tool/cosmocc/bin/* ape/ape-m1.c "$t/bin/"

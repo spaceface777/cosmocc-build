@@ -114,12 +114,18 @@ static char *CommandName(const char *path) {
   return StrNDup(b, n);
 }
 
-// The directory of this program. The executable's own path is reliable
-// when we were found through $PATH; argv[0] is the fallback. Both are
-// POSIX paths; a D:/ prefix still becomes /D/, as in the script.
+// The directory of this program: the directory of argv[0] if that is a
+// path, as in the script, so a directory of symbolic links to the driver
+// and the compiler is a toolchain (tools/gcc.sh makes one). A command found
+// through $PATH has no directory in argv[0]; its executable's own path is
+// the answer then. A D:/ prefix becomes /D/, as in the script.
 static char *FindBin(const char *argv0) {
-  const char *exe = GetProgramExecutableName();
-  const char *path = exe && *exe ? exe : argv0;
+  const char *path = argv0;
+  if (!strchr(argv0, '/')) {
+    const char *exe = GetProgramExecutableName();
+    if (exe && *exe)
+      path = exe;
+  }
   char *s;
   if (((path[0] | 32) >= 'a' && (path[0] | 32) <= 'z') && path[1] == ':' &&
       path[2] == '/') {
