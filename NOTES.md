@@ -481,8 +481,10 @@ README once the build is stable.
 - Native tools such as CMake and Ninja pass `D:/...` paths. Cosmo's file functions open them,
   and at startup the libc rewrites an argument that starts with `D:\` into `/D/...`. It leaves
   `D:/` alone, because an ordinary argument such as the sed script `s:/a/:b:` has that shape.
-- The tools must accept native paths as they are. If the paths were rewritten to `/D/...`,
-  GCC would write that form into depfiles, and Ninja would not match them to its `D:/` files.
+- Superseded: this section first kept native paths as they are, because native Ninja would
+  not match GCC's `/D/...` depfile entries to its `D:/` files. The bundle now replaces native
+  CMake and Ninja (handoff decisions 1 and 2), and the bundled CMake writes one spelling, the
+  libc's (see "One spelling of drive-letter paths in CMake"). GCC's tolerance below stays.
 - GCC and binutils treated `D:/x` as relative, because `include/filenames.h` uses the Unix
   rules on a cosmo host. cpplib then opened `./D:/x` for `-include`, `-imacros` and
   `#include "D:/x"`. The `filenames.h` patch makes `IS_ABSOLUTE_PATH` accept a drive letter
@@ -505,6 +507,73 @@ README once the build is stable.
   keeps `D:/x.h` relative. Only `files.o` and `macro.o` of cpplib were built with the header.
   Not tested: a full GCC and binutils build with it, the driver's `ld` lookup with the new libc,
   real Windows.
+
+## One spelling of drive-letter paths in CMake
+- The released `cmake` on Windows treated `D:/x` as relative: `-S D:/t0/src` became
+  `/D/t0/D:/t0/src`, because `cmPathResolver` (`ToNormalizedPathOnDisk`) and the
+  "prefix it if `FileIsFullPath` says relative" pattern use the Unix rules. Ninja compares paths
+  as text, so even a CMake that kept `D:/x` would give one file two names next to the current
+  directory's `/D/...`.
+- The CMake patch converts at the points where CMake knows that a value is a path, and keeps the
+  Unix rules after that. `SystemTools::ConvertToCosmoPath` (KWSys) does the conversion. It does
+  nothing unless `__hostos & 4`, so the same executable keeps `D:/x` relative on other systems.
+  Callers: `ConvertToUnixSlashes`, `CollapseFullPath` (path and base), `cmPathResolver`
+  (`ToNormalizedPathOnDisk`, real paths), `cmCMakePath` (`cmake_path`, `find_*` results),
+  `PATH`/`FILEPATH` entries read from an older `CMakeCache.txt`, and `file(TO_NATIVE_PATH)`.
+  `FileIsFullPath` accepts `D:/x`, `D:\x`, `D:x` and `\x` on Windows, like GCC's
+  `IS_ABSOLUTE_PATH`, so that no caller prefixes them with a directory before they reach one of
+  the conversions.
+- The one spelling is the libc's `getcwd()` (`__mkunixpath`), not always `/D/...`: the system
+  drive (`$COSMOSDRIVE`, else `$SYSTEMDRIVE`, else `C:`) is `/`, so `C:\x` is `/x`, except
+  before a one-letter name (`C:\d\x` is `/C/d/x`, because `/d/x` is drive D). The libc's own
+  startup conversion of arguments and environment values writes `/C/x`. The patch therefore
+  also rewrites `/c/x` to `/x` and `/d/x` to `/D/x`; on Windows a one-letter first component is
+  always a drive for the libc. Drive letters become upper case, as `GetCurrentDirectory`
+  normally reports them. `//?/D:/x` and `//./D:/x` lose their prefix.
+- `D:x` is relative to the working directory of drive D, as on Windows: the current directory
+  if it is on D, else the `=D:` variable that cmd.exe passes on, else `D:\`. `A::B` is a target
+  name and stays. The libc itself rejects `D:x` (ENOTSUP).
+- UNC paths: the libc opens `//server/share/x` (and `\\server\share\x`) as network paths, and
+  `getcwd()` reports them so. CMake's path resolver collapsed `//` to `/`, which the libc reads
+  as the system drive, so the patch gives the resolver its Windows network root on Windows.
+  `cmake_path(... NORMALIZE)` (libc++ `std::filesystem`) still collapses `//`.
+- Lists: `file(TO_CMAKE_PATH)` split at `:` only, so `D:/a` gave `D;/a`. On Windows it now
+  splits at `;` and at a `:` that is not the colon of `D:/` or `D:\`, so both `/D/a:/D/b` and
+  `D:\a;D:\b` work. Environment values need no CMake change: at startup the libc converts each
+  variable whose value starts with `D:\` or `D:/` (also each `;D:/` entry), and turns `;` into
+  `:`. It converts only the first entry of a `:` list (`D:/a:D:/b`), and values that do not
+  start with a drive, such as preset `environment` entries that CMake sets itself.
+- Not converted: an untyped `-D X=D:/x` that the project never declares as a path, and string
+  literals in scripts. CMake does not know that they are paths. `set(X ... CACHE PATH)`,
+  `find_*` and `DEPENDS` convert such a value when they first use it as a path.
+- `patches/cmake/test-drive-paths.sh` is the reproducer. Under Wine 10 on the MiniPC (x86_64
+  slice of the patched CMake, release 39 tools): its script part passes on a drive (D:, mapped
+  to a directory) and on the system drive (C:): typed and untyped `-D` values, `-P D:/x`,
+  `file(TO_CMAKE_PATH)` with both list forms, `file(TO_NATIVE_PATH)`, `cmake_path`,
+  `get_filename_component`, `file(REAL_PATH)`, `IS_ABSOLUTE`, `D:a` and `D:`, the system drive
+  spellings, `//?/D:/x`, and a UNC share (`dosdevices/unc/srv/share`). The released CMake fails
+  at once (`Not a file: /D/t2/D:/t2/paths.cmake`). On Linux, the patched and released CMake give
+  the same results: `-S D:/src` is `./D:/src`, and a second Ninja run does no work.
+- Not tested: the configure and build part of the reproducer (source as `D:/x`, `D:\x`, the
+  current directory, `D:x`, spaces and UNC, then only `/D/...` in `build.ninja`,
+  `compile_commands.json`, `CMakeCache.txt` and `.ninja_deps`, and a second Ninja run). Under
+  Wine 10 no configure step ends, with the released CMake too: after `fork()` and `execve()`, the
+  parent never reads end-of-file from the child's pipe (a 30-line probe reads `Windows\n`, then
+  waits forever; without a pipe, SIGCHLD and `waitpid()` work). CMake runs `ninja --version`
+  before it generates anything. dash's `$(...)` waits the same way. Real Windows was not
+  available.
+- Seen on the way, outside CMake:
+  - The libc's `mkntcmdline()` rewrites any argument that starts with `/D/` as a path list
+    (`:` to `;`, `/` to `\`), if it is shorter than 1024 bytes. Ninja and make start
+    `/bin/sh -c "<command>"`, so a command that starts with an absolute `/D/...` program, as
+    CMake writes compiler commands, loses its colons: under Wine, cosmo Ninja ran
+    `/D/t/printf "%s|" x:y` as `x` and `y`. The child is a cosmo program and would read `/D/...`
+    as it is.
+  - On Windows, `/bin/sh` is `C:\bin\sh`, so cosmo Ninja and make start no command without
+    item 2's interpreter lookup (the Wine tests used a copy of dash there).
+  - Cosmo Ninja's `CanonicalizePath` drops the second slash of `//server/share` outside `_WIN32`.
+  - Coreutils' `mkdir -p D:/x` fails with "Not supported": it creates `D:` first, a drive-relative
+    path for the libc.
 
 ## mmap beneath memory the libc does not track (Windows)
 - On Windows, mmap() picks the address below its highest mapping, first the stack at
