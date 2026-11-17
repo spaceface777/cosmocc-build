@@ -25,6 +25,9 @@ omits debug information. The seed compiler build uses `-Os -mtiny` without LTO.
 Cosmopolitan builds the shipped runtime libraries with its own per-mode flags, without LTO.
 The default-mode libraries retain debug information. Fat APE binaries combine architecture
 slices and are independent of the fat/slim LTO object format.
+The executables carry no symbol tables, which only symbolize backtraces and `--ftrace`. The
+release asset `symtabs.tar.xz` has them for all three archives, as
+`symtabs/<file>/symtab.{amd64,arm64}`: the `.symtab.<arch>` zip assets that apelink would embed.
 
 ## Usage
 
@@ -44,7 +47,7 @@ outputs and imports the other target's runtime files for linking.
 In CI, the tool matrix starts with `libc`. Each tool job needs its architecture's seed.
 Each native package waits for its host's tools and both targets' runtime artifacts. The fat
 package waits for both builds. The release job tests the fat archive on arm64. On the default
-branch, it publishes all three archives and one fat `bsdtar` extractor. Release tags do not
+branch, it publishes all three archives, `symtabs.tar.xz` and one fat `bsdtar` extractor. Release tags do not
 start another pipeline.
 
 Host requirements (Debian/Ubuntu): `ca-certificates curl xz-utils bzip2 unzip patch m4 make perl

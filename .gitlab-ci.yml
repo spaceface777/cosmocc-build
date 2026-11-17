@@ -105,7 +105,7 @@ package-fat:
   # Stage ordering downloads every build artifact without expanding a needs matrix.
   script: ./package.sh
   artifacts:
-    paths: [o/cosmocc.tar.xz, o/bsdtar]
+    paths: [o/cosmocc.tar.xz, o/bsdtar, o/symtabs.tar.xz]
     expire_in: 4h
 
 # Smoke-test the fat archive on arm64, then publish all packages from the default branch.
@@ -123,7 +123,7 @@ release:
     - V=$(date -u +%Y.%m.%d)-$CI_PIPELINE_IID
     - URL=$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/cosmocc/$V
     - cp dist/install.sh dist/install.ps1 dist/ape-arm64.macho o/
-    - for f in cosmocc.tar.xz cosmocc-amd64.tar.xz cosmocc-arm64.tar.xz bsdtar install.sh install.ps1 ape-arm64.macho; do
+    - for f in cosmocc.tar.xz cosmocc-amd64.tar.xz cosmocc-arm64.tar.xz symtabs.tar.xz bsdtar install.sh install.ps1 ape-arm64.macho; do
         curl -fS -H "JOB-TOKEN:$CI_JOB_TOKEN" --upload-file o/$f "$URL/$f";
       done
     - >
@@ -133,11 +133,13 @@ release:
       \"description\": \"Built by pipeline $CI_PIPELINE_URL from $CI_COMMIT_SHORT_SHA.
       Install with \`curl -fsSL <install.sh> | sh\` (Linux, macOS) or \`irm <install.ps1> | iex\`
       (Windows). If your unpacker can't handle the archive's xz filters, use the bsdtar binary:
-      \`chmod +x bsdtar && ./bsdtar -xf cosmocc.tar.xz\`.\",
+      \`chmod +x bsdtar && ./bsdtar -xf cosmocc.tar.xz\`. The executables carry no symbol
+      tables: symtabs.tar.xz has them for every package, as \`symtabs/<file>/symtab.<arch>\`.\",
       \"assets\": {\"links\": [
       {\"name\": \"cosmocc.tar.xz\", \"url\": \"$URL/cosmocc.tar.xz\", \"link_type\": \"package\"},
       {\"name\": \"cosmocc-amd64.tar.xz\", \"url\": \"$URL/cosmocc-amd64.tar.xz\", \"link_type\": \"package\"},
       {\"name\": \"cosmocc-arm64.tar.xz\", \"url\": \"$URL/cosmocc-arm64.tar.xz\", \"link_type\": \"package\"},
+      {\"name\": \"symtabs.tar.xz\", \"url\": \"$URL/symtabs.tar.xz\", \"link_type\": \"package\"},
       {\"name\": \"bsdtar\", \"url\": \"$URL/bsdtar\", \"link_type\": \"package\"},
       {\"name\": \"ape-arm64.macho\", \"url\": \"$URL/ape-arm64.macho\", \"link_type\": \"package\"},
       {\"name\": \"install.sh\", \"url\": \"$URL/install.sh\", \"link_type\": \"package\",

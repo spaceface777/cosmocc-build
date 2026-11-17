@@ -94,7 +94,7 @@ install_aliases() {
 # it as /zip/lib/python3.15 (NOTES.md). Run it after apelink. In a fat package the library has
 # both slices' _sysconfigdata modules; the rest is the same. zipcopy writes the copied zip's central
 # directory over the executable's, so that zip starts with the executable's own entries: the
-# libc's time zone data, .cosmo and apelink's symbol tables.
+# libc's time zone data and .cosmo.
 python_library() {
   [ -d "$OUT/lib/python3.15" ] || return 0
   rm -f "$O/python-lib.zip"
@@ -164,6 +164,33 @@ is_slice() {
   [ ! -L "$1" ] && is_exe "$1"
 }
 
+# Executables ship without apelink's symbol tables (-s): nothing needs them to run, and as zip
+# assets, each DEFLATE-compressed on its own, they were about 15% of the fat archive. The fat
+# package collects them into symtabs.tar.xz instead, as symtabs/<file>/symtab.{amd64,arm64}. The
+# native packages link the same slices, so the archive covers their executables too.
+SYMTABS=$O/symtabs
+
+# save_symtabs <ape> <file>: save the .symtab.<arch> zip assets of <ape>, the APE of <file>
+save_symtabs() {
+  python3 -I -c '
+import os, sys, zipfile
+ape, out = sys.argv[1], sys.argv[2]
+try:
+    z = zipfile.ZipFile(ape)
+except zipfile.BadZipFile:
+    sys.exit()  # a program without the zip file system has no zip
+with z:
+    for arch in ("amd64", "arm64"):
+        try:
+            data = z.read(".symtab." + arch)
+        except KeyError:
+            continue  # apelink adds them only to programs that link the zip file system
+        os.makedirs(out, exist_ok=True)
+        with open(os.path.join(out, "symtab." + arch), "wb") as f:
+            f.write(data)
+' "$1" "$SYMTABS/$2"
+}
+
 # fat_or_copy <file>: apelink both slices of an executable, copy anything else
 fat_or_copy() {
   x=$O/x86_64/merged/$1
@@ -174,8 +201,14 @@ fat_or_copy() {
     cp -a "$a" "$OUT/$1"
   elif [ -f "$x" ]; then
     echo "apelink $1"
-    "$APELINK" -l "$O/x86_64/seed/bin/ape-x86_64.elf" -l "$O/aarch64/seed/bin/ape-aarch64.elf" \
-      -M "$O/aarch64/seed/bin/ape-m1.c" -s -o "$OUT/$1" "$x" "$a"
+    name=${1#./}
+    set -- -l "$O/x86_64/seed/bin/ape-x86_64.elf" -l "$O/aarch64/seed/bin/ape-aarch64.elf" \
+      -M "$O/aarch64/seed/bin/ape-m1.c"
+    # once with the symbol tables, to save them, and once without, to ship
+    "$APELINK" "$@" -o "$O/symtabs.ape" "$x" "$a"
+    save_symtabs "$O/symtabs.ape" "$name"
+    rm -f "$O/symtabs.ape"
+    "$APELINK" "$@" -s -o "$OUT/$name" "$x" "$a"
   else
     echo "package: no x86_64 slice for $1" >&2
     exit 1
@@ -183,6 +216,7 @@ fat_or_copy() {
 }
 
 package_fat() {
+  rm -rf "$SYMTABS"
   for a in x86_64 aarch64; do
     rm -rf "$O/$a/merged"
     merge "$a" "$O/$a/merged"
@@ -233,7 +267,7 @@ package_native() {
         set -- "$@" -M "$OUT/bin/ape-m1.c"
       fi
       echo "apelink ${f#"$OUT"/}"
-      "$APELINK" "$@" -o "$f.ape-tmp" "$f"
+      "$APELINK" "$@" -s -o "$f.ape-tmp" "$f"
       mv "$f.ape-tmp" "$f"
     fi
   done
@@ -273,6 +307,27 @@ if tar -tvf "$O/$archive" | grep '^[hl]'; then
   exit 1
 fi
 
+# The symbol tables of the programs that the package still has. They are not code: no BCJ filter.
+# One xz block (-T1), with one window over all the tables, e.g. a program's two slices; the
+# zip assets were each DEFLATE-compressed on their own.
+if [ "$variant" = fat ]; then
+  find "$SYMTABS" -type f -name 'symtab.*' | while read -r f; do
+    d=${f%/*}
+    if [ ! -f "$OUT/${d#"$SYMTABS"/}" ]; then
+      rm -f "$f"
+    fi
+  done
+  find "$SYMTABS" -depth -type d -empty -delete
+  for a in amd64 arm64; do
+    if [ ! -f "$SYMTABS/bin/cmake/symtab.$a" ]; then
+      echo "package: no $a symbol table for bin/cmake" >&2
+      exit 1
+    fi
+  done
+  XZ_OPT="-T1 --lzma2=preset=9e" tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner \
+    --mtime=@0 -cJf "$O/symtabs.tar.xz" symtabs
+fi
+
 # Test the archive's contents with their aliases, as installed.
 install_aliases
 check_pe "$OUT"
@@ -306,5 +361,6 @@ rm -rf "$t"
 
 if [ "$variant" = fat ]; then
   cp "$OUT/bin/bsdtar" "$O/bsdtar"
+  ls -l "$O/symtabs.tar.xz"
 fi
 ls -l "$O/$archive"
