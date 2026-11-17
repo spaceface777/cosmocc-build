@@ -330,11 +330,8 @@ int main(int argc, char *argv[]) {
 
   // a missing program or interpreter is an error, except directly in
   // /bin or /usr/bin, where it's then an error if it's not on $PATH
-  // (cosmo reports ENOTDIR on windows when a program's directory is
-  // missing: ntspawn2() doesn't call __fix_enotdir() after CreateFile)
-  int enoent_dir = IsWindows() ? ENOTDIR : ENOENT;
-  check_err("missing-dir", "/no-such-dir/sh", enoent_dir);
-  check_err("missing-subdir", "/bin/no-such-dir/sh", enoent_dir);
+  check_err("missing-dir", "/no-such-dir/sh", ENOENT);
+  check_err("missing-subdir", "/bin/no-such-dir/sh", ENOENT);
   check_err("missing-name", "/usr/bin/no-such-program-x", ENOENT);
   check_script_err("missing-dir", "#!/no-such-dir/sh\n", ENOENT);
   check_script_err("missing-subdir", "#!/bin/no-such-dir/sh\n", ENOENT);

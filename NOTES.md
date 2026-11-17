@@ -564,10 +564,11 @@ README once the build is stable.
 - Not supported: an interpreter that is itself a `#!` script. CreateProcess gets a text file,
   and the start fails with ENOEXEC, as before. Linux allows this, macOS does not.
   `#!/usr/bin/env <script>` works, because `env` starts the script.
-- Seen, not changed: when a program's directory does not exist, a start fails with ENOTDIR on
-  Windows, not ENOENT (`ntspawn2()` returns `__winerr()` after CreateFile without
-  `__fix_enotdir()`). A missing `#!` interpreter gives ENOENT. An absent program in `/bin`
-  that is not on `$PATH` now gives ENOENT.
+- When a program's directory did not exist, a start failed with ENOTDIR on Windows, not
+  ENOENT: `ntspawn2()` returned `__winerr()` after CreateFile without `__fix_enotdir()`.
+  Python then raised `NotADirectoryError` where scripts catch `FileNotFoundError`. The
+  ENOENT patch adds that call, as the CreateProcess path already has it. A missing `#!`
+  interpreter gives ENOENT, and an absent program in `/bin` that is not on `$PATH` too.
 - Seen under Wine, not changed: after a `fork()` child that had a pipe's write end exits, a
   read from the pipe in the parent may not see end of file. The test waits for the child, then
   reads without blocking. `posix_spawn()` without `POSIX_SPAWN_USEVFORK` uses the emulated
