@@ -31,9 +31,10 @@ build() {
 
   # Every extension module is linked in: the interpreter can't load shared objects. The prefix is
   # /zip, so that the standard library is found inside the executable. xxlimited, an example of
-  # the limited API, can only be a shared object.
+  # the limited API, can only be a shared object. OPT replaces CPython's "-g -O3": $CFLAGS has
+  # the tool flags.
   src python
-  MODULE_BUILDTYPE=static py_cv_module_xxlimited=n/a py_cv_module_xxlimited_35=n/a \
+  OPT=-DNDEBUG MODULE_BUILDTYPE=static py_cv_module_xxlimited=n/a py_cv_module_xxlimited_35=n/a \
     configure_ python "$SRC/python" --prefix=/zip --disable-shared \
     --without-ensurepip --disable-test-modules --without-static-libpython \
     --with-tzpath=/zip/share/zoneinfo
@@ -64,7 +65,12 @@ build() {
   cp "$ROOT/patches/python/rpds.py" "$SITE/"
   find "$SITE" -name tests -type d -prune -exec rm -rf {} +
 
-  "$P/bin/python" -m compileall -q -j "${J:-0}" -o 0 -d /zip/lib/python$PYV "$L"
+  # The library is read-only in the executable's zip, whose timestamps don't match the sources',
+  # so the bytecode is never checked against them. No -j: it needs os.sysconf("SC_SEM_NSEMS_MAX"),
+  # which fails with EINVAL on Cosmopolitan.
+  find "$L" -name '*.pyc' -delete
+  "$P/bin/python" -m compileall -q -o 0 --invalidation-mode unchecked-hash \
+    -s "$P" -p /zip "$L"
 }
 
 tool
