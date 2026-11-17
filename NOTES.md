@@ -1064,6 +1064,10 @@ README once the build is stable.
   and a default-stack thread failed `collections.namedtuple()` with "MemoryError: Parser stack
   overflowed" (threads with `threading.stack_size(1 << 20)` worked). 0003 sets
   `THREAD_STACK_SIZE` to 8 MiB, glibc's usual default, as CPython does for FreeBSD and Android.
+- The zip's file entries need a mode: `zipfile.ZipInfo` leaves `external_attr` 0 and marks the
+  entry as made on Unix, so `/zip` reported mode 0, `S_ISREG()` failed, and getpath and
+  importlib saw only the directories ("possible namespace for .../encodings", then "failed to
+  get the Python codec of the filesystem encoding"). `package.sh` sets `S_IFREG | 0644`.
 - `os.sysconf("SC_SEM_NSEMS_MAX")` fails with EINVAL, so `ProcessPoolExecutor` (and compileall
   `-j`) don't work. The build compiles without `-j`; the workflow uses threads only.
 - `MACHDEP=cosmo` makes `sys.platform` "cosmo" on every system, as in cosmo's own python.com, so

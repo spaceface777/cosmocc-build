@@ -97,7 +97,7 @@ python_library() {
   [ -d "$OUT/lib/python3.15" ] || return 0
   rm -f "$O/python-lib.zip"
   python3 -I - "$OUT" "$O/python-lib.zip" <<'EOF'
-import os, sys, zipfile
+import os, stat, sys, zipfile
 root, out = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for directory, dirs, files in os.walk(os.path.join(root, "lib", "python3.15")):
@@ -106,6 +106,7 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(directory, prefix + "/")  # getpath checks the empty lib-dynload with isdir()
         for name in sorted(files):
             info = zipfile.ZipInfo(os.path.join(prefix, name), (1980, 1, 1, 0, 0, 0))
+            info.external_attr = (stat.S_IFREG | 0o644) << 16  # /zip reports this mode
             with open(os.path.join(directory, name), "rb") as f:
                 z.writestr(info, f.read(), zipfile.ZIP_DEFLATED)
 EOF
