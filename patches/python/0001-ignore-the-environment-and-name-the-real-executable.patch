@@ -1,0 +1,42 @@
+Subject: Ignore the environment and name the real executable on Cosmopolitan
+
+--- a/Programs/python.c
++++ b/Programs/python.c
+@@ -8,6 +8,37 @@
+ {
+     return Py_Main(argc, argv);
+ }
++#elif defined(__COSMOPOLITAN__)
++#include <cosmo.h>
++
++/* The bundled interpreter ignores the PYTHON* environment variables (-E) and the user's
++   site-packages (-s), so that only the bundle decides what it imports. The script's directory
++   still comes first on sys.path. sys.executable names the file that was started, because argv[0]
++   can be a bare command name, and on Windows a native path. */
++int
++main(int argc, char **argv)
++{
++    PyConfig config;
++    PyConfig_InitPythonConfig(&config);
++    config.use_environment = 0;
++    config.user_site_directory = 0;
++    PyStatus status = PyConfig_SetBytesString(&config, &config.executable,
++                                              GetProgramExecutableName());
++    if (!PyStatus_Exception(status)) {
++        status = PyConfig_SetBytesArgv(&config, argc, argv);
++    }
++    if (!PyStatus_Exception(status)) {
++        status = Py_InitializeFromConfig(&config);
++    }
++    PyConfig_Clear(&config);
++    if (PyStatus_Exception(status)) {
++        if (PyStatus_IsExit(status)) {
++            return status.exitcode;
++        }
++        Py_ExitStatusException(status);
++    }
++    return Py_RunMain();
++}
+ #else
+ int
+ main(int argc, char **argv)

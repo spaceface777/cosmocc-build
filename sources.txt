@@ -39,3 +39,21 @@ findutils    https://ftp.gnu.org/gnu/findutils/findutils-4.10.0.tar.xz          
 patch        https://ftp.gnu.org/gnu/patch/patch-2.8.tar.xz                                                        f87cee69eec2b4fcbf60a396b030ad6aa3415f192aa5f7ee84cad5e11f7f5ae3
 gzip         https://ftp.gnu.org/gnu/gzip/gzip-1.13.tar.xz                                                         7454eb6935db17c6655576c2e1b0fabefd38b4d0936e0f87f48cd062ce91a057
 file         https://astron.com/pub/file/file-5.46.tar.gz                                                          c9cc77c7c560c543135edc555af609d5619dbef011997e988ce40a3d75d86088
+
+# Python (tools/python.sh) and the pinned pure-Python packages that west build -b native_sim
+# imports. jsonschema's rpds-py is Rust: patches/python/rpds.py stands in for it.
+python       https://www.python.org/ftp/python/3.12.16/Python-3.12.16.tar.xz                                       b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c
+py-attrs                     https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+py-colorama                  https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl 4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
+py-docopt                    https://files.pythonhosted.org/packages/a2/55/8f8cab2afd404cf578136ef2cc5dfb50baa1761b68c9da1fb1e4eed343c9/docopt-0.6.2.tar.gz 49b3a825280bd66b3aa83585ef59c4a8c82f2c8a522dbe754a8bc8d08c85c491
+py-jsonschema                https://files.pythonhosted.org/packages/69/90/f63fb5873511e014207a475e2bb4e8b2e570d655b00ac19a9a0ca0a385ee/jsonschema-4.26.0-py3-none-any.whl d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
+py-jsonschema-specifications https://files.pythonhosted.org/packages/41/45/1a4ed80516f02155c51f51e8cedb3c1902296743db0bbc66608a0db2814f/jsonschema_specifications-2025.9.1-py3-none-any.whl 98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+py-packaging                 https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c
+py-pyelftools                https://files.pythonhosted.org/packages/46/2a/f9697576603dae937727827505a6126a066affb227034e77e6f9068910da/pyelftools-0.33-py3-none-any.whl f215ad5f47d3f1373a21496a6c9e0707c622840d0622f23ff7ce08678b020036
+py-pykwalify                 https://files.pythonhosted.org/packages/1f/fd/ac2161cce19fd67a18c269073f8e86292b5511acec6f8ef6eab88615d032/pykwalify-1.8.0-py2.py3-none-any.whl 731dfa87338cca9f559d1fca2bdea37299116e3139b73f78ca90a543722d6651
+py-python-dateutil           https://files.pythonhosted.org/packages/2f/a9/52b89563d154433d79b51ed1eb4842bf7334cb2696891a7fe135618853d7/python_dateutil-4.0.0-py3-none-any.whl a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c
+py-pyyaml                    https://files.pythonhosted.org/packages/05/8e/961c0007c59b8dd7729d542c61a4d537767a59645b82a0b521206e1e25c2/pyyaml-6.0.3.tar.gz d76623373421df22fb4cf8817020cbb7ef15c725b9d5e45f17e189bfc384190f
+py-referencing               https://files.pythonhosted.org/packages/2c/58/ca301544e1fa93ed4f80d724bf5b194f6e4b945841c5bfd555878eea9fcb/referencing-0.37.0-py3-none-any.whl 381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+py-ruamel.yaml               https://files.pythonhosted.org/packages/b8/0c/51f6841f1d84f404f92463fc2b1ba0da357ca1e3db6b7fbda26956c3b82a/ruamel_yaml-0.19.1-py3-none-any.whl 27592957fedf6e0b62f281e96effd28043345e0e66001f97683aa9a40c667c93
+py-typing-extensions         https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl 481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+py-west                      https://files.pythonhosted.org/packages/c5/1d/e50fb71de492abb549917fdbf13c4a8a8459af9d78a2fa47905804905c36/west-1.5.0-py3-none-any.whl f71411d11ed9ed00847405c6a83600374c2e0cf8676ed5af5d8b572f92c4765a

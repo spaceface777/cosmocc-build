@@ -1,0 +1,58 @@
+Subject: Start children with vfork on Cosmopolitan
+
+--- a/Modules/_posixsubprocess.c
++++ b/Modules/_posixsubprocess.c
+@@ -41,8 +41,11 @@
+ # define SYS_getdents64  __NR_getdents64
+ #endif
+ 
+-#if defined(__linux__) && defined(HAVE_VFORK) && defined(HAVE_SIGNAL_H) && \
+-    defined(HAVE_PTHREAD_SIGMASK) && !defined(HAVE_BROKEN_PTHREAD_SIGMASK)
++/* Cosmopolitan's vfork() starts a Windows child without emulating fork(): the child runs in the
++   parent's address space with its own descriptor table, directory and signal state until exec. */
++#if (defined(__linux__) || defined(__COSMOPOLITAN__)) && defined(HAVE_VFORK) && \
++    defined(HAVE_SIGNAL_H) && defined(HAVE_PTHREAD_SIGMASK) && \
++    !defined(HAVE_BROKEN_PTHREAD_SIGMASK)
+ /* If this is ever expanded to non-Linux platforms, verify what calls are
+  * allowed after vfork(). Ex: setsid() may be disallowed on macOS? */
+ # include <signal.h>
+@@ -482,6 +485,31 @@
+ }
+ #endif
+ 
++#ifdef __COSMOPOLITAN__
++/* opendir() allocates, which a vfork() child must not do. Cosmopolitan's closefrom() works on
++   every system, and on Windows it visits only the slots of the descriptor table. */
++static int
++_cosmo_closer(int first, int last)
++{
++    for (int fd = first; fd <= last; fd++) {
++        (void)close(fd);
++    }
++    return 0;
++}
++
++static void
++_close_open_fds(int start_fd, int *fds_to_keep, Py_ssize_t fds_to_keep_len)
++{
++    for (Py_ssize_t i = 0; i < fds_to_keep_len; ++i) {
++        int keep_fd = fds_to_keep[i];
++        if (keep_fd < start_fd)
++            continue;
++        _cosmo_closer(start_fd, keep_fd - 1);
++        start_fd = keep_fd + 1;
++    }
++    closefrom(start_fd);
++}
++#else
+ static void
+ _close_open_fds(int start_fd, int *fds_to_keep, Py_ssize_t fds_to_keep_len)
+ {
+@@ -494,6 +522,7 @@
+ #endif
+     _close_open_fds_fallback(start_fd, fds_to_keep, fds_to_keep_len);
+ }
++#endif  /* __COSMOPOLITAN__ */
+ 
+ #ifdef VFORK_USABLE
+ /* Reset dispositions for all signals to SIG_DFL except for ignored
