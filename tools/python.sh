@@ -33,13 +33,19 @@ build() {
   # /zip, so that the standard library is found inside the executable. xxlimited, an example of
   # the limited API, can only be a shared object. OPT replaces CPython's "-g -O3": $CFLAGS has
   # the tool flags. MACHDEP names the platform: sys.platform is "cosmo" on every system (NOTES.md).
+  # --enable-optimizations is upstream's PGO build: make builds an instrumented interpreter, runs
+  # the PGO task (a subset of the test suite) and rebuilds with the profile. configure chooses
+  # the PGO flags by matching $CC against *gcc*, which our cosmo-cc doesn't match, so make gets
+  # upstream's GCC flags. LTO comes from $CFLAGS, not --with-lto: for GCC, that adds
+  # -ffat-lto-objects, whose native code only matters to non-LTO links of a static libpython.
   src python
   MACHDEP=cosmo OPT=-DNDEBUG MODULE_BUILDTYPE=static \
     py_cv_module_xxlimited=n/a py_cv_module_xxlimited_35=n/a \
     configure_ python "$SRC/python" --prefix=/zip --disable-shared \
+    --enable-optimizations \
     --without-ensurepip --disable-test-modules --without-static-libpython \
     --with-tzpath=/zip/share/zoneinfo
-  make
+  make PGO_PROF_GEN_FLAG=-fprofile-generate PGO_PROF_USE_FLAG="-fprofile-use -fprofile-correction"
   rm -rf "$B/python-root"
   make install DESTDIR="$B/python-root" COMPILEALL_OPTS=-j1  # see the -j note below
 
