@@ -595,3 +595,25 @@ README once the build is stable.
 - Not tested: real Windows, arm64 Windows (the Windows code is x86_64 only), permission errors
   (ACLs), a full libc or toolchain build with the patch, cosmopolitan's own tests, and ninja,
   make, git and the compiler drivers with the patched libc.
+
+## Drive paths in the command line of cosmo children (Windows)
+- `mkntcmdline()` treats every argument that starts with `/X/` and is shorter than 1024
+  bytes as a path list for a Windows program (`mungentpath()`): each `:` that is not
+  followed by `\` becomes `;`, `/X/` at the start and after a `;` becomes `X:`, and every
+  `/` becomes `\`. A cosmo child converts back only an argument that starts with `X:\`
+  (`/X/` and `/` again), so `;` and backslashes are lost. Ninja and make run
+  `/bin/sh -c "<command>"`, and with one spelling (`/D/...`) the command starts with
+  `/D/...`. `printf "%s|" x:y "a\\b"` after `/D/t/` ran `x`, then `y: not found`.
+- The command-line patch converts such arguments only for a program that is not an APE.
+  `ntspawn2()` already reads the program's first bytes for `#!`. A program whose image
+  starts with `MZqFpD='` (`IsApeMagic()`, used by `fexecve()` too) gets its arguments as
+  they are. For a `#!` script, the interpreter's first 8 bytes decide, read after the
+  interpreter path is resolved. A native program (`cmd.exe`) still gets `D:\x\y`.
+  Fat APEs and the x86_64 APEs of the per-arch driver both start with that magic. A PE
+  that `assimilate` made from an APE has no magic, and gets the old conversion.
+  `mkntcmdline()` keeps its signature (its test calls it); `__mkntcmdline()` takes the flag.
+- The environment block has the same conversion (`mkntenvblock()`), for any value that
+  starts with `/X/`. The child's startup reverses it for a value that starts with `X:\`
+  or `X:/` (`FixPath()`): `\` to `/`, `;` to `:`, `X:/` to `/X/`. So `PATH=/C/a:/D/b`
+  survives, but a `;` or `\` in such a value comes back as `:` or `/`. Not changed: no
+  failure was seen, and native children need the conversion of `PATH`.

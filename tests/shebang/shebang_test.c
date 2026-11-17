@@ -392,6 +392,32 @@ int main(int argc, char *argv[]) {
     check_echo("lit-echo", text, exe, exe, 0);
   }
 
+  // a cosmo child gets `/c/...` arguments as they are: `sh -c` command
+  // lines (as ninja and make run them), and words with `:`, `;`, `\`,
+  // blanks and quotes. a #! script's interpreter is the child here
+  xfmt(path, sizeof(path), "%s/%s", pdir, echo);
+  xfmt(text, sizeof(text), "'%s' x:y 'a\\b'", path);
+  char *shcmd[] = {"/bin/sh", "-c", text, 0};
+  xfmt(want, sizeof(want), "exe=%s\nargv[0]=%s\nargv[1]=x:y\nargv[2]=a\\b\n",
+       path, path);
+  check("drive-sh-c", SPAWN, "/bin/sh", shcmd, 0, 0, want);
+  check("drive-sh-c", VSPAWN, "/bin/sh", shcmd, 0, 0, want);
+  check("drive-sh-c", EXECVE, "/bin/sh", shcmd, 0, 0, want);
+  const char *words = "[/D/x:y][/D/a\\b][/D/c;d e\"f'g]\n";
+  char *wordv[] = {"/bin/sh", "-c",
+                   "for a; do printf \"[%s]\" \"$a\"; done; echo", "sh",
+                   "/D/x:y", "/D/a\\b", "/D/c;d e\"f'g", 0};
+  check("drive-words", SPAWN, "/bin/sh", wordv, 0, 0, words);
+  check("drive-words", EXECVE, "/bin/sh", wordv, 0, 0, words);
+  script("drive-words",
+         "#!/bin/sh\nfor a; do printf \"[%s]\" \"$a\"; done; echo\n");
+  xfmt(path, sizeof(path), "%s/drive-words", sdir);
+  char *wordv2[] = {path, "/D/x:y", "/D/a\\b", "/D/c;d e\"f'g", 0};
+  check("drive-words-script", SPAWN, path, wordv2, 0, 0, words);
+  // a native child still gets `c:\...`
+  char *cmd[] = {"/C/Windows/System32/cmd.exe", "/c", "echo", "/D/x/y", 0};
+  check("drive-native", SPAWN, cmd[0], cmd, 0, 0, "D:\\x\\y\r\n");
+
   // a script as the interpreter isn't supported (linux allows nesting)
   xfmt(path, sizeof(path), "%s/%s-script", pdir, echo);
   if (!strpbrk(path, " \t")) {
