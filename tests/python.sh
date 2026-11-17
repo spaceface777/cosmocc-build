@@ -60,6 +60,8 @@ for args, kwargs in [(["no-such-command-anywhere"], {}), (["true"], {"cwd": "/no
         raise AssertionError(f"{args} {kwargs} ran")
     except FileNotFoundError:
         pass
+# CI can start us with SIGINT ignored, which the child would inherit through exec
+signal.signal(signal.SIGINT, signal.SIG_DFL)
 for sig in (signal.SIGINT, signal.SIGKILL):
     p = subprocess.Popen(["sleep", "30"], start_new_session=True)
     time.sleep(0.5)
