@@ -15,7 +15,7 @@ that run on Linux, macOS, Windows and the BSDs, on x86_64 and arm64.
 | CMake      | 4.4.5            | libuv ported to its POSIX backend; on Windows, drive-letter paths get the libc's `/D/...` spelling (`patches/cmake/`) |
 | git        | 2.56.1           | with HTTPS (curl 8.23 + OpenSSL 4.1 + zlib 1.4) |
 | bash       | 5.3              | |
-| Python     | 3.12.16          | static, its library in `bin/python`'s zip; the packages that `west build -b native_sim` imports (west 1.5.0, jsonschema, PyYAML, pyelftools, …), pure Python; `bin/west` launcher (`patches/python/`) |
+| Python     | 3.15.2           | static, its library in `bin/python`'s zip; the packages that `west build -b native_sim` imports (west 1.5.0, jsonschema, PyYAML, pyelftools, …), pure Python; `bin/west` launcher (`patches/python/`) |
 | bsdtar     | libarchive 3.8.11 | also a release asset, to unpack the tarball where the system's unpacker is too old |
 | POSIX userland | | GNU coreutils 9.4, dash 0.5.12, sed 4.9, grep 3.11, gawk 5.3.2, diffutils 3.10, findutils 4.10.0, patch 2.8, gzip 1.13, xz 5.8.4, file 5.46 |
 | clang-format | 22.1.8      | also installed as `clang-format-22`. cosmocc 4.0.2's `libexec/clang` (`-mclang`) is intentionally dropped |

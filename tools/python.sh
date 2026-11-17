@@ -10,7 +10,7 @@ PACKAGES="py-attrs py-colorama py-docopt py-jsonschema py-jsonschema-specificati
   py-typing-extensions py-west"
 USES="python zlib $(echo $PACKAGES)"
 
-PYV=3.12
+PYV=3.15
 
 # wheel <name>: download and verify a pinned wheel (src() only unpacks tarballs and .zip files)
 wheel() {
@@ -34,10 +34,9 @@ build() {
   # the limited API, can only be a shared object. OPT replaces CPython's "-g -O3": $CFLAGS has
   # the tool flags. MACHDEP names the platform: sys.platform is "cosmo" on every system (NOTES.md).
   # --enable-optimizations is upstream's PGO build: make builds an instrumented interpreter, runs
-  # the PGO task (a subset of the test suite) and rebuilds with the profile. configure chooses
-  # the PGO flags by matching $CC against *gcc*, which our cosmo-cc doesn't match, so make gets
-  # upstream's GCC flags. LTO comes from $CFLAGS, not --with-lto: for GCC, that adds
-  # -ffat-lto-objects, whose native code only matters to non-LTO links of a static libpython.
+  # the PGO task (a subset of the test suite; a failure stops the build) and rebuilds with the
+  # profile. LTO comes from $CFLAGS, not --with-lto: for GCC, that adds -ffat-lto-objects, whose
+  # native code only matters to non-LTO links of a static libpython.
   src python
   MACHDEP=cosmo OPT=-DNDEBUG MODULE_BUILDTYPE=static \
     py_cv_module_xxlimited=n/a py_cv_module_xxlimited_35=n/a \
@@ -45,7 +44,7 @@ build() {
     --enable-optimizations \
     --without-ensurepip --disable-test-modules --without-static-libpython \
     --with-tzpath=/zip/share/zoneinfo
-  make PGO_PROF_GEN_FLAG=-fprofile-generate PGO_PROF_USE_FLAG="-fprofile-use -fprofile-correction"
+  make
   rm -rf "$B/python-root"
   make install DESTDIR="$B/python-root" COMPILEALL_OPTS=-j1  # see the -j note below
 

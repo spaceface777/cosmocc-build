@@ -1004,8 +1004,11 @@ README once the build is stable.
 
 ## Python
 - What it is for: the simulator's workflow only (qbuild, `west build -b native_sim`, `qsim build`
-  and the simulator's tests). CPython 3.12.16: Zephyr v4.5.0 needs 3.12 (`cmake/modules/
-  python.cmake`), superconfigure's port is 3.12, and 3.12 has security fixes until 2028-10.
+  and the simulator's tests). CPython 3.15.2: Zephyr v4.5.0 needs at least 3.12
+  (`cmake/modules/python.cmake`), and the pinned packages are pure Python. 3.12.16 before; the
+  patch series applied to 3.15 unchanged, and 3.15 needed 0003 and the seed's libgcov.
+- 3.15 has no bundled libmpdec any more, so `decimal` is the pure-Python `_pydecimal` (configure:
+  "no system libmpdec found"). Nothing in the workflow uses it in a hot path.
 - The package set comes from an import log (a `sitecustomize` that wrote `sys.modules` at exit)
   over the simulator's whole CI (145 Python processes), and from `uv pip compile` for Linux,
   macOS and Windows, which agree. jsonschema is required: `list_boards.py`, `list_hardware.py`,
@@ -1027,7 +1030,7 @@ README once the build is stable.
   bz2, lzma, readline, curses, `_uuid`. The scripts only probe those in `try` blocks; the
   simulator's `test_worlds.py` must import ctypes where it uses it.
 - The prefix is `/zip`, and `package.sh` puts the library into `bin/python`'s zip. getpath then
-  finds `/zip/lib/python3.12/os.py` with no patch, and the empty `lib-dynload` directory entry
+  finds `/zip/lib/python3.15/os.py` with no patch, and the empty `lib-dynload` directory entry
   is its exec_prefix landmark. Bytecode uses `--invalidation-mode unchecked-hash`: zip
   timestamps don't match the sources', and checked bytecode would be compiled again in memory on
   every start. The `.py` files stay, for source lines in tracebacks: the zip is 8.8 MB, about

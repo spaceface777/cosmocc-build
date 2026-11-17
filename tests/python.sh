@@ -14,8 +14,8 @@ d="$t/work dir"
 mkdir -p "$d/bin dir" "$d/user site" "$d/env path"
 # shadows the standard library, if PYTHONPATH or the user site were used
 printf 'raise SystemExit("imported the wrong json")\n' >"$d/env path/json.py"
-mkdir -p "$d/user site/.local/lib/python3.12/site-packages"
-cp "$d/env path/json.py" "$d/user site/.local/lib/python3.12/site-packages/"
+mkdir -p "$d/user site/.local/lib/python3.15/site-packages"
+cp "$d/env path/json.py" "$d/user site/.local/lib/python3.15/site-packages/"
 
 ok() {
   echo "ok: $*"
