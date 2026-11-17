@@ -2,7 +2,7 @@ Subject: Ignore the environment and name the real executable on Cosmopolitan
 
 --- a/Programs/python.c
 +++ b/Programs/python.c
-@@ -8,6 +8,37 @@
+@@ -8,6 +8,45 @@
  {
      return Py_Main(argc, argv);
  }
@@ -12,16 +12,24 @@ Subject: Ignore the environment and name the real executable on Cosmopolitan
 +/* The bundled interpreter ignores the PYTHON* environment variables (-E) and the user's
 +   site-packages (-s), so that only the bundle decides what it imports. The script's directory
 +   still comes first on sys.path. sys.executable names the file that was started, because argv[0]
-+   can be a bare command name, and on Windows a native path. */
++   can be a bare command name, and on Windows a native path. The pre-initialization reads the
++   options that Py_InitializeFromConfig() would not see (-X dev, -X utf8, -I, -E), and ignores
++   PYTHONMALLOC, PYTHONUTF8 and PYTHONDEVMODE. */
 +int
 +main(int argc, char **argv)
 +{
++    PyPreConfig preconfig;
++    PyPreConfig_InitPythonConfig(&preconfig);
++    preconfig.use_environment = 0;
++    PyStatus status = Py_PreInitializeFromBytesArgs(&preconfig, argc, argv);
++
 +    PyConfig config;
 +    PyConfig_InitPythonConfig(&config);
 +    config.use_environment = 0;
 +    config.user_site_directory = 0;
-+    PyStatus status = PyConfig_SetBytesString(&config, &config.executable,
-+                                              GetProgramExecutableName());
++    if (!PyStatus_Exception(status)) {
++        status = PyConfig_SetBytesString(&config, &config.executable, GetProgramExecutableName());
++    }
 +    if (!PyStatus_Exception(status)) {
 +        status = PyConfig_SetBytesArgv(&config, argc, argv);
 +    }

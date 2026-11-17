@@ -1055,6 +1055,10 @@ README once the build is stable.
   `posix_spawn()` without `POSIX_SPAWN_USEVFORK` forks on Windows too, and CPython can't pass the
   flag. Signals: `os.killpg()` on Windows reaches the child itself (the shared-memory signal for
   a cosmo child, TerminateProcess for SIGKILL); there are no process groups.
+- `0001` pre-initializes with `Py_PreInitializeFromBytesArgs()` and `use_environment = 0`, because
+  `Py_InitializeFromConfig()` pre-initializes without the command line: `-X dev`, `-X utf8`, `-I`
+  were lost (`sys.flags.dev_mode` stayed 0; test_str's `test_check_encoding_errors` caught it),
+  and PYTHONMALLOC, PYTHONUTF8 and PYTHONDEVMODE still applied. `tests/python.sh` checks both.
 - `0003`: Cosmopolitan's default thread stack is 80 KiB (160 KiB in some modes;
   `GetStackSize()`). From 3.14, CPython checks the C stack against the thread's real bounds,
   and a default-stack thread failed `collections.namedtuple()` with "MemoryError: Parser stack

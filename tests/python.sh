@@ -77,6 +77,13 @@ cd "$d"
 PATH="$tc/posix/bin:$PATH" PYTHONPATH="$d/env path" PYTHONHOME=/nonexistent HOME="$d/user site" \
   "$py" "$d/test.py"
 
+# options of the pre-initialization still work (-X dev), and its environment variables are ignored
+f=$(PYTHONDEVMODE=1 PYTHONUTF8=0 PYTHONMALLOC=malloc_debug "$py" -c 'import sys
+print(int(sys.flags.dev_mode), sys.flags.utf8_mode)')
+[ "$f" = "0 1" ]
+[ "$("$py" -X dev -X utf8=0 -c 'import sys; print(int(sys.flags.dev_mode), sys.flags.utf8_mode)')" = "1 0" ]
+ok "-X dev and -X utf8; PYTHONDEVMODE, PYTHONUTF8 and PYTHONMALLOC ignored"
+
 # sys.executable through an alias names a program that starts this interpreter
 ln -s "$py" "$d/bin dir/python3"
 v=$("$d/bin dir/python3" -c 'import subprocess, sys; print(subprocess.run([sys.executable, "-c",
