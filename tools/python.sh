@@ -39,7 +39,7 @@ build() {
     --without-ensurepip --disable-test-modules --without-static-libpython \
     --with-tzpath=/zip/share/zoneinfo
   make
-  make install DESTDIR="$B/python-root"
+  make install DESTDIR="$B/python-root" COMPILEALL_OPTS=-j1  # see the -j note below
 
   mkdir -p "$P/bin" "$P/lib"
   cp "$B/python-root/zip/bin/python$PYV" "$P/bin/python"
