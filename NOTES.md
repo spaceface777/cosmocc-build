@@ -618,3 +618,22 @@ README once the build is stable.
   or `X:/` (`FixPath()`): `\` to `/`, `;` to `:`, `X:/` to `/X/`. So `PATH=/C/a:/D/b`
   survives, but a `;` or `\` in such a value comes back as `:` or `/`. Not changed: no
   failure was seen, and native children need the conversion of `PATH`.
+
+## One spelling for the system drive (Windows)
+- `__mkunixpath()` wrote a path on the `$COSMOSDRIVE` drive without its letter:
+  `C:\Users\x` became `/Users/x`, but `C:\d\x` became `/C/d/x` (`/d/x` would mean `D:\x`).
+  Startup writes `/C/Users/x` for the same file in argv and the environment, so one process
+  saw two spellings. The callers are `getcwd()` (and `realpath()` through it), the
+  libc's `SetCurrentDirectory()` (`pib->cwd`), `GetProgramExecutableName()`, the temporary
+  directory, `readlink()` of a Windows symbolic link, `opendir()`, and `AF_UNIX` socket
+  names.
+- The system-drive patch keeps the letter, except for the drive's root: `C:\` is still
+  `/`, because `/` names that root on input and `opendir("/")` lists the drives
+  (`dirstream.c`, `pib->cwd` checks in `open-nt.c` and `mkntpath.c`). Input is unchanged:
+  `/Users/x` still opens `C:\Users\x`.
+- Visible changes: `getcwd()`, `realpath()`, `$TMPDIR`'s default, the program's own path and
+  `getsockname()` of an `AF_UNIX` socket that was bound as `/tmp/x` now say `/C/...`.
+  `$HOME` and `PATH` already did. `/zip/` paths do not go through this function.
+- The other direction (startup writes the short form) would put `/Users/x` into argv and
+  the environment. `mkntcmdline()` and `mkntenvblock()` convert only `/X/...` for native
+  children, so `PATH` entries on the system drive would reach them unconverted.

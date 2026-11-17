@@ -27,6 +27,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -414,6 +415,20 @@ int main(int argc, char *argv[]) {
   // a native child still gets `c:\...`
   char *cmd[] = {"/C/Windows/System32/cmd.exe", "/c", "echo", "/D/x/y", 0};
   check("drive-native", SPAWN, cmd[0], cmd, 0, 0, "D:\\x\\y\r\n");
+
+  // getcwd() keeps the drive letter of the system drive, as argv does
+  char cwd[PATH_MAX];
+  if (!chdir("/") && !chdir("windows") && getcwd(cwd, sizeof(cwd))) {
+    int ok = cwd[0] == '/' && isalpha(cwd[1]) && cwd[2] == '/' &&
+             !strcasecmp(cwd + 3, "windows");
+    printf("%s getcwd() in C:\\windows is %s\n", ok ? "ok  " : "FAIL", cwd);
+    failures += !ok;
+  } else {
+    printf("FAIL chdir to C:\\windows: %s\n", strerror(errno));
+    ++failures;
+  }
+  if (chdir(root))
+    die(root);
 
   // a script as the interpreter isn't supported (linux allows nesting)
   xfmt(path, sizeof(path), "%s/%s-script", pdir, echo);
