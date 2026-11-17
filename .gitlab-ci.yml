@@ -39,7 +39,7 @@ run:
   needs: [plan]
   variables:
     PARENT_PIPELINE_IID: $CI_PIPELINE_IID
-    PARENT_PIPELINE_URL: $CI_PIPELINE_URL
+    PARENT_PIPELINE_ID: $CI_PIPELINE_ID
   trigger:
     include:
       - local: .gitlab-ci.yml

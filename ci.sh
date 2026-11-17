@@ -226,27 +226,52 @@ release() {
 
   # The version uses the parent pipeline's number: this child pipeline has its own.
   V=$(date -u +%Y.%m.%d)-$PARENT_PIPELINE_IID
-  links=
-  for f in cosmocc.tar.xz cosmocc-amd64.tar.xz cosmocc-arm64.tar.xz symtabs.tar.xz bsdtar \
-    ape-arm64.macho install.sh install.ps1 SHA256SUMS; do
+  set -- cosmocc.tar.xz cosmocc-amd64.tar.xz cosmocc-arm64.tar.xz symtabs.tar.xz bsdtar \
+    ape-arm64.macho install.sh install.ps1 SHA256SUMS
+  for f; do
     api -o /dev/null --upload-file "$d/$f" "$PKG/cosmocc/$V/$f"
-    case $f in
-      install.*) direct=", \"direct_asset_path\": \"/$f\"" ;;
-      *) direct= ;;
-    esac
-    links="$links${links:+, }{\"name\": \"$f\", \"url\": \"$PKG/cosmocc/$V/$f\", \"link_type\": \"package\"$direct}"
   done
-  desc="Built by pipeline $PARENT_PIPELINE_URL from $CI_COMMIT_SHORT_SHA."
-  desc="$desc Install with \`curl -fsSL <install.sh> | sh\` (Linux, macOS) or \`irm <install.ps1> | iex\`"
-  desc="$desc (Windows). If your unpacker can't handle the archive's xz filters, use the bsdtar binary:"
-  desc="$desc \`chmod +x bsdtar && ./bsdtar -xf cosmocc.tar.xz\`. The executables carry no symbol"
-  desc="$desc tables: symtabs.tar.xz has them for every package, as \`symtabs/<file>/symtab.<arch>\`."
-  desc="$desc SHA256SUMS lists the hashes of all assets."
-  api -o /dev/null -H "Content-Type: application/json" "$API/releases" --data-binary @- <<EOF
-{"tag_name": "$V", "ref": "$CI_COMMIT_SHA", "name": "cosmocc $V (pre-release)",
- "description": "$desc", "assets": {"links": [$links]}}
+  notes >"$O/notes.md"
+  python3 -I - "$V" "$PKG/cosmocc/$V" "$O/notes.md" "$@" >"$O/release.json" <<'EOF'
+import json, os, sys
+tag, url, notes, assets = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+links = [{"name": f, "url": f"{url}/{f}", "link_type": "package"} for f in assets]
+for link in links:
+    if link["name"].startswith("install."):
+        link["direct_asset_path"] = "/" + link["name"]  # .../releases/permalink/latest/downloads/
+with open(notes) as f:
+    description = f.read()
+json.dump({"tag_name": tag, "ref": os.environ["CI_COMMIT_SHA"], "name": f"cosmocc {tag} (pre-release)",
+           "description": description, "assets": {"links": links}}, sys.stdout)
 EOF
+  api -o /dev/null -H "Content-Type: application/json" --data-binary @"$O/release.json" "$API/releases"
   mark "$V"
+}
+
+version() {  # version <source>: the version in its sources.txt URL
+  set -- $(grep "^$1 " "$ROOT/sources.txt")
+  echo "${2##*/}" | sed -E 's/(\.src)?\.(tar\.[a-z0-9]+|zip)$//; s/.*[^0-9.]//'
+}
+
+# notes: the release description, in GitLab Markdown. A commit hash as a link target and a link
+# relative to the repository (-/blob/<ref>/) both resolve in whichever project has the release.
+notes() {
+  title=$(printf '%s' "$CI_COMMIT_TITLE" | sed 's/[][\\]/\\&/g')
+  pipeline=$PARENT_PIPELINE_ID
+  cosmo=$(grep '^cosmopolitan ' "$ROOT/sources.txt" | sed 's|.*/archive/\([0-9a-f]*\)\..*|\1|')
+  cat <<EOF
+Built from commit [$CI_COMMIT_SHORT_SHA: $title]($CI_COMMIT_SHA) by pipeline [#$pipeline](../../pipelines/$pipeline).
+
+| tool | version |
+|---|---|
+| Cosmopolitan libc | [\`$(echo "$cosmo" | cut -c1-9)\`](https://github.com/jart/cosmopolitan/commit/$cosmo) |
+| GCC / binutils | $(version gcc) / $(version binutils) |
+| CMake / Ninja | $(version cmake) / $(version ninja) |
+| GNU Make | $(version make) |
+| Git | $(version git) |
+| Python | $(version python) |
+| clang-format | $(version llvm) |
+EOF
 }
 
 pages() {  # pages <url>: every page of a GitLab list, as a stream of JSON arrays
