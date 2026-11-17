@@ -6,7 +6,7 @@
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
-USES="cosmocc cosmopolitan gcc gmp mpfr mpc binutils"
+USES="cosmocc cosmopolitan tzcode tzdata gcc gmp mpfr mpc binutils"
 
 # cosmopolitan's host tools, installed into bin/ as in its tool/cosmocc/package.sh, and our
 # compiled per-architecture driver (patches/cosmopolitan/cosmocross.c), which replaces the

@@ -44,6 +44,7 @@ src() {
     case $2 in
       *.zip) unzip -q -d "$SRC/$n.tmp" "$DL/$n" ;;
       *.pem) cp "$DL/$n" "$SRC/$n.tmp/${2##*/}" ;;
+      https://data.iana.org/*) tar -C "$SRC/$n.tmp" -xf "$DL/$n" ;;  # no top-level directory
       *) tar -C "$SRC/$n.tmp" --strip-components=1 -xf "$DL/$n" ;;
     esac
     for source_patch in "$ROOT/patches/$n"/*.patch; do
@@ -145,10 +146,30 @@ cosmo() {
     COSMOCC="$BOOT" TOOLCHAIN="$t/bin/$ARCH-linux-cosmo-" CONFIG_TARGET_ARCH= CCFLAGS=-Wno-error "$@"
 }
 
-# libc_src: fresh cosmopolitan sources
+# libc_src: fresh cosmopolitan sources, with current time zone data
 libc_src() {
   rm -rf "$SRC/cosmopolitan"
   src cosmopolitan
+  tz_zoneinfo
+}
+
+# tz_zoneinfo: cosmopolitan's zone files, which programs embed as /zip/usr/share/zoneinfo, are
+# from tzdata 2022 (NOTES.md). Compile the pinned tzdata with its own release's zic, built by the
+# bootstrap compiler, and replace exactly the files that cosmo lists (third_party/tz/BUILD.mk).
+tz_zoneinfo() {
+  src tzcode tzdata
+  rm -rf "$B/tz"
+  mkdir -p "$B/tz/out"
+  cp -R "$SRC/tzcode/." "$SRC/tzdata/." "$B/tz/"
+  # cosmo has mempcpy(), which tzcode would otherwise define itself
+  make -C "$B/tz" CC="$BOOT/bin/$ARCH-unknown-cosmo-cc" CFLAGS="-Os -DHAVE_MEMPCPY=1" \
+    CPPFLAGS= LDFLAGS= zic
+  (cd "$B/tz" && ./zic -b slim -d out africa antarctica asia australasia europe northamerica \
+    southamerica etcetera backward factory)
+  z=$SRC/cosmopolitan/usr/share/zoneinfo
+  (cd "$z" && find . -type f) | while read -r f; do
+    cp "$B/tz/out/$f" "$z/$f"
+  done
 }
 
 # libc_mode <toolchain> <dest> <mode>: build one library mode ("" = default) with <toolchain>'s

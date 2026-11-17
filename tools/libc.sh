@@ -3,7 +3,7 @@
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
-USES="cosmocc cosmopolitan"
+USES="cosmocc cosmopolitan tzcode tzdata"
 
 build() {
   src cosmocc  # its make drives cosmo's build

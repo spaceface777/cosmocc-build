@@ -4,6 +4,8 @@
 # seed
 cosmocc      https://github.com/jart/cosmopolitan/releases/download/4.0.2/cosmocc-4.0.2.zip                            85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44
 cosmopolitan https://github.com/jart/cosmopolitan/archive/aefad27c09ffda64c6ac64bd69f758e9f9c7b91d.tar.gz              2ad113d1735280479183fee0a6b65159ca1999005a69b6d06cd5ec945e3fa32c
+tzcode       https://data.iana.org/time-zones/releases/tzcode2026f.tar.gz                                              5a18da01393679ef2559214dc687563f7f3d05691f6f58b7fbc0166f3e796cd6
+tzdata       https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz                                              01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d
 gcc          https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz                                                  e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e
 gmp          https://gcc.gnu.org/pub/gcc/infrastructure/gmp-6.3.0.tar.bz2                                              ac28211a7cfb609bae2e2c8d6058d66c8fe96434f740cf6fe2e47b000d1c20cb
 mpfr         https://gcc.gnu.org/pub/gcc/infrastructure/mpfr-4.2.2.tar.bz2                                             9ad62c7dc910303cd384ff8f1f4767a655124980bb6d8650fe62c815a231bb7b

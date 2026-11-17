@@ -466,6 +466,29 @@ README once the build is stable.
   on `PATH` can otherwise try to extract the same loader recursively. This applies to
   both `apelink` output and the shell stub in `ape.S`.
 
+## Time zone data
+
+- Cosmopolitan's 352 zone files (`usr/share/zoneinfo`, listed in `third_party/tz/BUILD.mk` and
+  embedded as `/zip/usr/share/zoneinfo`) were last updated in March 2022 ("Update tzdata"), and
+  its `TZDIR` is `/zip/usr/share/zoneinfo`: programs never read the host's data, not on Linux
+  either. Rules that changed since then (Mexico, Egypt, ...) gave wrong local times now, not only
+  history. CPython's `test_datetime` caught Asia/Tehran's 1978 transition.
+- `libc_src` (`lib.sh`) runs `tz_zoneinfo`: tzcode's Makefile builds `zic` of the pinned release
+  with the bootstrap compiler (`-DHAVE_MEMPCPY=1`: cosmo has it; tzcode would define its own),
+  `zic -b slim` compiles the pinned tzdata, and exactly cosmo's files are replaced, so its file
+  list and yoinks stay valid. Every 2026f output covers all 352. TZif is binary, so this can't
+  be a patch. Both tarballs have no top-level directory; `src()` unpacks iana's without
+  `--strip-components`. The signatures weren't checked (no key here); the hashes are pinned.
+- A zic of the same release as the data, rather than the host's (Debian's comes from glibc
+  2.41), so that new data never meets an older zic, and no host compiler is needed.
+- Programs embed only the zones that `third_party/tz/localtime.c` yoinks: 99 by default (about
+  one per country), the rest only with `EMBED_EVERY_TIME_ZONE`. Others, Europe/Amsterdam for one
+  (a link to Europe/Brussels since tzdata 2022b, and in neither list), fall back to UTC without
+  an error. Unchanged: cosmo's size trade-off.
+- Tested (aarch64, the seed and the Python job in the container): Asia/Tehran from the seed
+  equals Debian's 2026f transitions; `test_datetime` passes in the PGO run. Not tested: x86_64,
+  Windows.
+
 ## unlink under /zip
 
 - `unlinkat()` raised EROFS for every /zip path. Linux's `do_unlinkat()` looks up the parent
@@ -1086,8 +1109,9 @@ README once the build is stable.
   LTO from the tool flags (`--with-lto` adds `-ffat-lto-objects` for GCC). 3.13 made a failing
   task fatal (gh-110276); `PROFILE_TASK` ends in `|| true`, as 3.12's Makefile did. Known failures,
   all reasons of Cosmopolitan's or of the bundle's, none of the build's:
-  - `test_datetime` `IranTest_*.test_system_transitions`: Cosmopolitan's zone data is from 2022
-    (Asia/Tehran's return to +03:30 on 1978-12-31, not 1978-11-10).
+  - `test_datetime` `IranTest_*.test_system_transitions` failed with Cosmopolitan's zone data
+    from 2022 (Asia/Tehran's return to +03:30 on 1978-12-31, not 1978-11-10). Fixed by the
+    tzdata refresh (see "Time zone data").
   - `test_re` `test_locale_caching`, `test_locale_compiled`: no Latin-1 locale.
   - `test_pickle` `test_unpickle_module_race` (3 classes): its cleanup unlinks
     `/zip/lib/python315.zip/locker.pyc` and ignores only ENOENT; Cosmopolitan raised EROFS for
