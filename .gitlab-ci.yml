@@ -36,9 +36,8 @@ tool:
   parallel:
     matrix:
       - RUNNER: [image-build, image-build-arm64]
-        TOOL: &tools [libc, gcc-aarch64, gcc-x86_64, llvm, cmake, git, ccache, bsdtar, bash, ninja,
-               make, coreutils, dash, sed, grep, gawk, diffutils, findutils, patch, gzip, xz, file,
-               python]
+        TOOL: &tools [libc, gcc-aarch64, gcc-x86_64, python, llvm, cmake, git, ccache, bsdtar, bash, ninja,
+               make, coreutils, dash, sed, grep, gawk, diffutils, findutils, patch, gzip, xz, file]
   tags: [$RUNNER]
   needs:
     - job: seed
