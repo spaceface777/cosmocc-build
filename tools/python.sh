@@ -45,6 +45,7 @@ build() {
 
   mkdir -p "$P/bin" "$P/lib"
   cp "$B/python-root/zip/bin/python$PYV" "$P/bin/python"
+  ln -s python "$P/bin/python3"  # the alias manifest takes it over (dist/layout.sh)
   # public commands for modules: west, and any alias of it that patches/python/launcher.c lists
   $CC $CFLAGS $LDFLAGS -o "$P/bin/west" "$ROOT/patches/python/launcher.c"
   cp -R "$B/python-root/zip/lib/python$PYV" "$P/lib/"
