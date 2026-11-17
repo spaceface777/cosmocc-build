@@ -32,9 +32,10 @@ build() {
   # Every extension module is linked in: the interpreter can't load shared objects. The prefix is
   # /zip, so that the standard library is found inside the executable. xxlimited, an example of
   # the limited API, can only be a shared object. OPT replaces CPython's "-g -O3": $CFLAGS has
-  # the tool flags.
+  # the tool flags. MACHDEP names the platform: sys.platform is "cosmo" on every system (NOTES.md).
   src python
-  OPT=-DNDEBUG MODULE_BUILDTYPE=static py_cv_module_xxlimited=n/a py_cv_module_xxlimited_35=n/a \
+  MACHDEP=cosmo OPT=-DNDEBUG MODULE_BUILDTYPE=static \
+    py_cv_module_xxlimited=n/a py_cv_module_xxlimited_35=n/a \
     configure_ python "$SRC/python" --prefix=/zip --disable-shared \
     --without-ensurepip --disable-test-modules --without-static-libpython \
     --with-tzpath=/zip/share/zoneinfo
@@ -43,6 +44,8 @@ build() {
 
   mkdir -p "$P/bin" "$P/lib"
   cp "$B/python-root/zip/bin/python$PYV" "$P/bin/python"
+  # public commands for modules: west, and any alias of it that patches/python/launcher.c lists
+  $CC $CFLAGS $LDFLAGS -o "$P/bin/west" "$ROOT/patches/python/launcher.c"
   cp -R "$B/python-root/zip/lib/python$PYV" "$P/lib/"
   L=$P/lib/python$PYV
   rm -rf "$L"/config-* "$L"/test "$L"/idlelib "$L"/tkinter "$L"/turtledemo "$L"/ensurepip \

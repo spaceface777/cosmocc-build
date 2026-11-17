@@ -37,7 +37,8 @@ tool:
     matrix:
       - RUNNER: [image-build, image-build-arm64]
         TOOL: &tools [libc, gcc-aarch64, gcc-x86_64, llvm, cmake, git, ccache, bsdtar, bash, ninja,
-               make, coreutils, dash, sed, grep, gawk, diffutils, findutils, patch, gzip, xz, file]
+               make, coreutils, dash, sed, grep, gawk, diffutils, findutils, patch, gzip, xz, file,
+               python]
   tags: [$RUNNER]
   needs:
     - job: seed

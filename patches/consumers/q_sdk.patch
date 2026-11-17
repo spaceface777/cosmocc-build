@@ -1,0 +1,23 @@
+Subject: Start APE programs directly from the bundled Python
+
+--- a/native_sim/assemble.py
++++ b/native_sim/assemble.py
+@@ -5,6 +5,7 @@
+ import platform
+ import shlex
+ import subprocess
++import sys
+ from pathlib import Path
+ 
+ 
+@@ -59,7 +60,9 @@
+         abi = (["-ffixed-x18", "-ffixed-x28", "-fsigned-char"]
+                if Path(gcc).name.startswith("aarch64") else ["-mno-red-zone", "-mno-tls-direct-seg-refs"])
+         profile_options = [flag for flag in build_options if flag.startswith("-fprofile-")]
+-        partial_link = [*(["/bin/sh"] if os.name != "nt" else []), gcc, *abi, "-nostdlib", "-O3",
++        # The bundle's Python (sys.platform "cosmo") starts APE programs itself.
++        shell = ["/bin/sh"] if os.name != "nt" and sys.platform != "cosmo" else []
++        partial_link = [*shell, gcc, *abi, "-nostdlib", "-O3",
+                         "-flto=auto", "-flto-partition=one", "-flinker-output=nolto-rel", *profile_options]
+     else:
+         partial_link = [tools + "ld.bfd" + suffix]

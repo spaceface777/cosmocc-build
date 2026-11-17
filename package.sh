@@ -90,6 +90,29 @@ install_aliases() {
   "$OUT/bin/ape-$ARCH.elf" "$OUT/bin/cosmocc-env.exe" check
 }
 
+# python_library: move the Python job's library into bin/python's zip, where the interpreter finds
+# it as /zip/lib/python3.12 (NOTES.md). Run it after apelink, which doesn't carry a zip over. In a
+# fat package the library has both slices' _sysconfigdata modules; the rest is the same.
+python_library() {
+  [ -d "$OUT/lib/python3.12" ] || return 0
+  rm -f "$O/python-lib.zip"
+  python3 -I - "$OUT" "$O/python-lib.zip" <<'EOF'
+import os, sys, zipfile
+root, out = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    for directory, dirs, files in os.walk(os.path.join(root, "lib", "python3.12")):
+        dirs.sort()
+        prefix = os.path.relpath(directory, root)
+        z.write(directory, prefix + "/")  # getpath checks the empty lib-dynload with isdir()
+        for name in sorted(files):
+            info = zipfile.ZipInfo(os.path.join(prefix, name), (1980, 1, 1, 0, 0, 0))
+            with open(os.path.join(directory, name), "rb") as f:
+                z.writestr(info, f.read(), zipfile.ZIP_DEFLATED)
+EOF
+  "$SEED/bin/zipcopy" "$O/python-lib.zip" "$OUT/bin/python"
+  rm -rf "$OUT/lib/python3.12" "$O/python-lib.zip"
+}
+
 variant=fat
 case "${1:-}" in
   --smoke-test)
@@ -97,6 +120,7 @@ case "${1:-}" in
     install_aliases
     smoke_posix
     driver_test "$OUT"
+    sh "$ROOT/tests/python.sh" "$OUT"
     exit
     ;;
   --native) variant=native ;;
@@ -223,6 +247,8 @@ rm -f "$OUT"/bin/*-gcc-[0-9]* "$OUT"/bin/*-cpp "$OUT"/bin/*-strings "$OUT"/bin/*
 # Binutils contains the GCC LTO plugin. These static plugin archives have no runtime role.
 rm -f "$OUT/lib/bfd-plugins/libdep.a" "$OUT"/libexec/gcc/*/*/liblto_plugin.a
 
+python_library
+
 # The installer program, the activation scripts and the alias manifest. The archive holds
 # regular files only: the installer creates the aliases (dist/layout.sh).
 sh "$ROOT/dist/bundle.sh" "$OUT"
@@ -241,6 +267,7 @@ install_aliases
 check_pe "$OUT"
 smoke_posix
 driver_test "$OUT"
+sh "$ROOT/tests/python.sh" "$OUT"
 
 # Exercise LTO, PGO, and HTTPS with the packaged tools.
 log "smoke test"
