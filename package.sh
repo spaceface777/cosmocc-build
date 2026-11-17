@@ -31,25 +31,65 @@ smoke_posix() (
     unset MAGIC
     [ "$(HOME=$PWD file -b --mime-type after.gz)" = application/gzip ]
 
-    # Invoke each driver with no host commands on PATH. The single-arch .exe link
-    # requires mv before objcopy. The public driver also uses the shipped mv.
+    # Invoke each driver with no host commands on PATH. The per-architecture
+    # driver is a program. The fat driver is a script that uses the shipped mv.
     PATH=/nonexistent
     printf "int main(void) { return 0; }\n" >hello.c
-    "$root/posix/bin/sh" "$root/bin/$2-unknown-cosmo-cc" -o single.exe hello.c
+    "$root/bin/$2-unknown-cosmo-cc" -o single.exe hello.c
     [ -s single.exe.dbg ]
     ./single.exe
     "$root/posix/bin/sh" "$root/bin/cosmocc" -o hello.exe hello.c
     [ -s hello.exe.com.dbg ]
     [ -s hello.exe.aarch64.elf ]
     ./hello.exe
+
+    # A section after .data made PE images shorter than their headers (NOTES.md).
+    printf "__attribute__((section(\"mysec\"), used)) int tab[1] = {1};\n" >orphan.c
+    printf "int main(void) { return tab[0] - 1; }\n" >>orphan.c
+    "$root/bin/x86_64-unknown-cosmo-cc" -o orphan-x86_64.exe orphan.c
+    "$root/posix/bin/sh" "$root/bin/cosmocc" -o orphan.exe orphan.c
+    ./orphan.exe
+    "$root/bin/pecheck" hello.exe orphan-x86_64.exe orphan.exe
   ' smoke "$OUT" "$ARCH"
 )
+
+# is_pe <file>: does an MZ header point to a PE header (an x86_64 slice)?
+is_pe() {
+  [ "$(head -c2 "$1")" = MZ ] || return 1
+  pe=$(od -An -tu4 -j60 -N4 "$1" | tr -d ' ')
+  [ -n "$pe" ] && [ "$(od -An -c -j"$pe" -N4 "$1" | tr -d ' ')" = 'PE\0\0' ]
+}
+
+# check_pe <dir>: pecheck every PE image in <dir>. Among other things, each section's raw
+# data must lie inside the file: Windows refuses a shorter one.
+check_pe() (
+  log "PE images ($1)"
+  find "$1" -type f -perm -u+x | sort | while read -r f; do
+    if is_pe "$f"; then
+      "$OUT/bin/pecheck" "$f"
+    fi
+  done
+)
+
+# driver_test <toolchain>: tests/driver.sh, from a toolchain path with a space in it
+driver_test() {
+  log "per-architecture driver test ($ARCH)"
+  spaced="${1%/*}/cosmocc driver test"
+  rm -rf "$spaced"
+  mv "$1" "$spaced"
+  if ! sh "$ROOT/tests/driver.sh" "$spaced"; then
+    mv "$spaced" "$1"
+    exit 1
+  fi
+  mv "$spaced" "$1"
+}
 
 variant=fat
 case "${1:-}" in
   --smoke-test)
     OUT=$(cd "$2" && pwd)
     smoke_posix
+    driver_test "$OUT"
     exit
     ;;
   --native) variant=native ;;
@@ -194,7 +234,9 @@ for f in "$OUT"/bin/* "$OUT"/posix/bin/*; do
   fi
 done
 
+check_pe "$OUT"
 smoke_posix
+driver_test "$OUT"
 
 # Exercise LTO, PGO, and HTTPS with the packaged tools.
 log "smoke test"

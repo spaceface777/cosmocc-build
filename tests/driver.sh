@@ -1,0 +1,110 @@
+#!/bin/sh
+# driver.sh <toolchain>: test the per-architecture drivers (<arch>-unknown-cosmo-cc, -c++) with
+# spaces in the source, build and include paths. Give it a toolchain whose own path has a space
+# to test that too (package.sh does). The fat cosmocc rejects such paths (NOTES.md); package.sh
+# tests it separately.
+#
+# Runs the programs it builds for the host architecture. Checks every x86_64 output with
+# pecheck: each PE section's raw data must lie inside the file.
+set -eu
+
+[ $# -eq 1 ] || { echo "usage: $0 <toolchain>" >&2; exit 2; }
+tc=$(cd "$1" && pwd)
+bin=$tc/bin
+host=$(uname -m)
+[ "$host" != arm64 ] || host=aarch64
+
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+d="$t/source dir"
+o="$t/build dir"
+mkdir -p "$d/inc dir" "$d/sys dir" "$o"
+
+cat >"$d/inc dir/pre.h" <<'EOF'
+#define PRE 40
+EOF
+cat >"$d/inc dir/mac.h" <<'EOF'
+#define MAC 2
+EOF
+cat >"$d/sys dir/sys.h" <<'EOF'
+static inline int sys(void) { return PRE + MAC; }
+EOF
+cat >"$d/main.c" <<'EOF'
+#include <stdio.h>
+#include <sys.h>
+int main(void) { printf("%d\n", sys()); return sys() != 42; }
+EOF
+cp "$d/main.c" "$d/main.cc"
+# a writable section that ld places after .data (Windows refused such programs: NOTES.md)
+cat >"$d/orphan.c" <<'EOF'
+#include <stdio.h>
+__attribute__((section("mysec"), used)) int tab[3] = {1, 2, 3};
+int main(void) { printf("%d\n", tab[1]); return tab[1] != 2; }
+EOF
+cat >"$d/args.rsp" <<EOF
+-include '$d/inc dir/pre.h'
+"-imacros" "$d/inc dir/mac.h"
+-isystem $(printf '%s' "$d/sys dir" | sed 's/ /\\ /g') -mtiny
+EOF
+
+ok() {
+  echo "ok: $*"
+}
+
+# check <program> <arch> [output]: check its PE image if it has one, and run it if it is for
+# this host
+check() {
+  case $(head -c2 "$1") in
+    MZ) "$bin/pecheck" "$1" ;;
+  esac
+  if [ "$2" = "$host" ]; then
+    [ "$("$1")" = "${3:-42}" ]
+  fi
+}
+
+for a in x86_64 aarch64; do
+  cc=$bin/$a-unknown-cosmo-cc
+  cxx=$bin/$a-unknown-cosmo-c++
+
+  # compile and link in one call
+  "$cc" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
+    -O2 -o "$o/one $a" "$d/main.c"
+  check "$o/one $a" "$a"
+  ok "$a: compile and link in one call"
+
+  # separately, with an APE output
+  "$cc" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
+    -c -o "$o/main $a.o" "$d/main.c"
+  "$cc" -o "$o/two $a.com" "$o/main $a.o"
+  [ -s "$o/two $a.com.dbg" ]
+  check "$o/two $a.com" "$a"
+  ok "$a: compile, then link an APE"
+
+  # C++, with LTO
+  "$cxx" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
+    -Os -flto -o "$o/cxx $a.com" "$d/main.cc"
+  check "$o/cxx $a.com" "$a"
+  ok "$a: C++ with LTO"
+
+  # -c without -o writes main.o into the current directory
+  (cd "$o" && "$cc" @"$d/args.rsp" -c "$d/main.c" && [ -s main.o ] && rm main.o)
+  ok "$a: -c without -o, flags with spaces in a response file"
+
+  # the response file for the whole link
+  "$cc" @"$d/args.rsp" -o "$o/rsp $a.com" "$d/main.c"
+  check "$o/rsp $a.com" "$a"
+  ok "$a: link through a response file"
+
+  # a section after .data
+  "$cc" -o "$o/orphan $a.com" "$d/orphan.c"
+  check "$o/orphan $a.com" "$a" 2
+  ok "$a: section after .data"
+
+  # questions
+  [ "$("$cc" -dumpmachine)" = "$a-linux-cosmo" ]
+  [ "$("$cc" -dumpversion)" = "$("$bin/$a-linux-cosmo-gcc" -dumpversion)" ]
+  [ -f "$("$cc" -print-file-name=libcosmo.a)" ]
+  "$cc" --version >/dev/null
+  "$cc" -v 2>/dev/null
+  ok "$a: -dumpmachine, -dumpversion, -print-file-name, --version, -v"
+done
