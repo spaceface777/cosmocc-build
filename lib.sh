@@ -153,9 +153,11 @@ libc_src() {
   tz_zoneinfo
 }
 
-# tz_zoneinfo: cosmopolitan's zone files, which programs embed as /zip/usr/share/zoneinfo, are
-# from tzdata 2022 (NOTES.md). Compile the pinned tzdata with its own release's zic, built by the
-# bootstrap compiler, and replace exactly the files that cosmo lists (third_party/tz/BUILD.mk).
+# tz_zoneinfo: cosmopolitan's zone files, which programs embed as /zip/usr/share/zoneinfo, are a
+# subset of tzdata 2022 (NOTES.md). Compile the pinned tzdata with its own release's zic, built by
+# the bootstrap compiler, install every zone and link, and list them all for cosmo's build
+# (patches/cosmopolitan/0023): third_party/tz/zoneinfo.mk embeds them, and zoneinfo.inc yoinks
+# them into every program that uses localtime().
 tz_zoneinfo() {
   src tzcode tzdata
   rm -rf "$B/tz"
@@ -166,10 +168,18 @@ tz_zoneinfo() {
     CPPFLAGS= LDFLAGS= zic
   (cd "$B/tz" && ./zic -b slim -d out africa antarctica asia australasia europe northamerica \
     southamerica etcetera backward factory)
-  z=$SRC/cosmopolitan/usr/share/zoneinfo
-  (cd "$z" && find . -type f) | while read -r f; do
-    cp "$B/tz/out/$f" "$z/$f"
-  done
+
+  c=$SRC/cosmopolitan
+  rm -rf "$c/usr/share/zoneinfo"
+  cp -RL "$B/tz/out" "$c/usr/share/zoneinfo"  # links as files: zip entries can't link
+  { echo usr/share/zoneinfo/
+    (cd "$c" && find usr/share/zoneinfo -mindepth 1 \( -type d -printf '%p/\n' -o -printf '%p\n' \)) |
+      sort
+  } >"$B/tz/list"
+  { echo 'LIBC_TIME_ZONEINFOS := \'
+    sed -e 's/^/\t/' -e '$!s/$/ \\/' "$B/tz/list"
+  } >"$c/third_party/tz/zoneinfo.mk"
+  sed 's/.*/__static_yoink("&");/' "$B/tz/list" >"$c/third_party/tz/zoneinfo.inc"
 }
 
 # libc_mode <toolchain> <dest> <mode>: build one library mode ("" = default) with <toolchain>'s

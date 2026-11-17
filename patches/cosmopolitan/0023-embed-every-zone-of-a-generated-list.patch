@@ -1,0 +1,26 @@
+Subject: Embed every zone of a generated list
+
+--- a/third_party/tz/BUILD.mk
++++ b/third_party/tz/BUILD.mk
+@@ -379,6 +379,9 @@
+ 	usr/share/zoneinfo/Indian/Maldives			\
+ 	usr/share/zoneinfo/Indian/Mauritius
+ 
++# The distribution's build replaces the list above with every zone and link of current tzdata.
++-include third_party/tz/zoneinfo.mk
++
+ THIRD_PARTY_TZ_A_OBJS =						\
+ 	$(THIRD_PARTY_TZ_A_SRCS:%.c=o/$(MODE)/%.o)		\
+ 	$(LIBC_TIME_ZONEINFOS:%=o/$(MODE)/%.zip.o)
+--- a/third_party/tz/localtime.c
++++ b/third_party/tz/localtime.c
+@@ -39,6 +39,9 @@
+ /*LINTLIBRARY*/
+ 
+ __static_yoink("zipos");
++#if __has_include("third_party/tz/zoneinfo.inc")
++#include "third_party/tz/zoneinfo.inc"  // every zone, generated with zoneinfo.mk
++#endif
+ 
+ __static_yoink("usr/share/zoneinfo/");
+ __static_yoink("usr/share/zoneinfo/GMT"); // Greenwich Mean Time (UTC +0)

@@ -47,7 +47,7 @@ build() {
     configure_ python "$SRC/python" --prefix=/zip --disable-shared \
     --enable-optimizations \
     --without-ensurepip --disable-test-modules --without-static-libpython \
-    --with-tzpath=/zip/share/zoneinfo
+    --with-tzpath=/zip/usr/share/zoneinfo
   make
   rm -rf "$B/python-root"
   make install DESTDIR="$B/python-root" COMPILEALL_OPTS=-j1  # see the -j note below

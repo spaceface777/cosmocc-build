@@ -474,21 +474,34 @@ README once the build is stable.
   either. Rules that changed since then (Mexico, Egypt, ...) gave wrong local times now, not only
   history. CPython's `test_datetime` caught Asia/Tehran's 1978 transition.
 - `libc_src` (`lib.sh`) runs `tz_zoneinfo`: tzcode's Makefile builds `zic` of the pinned release
-  with the bootstrap compiler (`-DHAVE_MEMPCPY=1`: cosmo has it; tzcode would define its own),
-  `zic -b slim` compiles the pinned tzdata, and exactly cosmo's files are replaced, so its file
-  list and yoinks stay valid. Every 2026f output covers all 352. TZif is binary, so this can't
-  be a patch. Both tarballs have no top-level directory; `src()` unpacks iana's without
-  `--strip-components`. The signatures weren't checked (no key here); the hashes are pinned.
+  with the bootstrap compiler (`-DHAVE_MEMPCPY=1`: cosmo has it; tzcode would define its own), and
+  `zic -b slim` compiles the pinned tzdata. Its whole output replaces cosmo's `usr/share/zoneinfo`:
+  every zone and every link name (links as copies; zip entries can't link). TZif is binary, so
+  this can't be a patch. iana's tarballs have no top-level directory; `src()` unpacks them
+  without `--strip-components`. The signatures weren't checked (no key here); the hashes are
+  pinned.
 - A zic of the same release as the data, rather than the host's (Debian's comes from glibc
   2.41), so that new data never meets an older zic, and no host compiler is needed.
-- Programs embed only the zones that `third_party/tz/localtime.c` yoinks: 99 by default (about
-  one per country), the rest only with `EMBED_EVERY_TIME_ZONE`. Others, Europe/Amsterdam for one
-  (a link to Europe/Brussels since tzdata 2022b, and in neither list), fall back to UTC without
-  an error. Unchanged: cosmo's size trade-off.
-- Tested (aarch64, the seed and the Python job in the container): Asia/Tehran from the seed
-  equals Debian's 2026f transitions; `test_datetime` passes in the PGO run; the packaged Python's
-  `time.localtime()` on 2026-07-01 gives Mexico City UTC-6 (no DST since 2022), Tehran +03:30
-  (no DST since 2022) and Cairo EEST (DST again since 2023). Not tested: x86_64, Windows.
+- Cosmo embedded only the zones that `third_party/tz/localtime.c` yoinks: 99 by default (about
+  one per country; Asia/Tehran, but not Europe/Amsterdam), the rest only with
+  `EMBED_EVERY_TIME_ZONE`, which can't link (it yoinks `America/Yakuatt`). Its 352 files also had
+  no link names (Amsterdam, Oslo, Stockholm, Luxembourg, ... are links since tzdata 2022b). A
+  missing zone falls back to UTC without an error.
+- 0023 (two lines) lets the build list the zones: `third_party/tz/BUILD.mk` `-include`s
+  `zoneinfo.mk`, which replaces `LIBC_TIME_ZONEINFOS`, and `localtime.c` includes
+  `zoneinfo.inc` (`__has_include`), which yoinks every entry. `tz_zoneinfo` writes both from
+  zic's output, so a new tzdata needs no edits. Without them 0023 changes nothing.
+- 2026f: 619 entries (598 zones and links, 21 directories), 347 KB. A program that uses
+  `localtime()` grows by about 415 KB (a test program: 1.58 MB with cosmo's 99 zones, 1.99 MB).
+  The entries are stored, not deflated.
+- Python's `zoneinfo` module reads the same files: `--with-tzpath=/zip/usr/share/zoneinfo` (it
+  was `/zip/share/zoneinfo`, which didn't exist).
+- Tested (aarch64, in the container): Asia/Tehran equals Debian's 2026f transitions;
+  `test_datetime` passes in the Python job's PGO run; on 2026-07-01 12:00 UTC, `localtime()`
+  gives CEST for Europe/Amsterdam, Brussels, Oslo, Luxembourg and Stockholm, EDT for
+  America/Indiana/Indianapolis, PDT for US/Pacific, +03:30 for Tehran (no DST since 2022), and
+  the packaged Python gives UTC-6 for Mexico City (no DST since 2022) and EEST for Cairo (DST
+  again since 2023). Not tested: x86_64, Windows.
 
 ## unlink under /zip
 
