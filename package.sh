@@ -91,15 +91,18 @@ install_aliases() {
 }
 
 # python_library: move the Python job's library into bin/python's zip, where the interpreter finds
-# it as /zip/lib/python3.15 (NOTES.md). Run it after apelink, which doesn't carry a zip over. In a
-# fat package the library has both slices' _sysconfigdata modules; the rest is the same.
+# it as /zip/lib/python3.15 (NOTES.md). Run it after apelink. In a fat package the library has
+# both slices' _sysconfigdata modules; the rest is the same. zipcopy writes the copied zip's central
+# directory over the executable's, so that zip starts with the executable's own entries: the
+# libc's time zone data, .cosmo and apelink's symbol tables.
 python_library() {
   [ -d "$OUT/lib/python3.15" ] || return 0
   rm -f "$O/python-lib.zip"
+  "$SEED/bin/zipcopy" "$OUT/bin/python" "$O/python-lib.zip"
   python3 -I - "$OUT" "$O/python-lib.zip" <<'EOF'
 import os, stat, sys, zipfile
 root, out = sys.argv[1], sys.argv[2]
-with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+with zipfile.ZipFile(out, "a", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for directory, dirs, files in os.walk(os.path.join(root, "lib", "python3.15")):
         dirs.sort()
         prefix = os.path.relpath(directory, root)

@@ -486,8 +486,9 @@ README once the build is stable.
   (a link to Europe/Brussels since tzdata 2022b, and in neither list), fall back to UTC without
   an error. Unchanged: cosmo's size trade-off.
 - Tested (aarch64, the seed and the Python job in the container): Asia/Tehran from the seed
-  equals Debian's 2026f transitions; `test_datetime` passes in the PGO run. Not tested: x86_64,
-  Windows.
+  equals Debian's 2026f transitions; `test_datetime` passes in the PGO run; the packaged Python's
+  `time.localtime()` on 2026-07-01 gives Mexico City UTC-6 (no DST since 2022), Tehran +03:30
+  (no DST since 2022) and Cairo EEST (DST again since 2023). Not tested: x86_64, Windows.
 
 ## unlink under /zip
 
@@ -1101,6 +1102,11 @@ README once the build is stable.
   and a default-stack thread failed `collections.namedtuple()` with "MemoryError: Parser stack
   overflowed" (threads with `threading.stack_size(1 << 20)` worked). 0003 sets
   `THREAD_STACK_SIZE` to 8 MiB, glibc's usual default, as CPython does for FreeBSD and Android.
+- `zipcopy` copies a zip to the end of the executable and writes that zip's central directory, so
+  the executable's own entries (the libc's time zone data, `.cosmo`, apelink's `.symtab.*`) were
+  unreachable: the packaged Python ran in UTC in every zone. `package.sh` first copies them into
+  the library zip (`zipcopy bin/python python-lib.zip`), and appends the library to it. apelink
+  does keep the libc's zip. Not tested: a fat package, whose apelink joins two slices' zips.
 - The zip's file entries need a mode: `zipfile.ZipInfo` leaves `external_attr` 0 and marks the
   entry as made on Unix, so `/zip` reported mode 0, `S_ISREG()` failed, and getpath and
   importlib saw only the directories ("possible namespace for .../encodings", then "failed to
