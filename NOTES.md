@@ -517,3 +517,81 @@ README once the build is stable.
 - Tested under Wine 10: a program with the default stack address did malloc() of 1 MiB and
   64 MiB and a fork(). If this holds, the `ape_stack_vaddr` override is not necessary.
   Not tested: cosmo's mmap and fork tests, real Windows.
+
+## Programs in /bin and #! interpreters on Windows
+- Windows has no `/bin`. The libc maps `/bin/sh` to `C:\bin\sh` on the `$COSMOSDRIVE` drive,
+  which does not exist. So `#!/bin/sh` and `#!/usr/bin/env` scripts failed with ENOENT, and a
+  program that starts `/bin/sh` by its path (ninja, make, CMake, git) failed with ENOTDIR.
+  This broke the compiler drivers, git's script commands and generated wrappers.
+  The libc had no special case for `/bin/sh` on Windows. `system()` and `popen()` do not use it:
+  they run the libc's built-in `cocmd` shell in a forked child. `cocmd` starts other commands
+  with `execvpe()`, so a command line that names `/bin/sh` failed the same way.
+- Every start on Windows goes through `ntspawn2()` in `libc/calls/ntspawn.c`: `execve()`,
+  `posix_spawn()` (with and without `POSIX_SPAWN_USEVFORK`), `posix_spawnp()`, `system()` and
+  `popen()`. The `/bin` patch changes only that function. A program or `#!` interpreter
+  directly in `/bin/` or `/usr/bin/` that is absent is looked up by its name on `$PATH`, with
+  `commandv()`, as `execvp()` does. `/bin/x/y` is not directly in `/bin/`. Absent means that
+  `GetFileAttributes()` fails with `ERROR_FILE_NOT_FOUND` or `ERROR_PATH_NOT_FOUND`. An existing
+  file, a directory, and any other error keep the old path, so the old error stays. Paths
+  outside the two directories are never looked up, and a missing one stays an error.
+  A prefix rule, not a list of names: Zephyr has `#!/bin/bash` scripts, and the bundle ships bash.
+- `$PATH` is the caller's `environ`, not the new program's `envp`, as for cosmo's `execvpe()`
+  and `posix_spawnp()`. `commandv()` is safe after `vfork()` and in signal handlers.
+  In a cosmo process `$PATH` is already `/C/x:/D/y`: the libc converts it at startup when the
+  Windows value starts with a drive letter (`FixPath()` in `getdosenviron.c`), and converts it
+  back for a child (`mkntenvblock()`). A Windows `PATH` whose first entry is not a drive-letter
+  path keeps its `;` separators, and neither this lookup nor `posix_spawnp()` can use it. Not
+  changed.
+- The lookup tries only the plain name, like `commandv()`. CreateProcess runs a PE file without
+  an extension when it gets the full path. Trying `name.exe` too would make `#!/bin/python3`
+  find `python3.exe` while `#!/usr/bin/env python3` and `posix_spawnp("python3")` do not.
+  Item 8 of the handoff supplies the plain names, and the release already has them.
+- `ntspawn()` allocates its buffers once with `HeapAlloc()`. The libc's `access()` and `stat()`
+  reject such memory with EFAULT (`kisdangerous()` knows only memory from its own `mmap()`), so
+  the lookup uses a `PATH_MAX` buffer on the stack and copies the result into that block.
+  It allocates nothing.
+- argv: the interpreter's `argv[0]` stays as the `#!` line writes it (`/bin/sh`), as on Linux.
+  `GetProgramExecutableName()` reads `GetModuleFileName()` on Windows, so programs still find
+  their real path. A started program gets the caller's argv. When the program itself was found
+  on `$PATH` and is a `#!` script, its interpreter gets the found path as the script argument.
+- The rest of the `#!` line stays one argument. New: trailing spaces, tabs and CRs are dropped
+  from the line. Linux drops trailing spaces and tabs. Before, a CRLF line gave `/bin/sh\r`,
+  which the path conversion rejects with EILSEQ. Linux rejects a CRLF `#!` line ("bad
+  interpreter"); here it works, because scripts made on Windows can have CRLF line endings.
+  The patch does not change the script body, and sh still fails on CR in the commands.
+- `#!/usr/bin/env -S sh -e` gives `env` the arguments `-S sh -e`, the script path and the
+  script's arguments. The real `env` splits `-S` itself.
+- Not supported: an interpreter that is itself a `#!` script. CreateProcess gets a text file,
+  and the start fails with ENOEXEC, as before. Linux allows this, macOS does not.
+  `#!/usr/bin/env <script>` works, because `env` starts the script.
+- Seen, not changed: when a program's directory does not exist, a start fails with ENOTDIR on
+  Windows, not ENOENT (`ntspawn2()` returns `__winerr()` after CreateFile without
+  `__fix_enotdir()`). A missing `#!` interpreter gives ENOENT. An absent program in `/bin`
+  that is not on `$PATH` now gives ENOENT.
+- Seen under Wine, not changed: after a `fork()` child that had a pipe's write end exits, a
+  read from the pipe in the parent may not see end of file. The test waits for the child, then
+  reads without blocking. `posix_spawn()` without `POSIX_SPAWN_USEVFORK` uses the emulated
+  `fork()` on Windows, not `vfork()`.
+- The reproducer is `tests/shebang/shebang_test.c`. It writes its scripts at run time, so
+  their bytes (CRLF, modes) do not depend on a checkout. Run it with the release's `posix/bin`
+  and `bin` on `PATH`; it exits 1 if a case fails. It writes only below its own directory.
+  With `SHEBANG_TEST_WRITE_BIN=1` on Windows, it also creates and removes
+  `C:\bin\shebang-echo-*` (and `C:\bin` if it was absent) for the cases with a program in
+  `C:\bin`; without it, it reports those cases as skipped.
+- Tested on the MiniPC under Wine 10 with release `2026.11.16-39`, its `sh`, `bash` and `env`,
+  and `ntspawn.o` built from the patched source with cosmo's make. The test was linked with
+  `x86_64-unknown-cosmo-cc`. With `SHEBANG_TEST_WRITE_BIN=1`, 93 of 93 cases pass, in
+  3 runs; without it, 84 pass and the 9 `C:\bin` cases are skipped. The same program without
+  the patched `ntspawn.o` fails 63 of the 93: every `/bin/sh`, `#!/bin/sh`, `#!/bin/bash`,
+  `#!/usr/bin/env` and CRLF case, and a missing `/usr/bin` program (ENOTDIR).
+  Cases: `#!/bin/sh`, `#!/bin/bash`, `#!/usr/bin/env sh`, `#!/usr/bin/env -S sh -e`, `/bin/sh -c` and `/usr/bin/env sh -c` started directly, through
+  `posix_spawn()` with fork and with vfork, `fork()` + `execve()`, `system()`, `popen()` and
+  `posix_spawnp()`, by absolute path and by a relative path with a space. Also: the exact
+  argv that a `/usr/bin` interpreter on `$PATH` and `env -S` give a program; a CRLF `#!` line;
+  missing interpreters outside the two directories, below them, and in them but not on `$PATH`
+  (ENOENT); an interpreter at its literal path in `C:\bin` and outside `/bin` (used as is);
+  a directory at `/bin/x` (its error, no lookup); a nested interpreter (ENOEXEC). The portable
+  cases also pass on Linux x86_64 (59 cases).
+- Not tested: real Windows, arm64 Windows (the Windows code is x86_64 only), permission errors
+  (ACLs), a full libc or toolchain build with the patch, cosmopolitan's own tests, and ninja,
+  make, git and the compiler drivers with the patched libc.
