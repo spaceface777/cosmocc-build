@@ -1,0 +1,295 @@
+#!/bin/sh
+# CI driver (.gitlab-ci.yml). Each job output is stored once, in this project's generic package
+# registry as build-cache/<key>/<output>.tar.xz, where <key> is the output's .key (lib.sh). Keys
+# depend only on the repository, so the plan job computes all of them first. It then starts a
+# child pipeline with only the jobs whose outputs are missing. If every output is stored, the
+# child pipeline has one placeholder job: GitLab refuses an empty one.
+#
+# Outputs are named by their path under o/, which is also the name of their job:
+#   <arch>/seed, <arch>/tools/<tool>  seed.sh and tools/<tool>.sh (arch x86_64 or aarch64)
+#   pkg/amd64, pkg/arm64, pkg/fat     package.sh --native on each runner, and package.sh
+#   release                           the tag of the release that has these packages' files
+#
+#   ci.sh plan              write the child pipeline, o/child.yml
+#   ci.sh build <output>    build a seed or a tool and store it
+#   ci.sh package <output>  build a package from the stored seeds and tools, and store it
+#   ci.sh release           smoke-test the fat package. With PUBLISH set, also publish all
+#                           packages, unless the latest release has identical files.
+#   ci.sh prune             delete old releases and stale build-cache entries
+ROOT=$(cd "$(dirname "$0")" && pwd)
+. "$ROOT/lib.sh"
+
+# Each runner takes 4 jobs at a time, in this order. libc first: it is the native packages'
+# only cross-architecture input, so it must never wait in the queue. The rest are LPT-scheduled.
+TOOLS="libc gcc-aarch64 gcc-x86_64 cmake llvm git python coreutils bsdtar ccache findutils bash
+  diffutils grep sed patch gzip gawk file xz make ninja dash"
+KEEP_RELEASES=2  # prune deletes older releases and their packages
+CACHE_DAYS=3     # prune keeps unused build-cache entries this long (branches, reverts)
+
+API=$CI_API_V4_URL/projects/$CI_PROJECT_ID
+PKG=$API/packages/generic
+CACHE=$PKG/build-cache  # use a new name if the stored format changes
+
+api() {  # api [curl option...] <url>: a GitLab API request with this job's token
+  curl -fsS --retry 3 -H "JOB-TOKEN: $CI_JOB_TOKEN" "$@"
+}
+
+runner() {  # runner <job>: the tag of the runner that runs <job>
+  case $1 in
+    x86_64/*|pkg/amd64|pkg/fat) echo image-build ;;
+    *) echo image-build-arm64 ;;
+  esac
+}
+
+inputs() {  # inputs pkg/<amd64|arm64|fat>: the outputs that the package is made from
+  for a in x86_64 aarch64; do
+    echo $a/seed
+    case $1:$a in
+      pkg/amd64:aarch64|pkg/arm64:x86_64) echo $a/tools/libc ;;  # the other target's runtime
+      *) for t in $TOOLS; do echo $a/tools/$t; done ;;
+    esac
+  done
+}
+
+# keys: write each output's .key without building anything. The seed and tool keys come from
+# their own scripts (KEY_ONLY, lib.sh). A package's key covers package.sh, dist/, tests/ and the
+# keys of its inputs. The release key is a hash of the three package keys.
+keys() {
+  for a in x86_64 aarch64; do
+    KEY_ONLY=1 ARCH=$a sh "$ROOT/seed.sh" >/dev/null
+    for t in $TOOLS; do
+      KEY_ONLY=1 ARCH=$a sh "$ROOT/tools/$t.sh" >/dev/null
+    done
+  done
+  USES=
+  for v in amd64 arm64 fat; do
+    mkdir -p "$O/pkg/$v"
+    key "$ROOT/package.sh" $(find "$ROOT/dist" "$ROOT/tests" -type f | sort) \
+      $(for i in $(inputs pkg/$v); do echo "$O/$i/.key"; done) >"$O/pkg/$v/.key"
+  done
+  mkdir -p "$O/release"
+  cat "$O"/pkg/*/.key | sha256sum | cut -d' ' -f1 >"$O/release/.key"
+}
+
+url() {  # url <output>: where the build cache stores <output>
+  echo "$CACHE/$(cat "$O/$1/.key")/$(echo "$1" | tr / -).tar.xz"
+}
+
+stored() {  # stored <output>: is <output> in the build cache?
+  c=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I -H "JOB-TOKEN: $CI_JOB_TOKEN" "$(url "$1")")
+  case $c in
+    2??|3??) return 0 ;;
+    404) return 1 ;;
+    *) echo "ci.sh: HEAD $(url "$1"): HTTP $c" >&2; exit 1 ;;
+  esac
+}
+
+fetch() {  # fetch <output>...: replace o/<output> with its stored copy
+  for x; do
+    log "fetch $x"
+    u=$(url "$x")
+    rm -rf "${O:?}/$x"
+    mkdir -p "$O/$x"
+    api -L -o "$O/fetch.tar.xz" "$u"
+    tar -C "$O/$x" -xJf "$O/fetch.tar.xz"
+    rm "$O/fetch.tar.xz"
+  done
+}
+
+store() {  # store <output>: upload o/<output>, with its .key, to the build cache
+  log "store $1"
+  XZ_OPT=-T0 tar -C "$O/$1" -cJf "$O/store.tar.xz" .
+  api -o /dev/null --upload-file "$O/store.tar.xz" "$(url "$1")"
+  rm "$O/store.tar.xz"
+}
+
+# --- plan ---------------------------------------------------------------------------------------
+
+planned() {  # planned <job>: is <job> in the child pipeline?
+  case $JOBS in
+    *"|$1|"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+emit() {  # emit <job> <template> <job>...: add <job>, which needs those given jobs that are planned
+  j=$1 t=$2
+  shift 2
+  n=
+  for d; do
+    if planned "$d"; then
+      n="$n${n:+, }\"$d\""
+    fi
+  done
+  printf '"%s":\n  extends: %s\n  tags: [%s]\n  needs: [%s]\n' "$j" "$t" "$(runner "$j")" "$n" >>"$O/child.yml"
+  JOBS="$JOBS|$j|"
+}
+
+want() {  # want <output> <template> <job>...: emit <output>'s job unless <output> is stored
+  if ! stored "$1"; then
+    emit "$@"
+  fi
+}
+
+plan() {
+  keys
+  : >"$O/child.yml"
+  JOBS=
+  for a in x86_64 aarch64; do
+    want $a/seed .seed
+    for t in $TOOLS; do
+      want $a/tools/$t .tool $a/seed
+    done
+  done
+  for v in amd64 arm64 fat; do
+    want pkg/$v .package $(inputs pkg/$v)
+  done
+  # The default branch publishes each new set of packages once. Other branches smoke-test
+  # each new fat package.
+  if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
+    want release .publish pkg/amd64 pkg/arm64 pkg/fat
+    if [ -n "$JOBS" ]; then
+      emit prune .prune release
+    fi
+  elif planned pkg/fat; then
+    emit release .release pkg/fat
+  fi
+  if [ -z "$JOBS" ]; then
+    emit "up to date" .up-to-date
+  fi
+  cat "$O/child.yml"
+}
+
+# --- jobs ---------------------------------------------------------------------------------------
+
+build() {  # build <arch>/seed | <arch>/tools/<tool>, for this runner's architecture
+  case $1 in
+    "$ARCH"/seed) sh "$ROOT/seed.sh" ;;
+    "$ARCH"/tools/*)
+      KEY_ONLY=1 sh "$ROOT/seed.sh" >/dev/null
+      fetch "$ARCH/seed"
+      sh "$ROOT/tools/${1##*/}.sh"
+      ;;
+    *) echo "ci.sh: cannot build $1 on $ARCH" >&2; exit 1 ;;
+  esac
+  store "$1"
+}
+
+package() {  # package pkg/<amd64|arm64|fat>
+  v=${1#pkg/}
+  keys
+  fetch $(inputs "$1")
+  if [ "$v" = fat ]; then
+    sh "$ROOT/package.sh"
+    set -- cosmocc.tar.xz bsdtar symtabs.tar.xz
+  else
+    sh "$ROOT/package.sh" --native
+    set -- "cosmocc-$v.tar.xz"
+  fi
+  for f; do
+    mv "$O/$f" "$O/pkg/$v/"
+  done
+  store "pkg/$v"
+}
+
+mark() {  # mark <tag>: record that release <tag> has the current packages' files
+  echo "$1" >"$O/release/tag"
+  store release
+}
+
+release() {
+  keys
+  fetch pkg/amd64 pkg/arm64 pkg/fat
+  d=$O/publish
+  rm -rf "$d"
+  mkdir -p "$d"
+  cp "$O"/pkg/*/* "$ROOT/dist/install.sh" "$ROOT/dist/install.ps1" "$ROOT/dist/ape-arm64.macho" "$d/"
+  (cd "$d" && sha256sum -- *) >"$O/SHA256SUMS"
+  mv "$O/SHA256SUMS" "$d/"
+
+  if [ -n "${PUBLISH:-}" ]; then
+    latest=$(api -L "$API/releases/permalink/latest" 2>/dev/null |
+      sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+    if [ -n "$latest" ] &&
+       api -L "$PKG/cosmocc/$latest/SHA256SUMS" 2>/dev/null | cmp -s - "$d/SHA256SUMS"; then
+      log "release $latest has identical files"
+      mark "$latest"
+      return
+    fi
+  fi
+
+  sh "$d/bsdtar" -C "$O" -xf "$d/cosmocc.tar.xz"
+  sh "$ROOT/package.sh" --smoke-test "$O/cosmocc"
+  if [ -z "${PUBLISH:-}" ]; then
+    return
+  fi
+
+  # The version uses the parent pipeline's number: this child pipeline has its own.
+  V=$(date -u +%Y.%m.%d)-$PARENT_PIPELINE_IID
+  links=
+  for f in cosmocc.tar.xz cosmocc-amd64.tar.xz cosmocc-arm64.tar.xz symtabs.tar.xz bsdtar \
+    ape-arm64.macho install.sh install.ps1 SHA256SUMS; do
+    api -o /dev/null --upload-file "$d/$f" "$PKG/cosmocc/$V/$f"
+    case $f in
+      install.*) direct=", \"direct_asset_path\": \"/$f\"" ;;
+      *) direct= ;;
+    esac
+    links="$links${links:+, }{\"name\": \"$f\", \"url\": \"$PKG/cosmocc/$V/$f\", \"link_type\": \"package\"$direct}"
+  done
+  desc="Built by pipeline $PARENT_PIPELINE_URL from $CI_COMMIT_SHORT_SHA."
+  desc="$desc Install with \`curl -fsSL <install.sh> | sh\` (Linux, macOS) or \`irm <install.ps1> | iex\`"
+  desc="$desc (Windows). If your unpacker can't handle the archive's xz filters, use the bsdtar binary:"
+  desc="$desc \`chmod +x bsdtar && ./bsdtar -xf cosmocc.tar.xz\`. The executables carry no symbol"
+  desc="$desc tables: symtabs.tar.xz has them for every package, as \`symtabs/<file>/symtab.<arch>\`."
+  desc="$desc SHA256SUMS lists the hashes of all assets."
+  api -o /dev/null -H "Content-Type: application/json" "$API/releases" --data-binary @- <<EOF
+{"tag_name": "$V", "ref": "$CI_COMMIT_SHA", "name": "cosmocc $V (pre-release)",
+ "description": "$desc", "assets": {"links": [$links]}}
+EOF
+  mark "$V"
+}
+
+pages() {  # pages <url>: every page of a GitLab list, as a stream of JSON arrays
+  p=1
+  while :; do
+    api "$1&page=$p" >"$O/page.json"
+    [ "$(jq length "$O/page.json")" -gt 0 ] || break
+    cat "$O/page.json"
+    p=$((p + 1))
+  done
+}
+
+# prune: keep the latest $KEEP_RELEASES releases and their cosmocc package versions. Keep each
+# build-cache entry that the current keys use or that is younger than $CACHE_DAYS days.
+prune() {
+  keys
+  find "$O" -name .key -exec cat {} + | sort -u >"$O/current"
+  pages "$API/releases?per_page=100" | jq -r '.[].tag_name' >"$O/tags"
+  head -n "$KEEP_RELEASES" "$O/tags" >"$O/keep"
+  tail -n +"$((KEEP_RELEASES + 1))" "$O/tags" | while read -r t; do
+    log "delete release $t"
+    api -o /dev/null -X DELETE "$API/releases/$t"
+  done
+
+  cutoff=$(date -u -d "$CACHE_DAYS days ago" +%Y-%m-%dT%H:%M:%S)
+  pages "$API/packages?package_type=generic&per_page=100" |
+    jq -r --arg c "$cutoff" '.[] | [.id, .name, .version, .created_at < $c] | @tsv' >"$O/packages"
+  while read -r id name version old; do
+    case $name in
+      cosmocc) ! grep -qxF "$version" "$O/keep" ;;
+      build-cache) [ "$old" = true ] && ! grep -qxF "$version" "$O/current" ;;
+      *) false ;;
+    esac || continue
+    log "delete $name $version"
+    api -o /dev/null -X DELETE "$API/packages/$id"
+  done <"$O/packages"
+}
+
+case ${1:-} in
+  plan) plan ;;
+  build) build "$2" ;;
+  package) package "$2" ;;
+  release) release ;;
+  prune) prune ;;
+  *) echo "usage: $0 plan | build <output> | package <output> | release | prune" >&2; exit 2 ;;
+esac

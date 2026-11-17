@@ -251,6 +251,17 @@ README once the build is stable.
 - Artifacts: executables are `strip --strip-debug`ped before upload (apelink uses only PT_LOAD
   segments, the symbol table and the .zip section; the APE loaders are left alone).
 - Caching: per-job GitLab cache of the job's own output + .key (see README).
+- Planned pipelines (replace the per-job caches): with every output cached, pipeline #45 took
+  17 min. 48 build jobs each spent 30-140 s on a pod, apt-get and a 133 MB seed download, only
+  to find its key unchanged. The packages were always rebuilt, and every pipeline uploaded
+  1.4 GB of artifacts. Every key depends on the repository only, so `ci.sh plan` computes all
+  of them up front (`KEY_ONLY`, lib.sh). It runs only the jobs whose output is missing from
+  the generic package `build-cache`. GitLab refuses an empty child pipeline, so an up-to-date
+  pipeline runs one placeholder job.
+  - Two keys can be equal: both seeds, and gcc-aarch64/gcc-x86_64, have the same inputs. Each
+    stored file name includes the output's path.
+  - Packaging is byte-reproducible: releases 1500/1506, 1508/1509 and 1511/1514 have identical
+    archives. So a release whose SHA256SUMS match the latest release's publishes nothing.
 - Pipeline #2: logs are capped at 4 MB per job. The seed blew through it during its first libc
   build, both seeds then failed out of sight (cause unknown, the log was already cut). Fixes:
   `make -s` everywhere (warnings, errors and progress stay), cosmo's terse `V=0` mode (one line
@@ -444,8 +455,8 @@ README once the build is stable.
 - `libc` comes first in the tool matrix and builds four library variants in one job per
   architecture. It is the only cross-architecture input of the native packages, so a runner
   starts it at once instead of queueing it behind longer jobs. Each native package needs its
-  host's tools, the other target's `libc` job, and both seeds. Fat packaging uses stage
-  ordering to collect both builds.
+  host's tools, the other target's `libc` job, and both seeds. Fat packaging needs both builds
+  (`inputs` in ci.sh, which also lists them in the package keys).
 - Native packages keep both compiler targets. Each tool executable runs on the package's
   host architecture. Packaging imports the other target's libraries, startup files, APE
   loader for fat links. It takes both compiler executables and both profiling libraries from

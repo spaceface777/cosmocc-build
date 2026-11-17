@@ -71,11 +71,17 @@ key() {
 }
 
 # job <dir> [extra input file...]: (re)create <dir> with the calling script's build(), unless
-# it was already built from identical inputs (see key)
+# it was already built from identical inputs (see key). KEY_ONLY=1 writes <dir>/.key and
+# builds nothing (ci.sh plans the pipeline with it).
 job() {
   P=$1
   shift
   K=$(key "$0" "$@")
+  if [ -n "${KEY_ONLY:-}" ]; then
+    mkdir -p "$P"
+    echo "$K" >"$P/.key"
+    return
+  fi
   if [ "$(cat "$P/.key" 2>/dev/null)" = "$K" ]; then
     log "$P is up to date"
     return

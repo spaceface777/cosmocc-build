@@ -44,11 +44,14 @@ Each script builds the slice for the host architecture (`ARCH=x86_64|aarch64`, d
 uses full build outputs from both architectures. The native package uses its host's tool
 outputs and imports the other target's runtime files for linking.
 
-In CI, the tool matrix starts with `libc`. Each tool job needs its architecture's seed.
-Each native package waits for its host's tools and both targets' runtime artifacts. The fat
-package waits for both builds. The release job tests the fat archive on arm64. On the default
-branch, it publishes all three archives, `symtabs.tar.xz` and one fat `bsdtar` extractor. Release tags do not
-start another pipeline.
+In CI, a `plan` job computes every output's key (see **Caching**) and starts a child pipeline
+with only the jobs whose outputs are not stored yet (`ci.sh`). Each tool job needs its
+architecture's seed, and each runner starts `libc` first. Each native package waits for its
+host's tools and both targets' runtime outputs. The fat package waits for both builds. The
+release job tests the fat archive on arm64. On the default branch, it publishes all three
+archives, `symtabs.tar.xz`, one fat `bsdtar` extractor and `SHA256SUMS`. If the latest release
+has identical files, it publishes nothing. A `prune` job keeps the latest two releases. Release
+tags do not start another pipeline.
 
 Host requirements (Debian/Ubuntu): `ca-certificates curl xz-utils bzip2 unzip patch m4 make perl
 cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 4.0.2 release.
@@ -62,6 +65,7 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
 | `patches/<name>/NNNN-*.patch` | ordered changes applied when the source is unpacked |
 | `lib.sh` | shared settings and helpers (download, configure, cache keys, libc/binutils/gcc recipes) |
 | `seed.sh`, `tools/*.sh`, `package.sh` | one per CI job |
+| `ci.sh` | CI driver: plans the pipeline, stores and fetches outputs, releases, prunes |
 | `tests/` | driver tests that `package.sh` runs, and a comparison with the old driver script |
 
 | `dist/` | installers, activation scripts, the installer program, the alias manifest generator, the prebuilt Apple Silicon APE loader, and their tests |
@@ -90,8 +94,11 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
 
 **Caching**: each job's output carries a `.key`, a hash of `lib.sh`, its own script, and the
 `sources.txt` lines and patches of every source in its `USES` list (tools also include the
-seed's key). Each CI job caches its output, so a job whose key matches skips straight to
-uploading it. `src` refuses sources missing from `USES`, so the key can't silently go stale.
+seed's key). A package's key covers `package.sh`, `dist/`, `tests/` and its inputs' keys. Keys
+depend only on the repository, so CI computes them all before it runs anything. It stores each
+output once, in the project's package registry, as `build-cache/<key>/<output>.tar.xz`. A job
+runs only if its output is missing. `src` refuses sources missing from `USES`, so the key can't
+silently go stale.
 
 **CA certificates**: OpenSSL (in cmake and git) defaults to Mozilla's CA bundle, embedded in
 the programs that need it (`/zip/usr/share/ssl/cert.pem`, from `sources.txt`'s `cacert`).
