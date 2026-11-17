@@ -299,6 +299,10 @@ README once the build is stable.
   `INHIBIT_LIBC_CFLAGS=`. The host build uses the seed driver. The cross build uses the new
   compiler with the seed's headers, driver, tlscc, and fixupobj. Cosmopolitan supplies the
   rest of the compiler runtime.
+- The seed builds `libgcov.a` too (`build_libgcov` in `lib.sh`, after `install_cosmo`, with the
+  seed's own driver), so that the tool jobs can link `-fprofile-generate` builds: without it the
+  Python job's instrumented link fails with "cannot find -lgcov". The packages still take each
+  target's `libgcov.a` from its `gcc-<target>` job, whose output is copied over the seed's.
 - Not buildable on the Mac: configure runs the seed's test programs, which are plain aarch64 ELF.
 - Pipeline #12: x86_64 libgcov failed with "unknown type name 'bool'" (i386.h): the wrapper forces
   -std=gnu17, while GCC 16 builds libgcc as C23. Fix: CC="... -std=gnu23" (later flag wins).

@@ -215,6 +215,18 @@ build_gcc() {
   cp gcc/liblto_plugin.la "$1/libexec/gcc/$2/$(cat "$SRC/gcc/gcc/BASE-VER")/liblto_plugin.so"
 }
 
+# build_libgcov <prefix> <target> <cc>: the profiling runtime only, in build_gcc's build directory,
+# compiled by <cc>, a cosmocc driver for <target> with Cosmopolitan's headers. --without-headers
+# compiles libgcov to nothing, unless INHIBIT_LIBC_CFLAGS is empty (NOTES.md, PGO).
+build_libgcov() {
+  cd "$B/gcc-$2"
+  PATH="$1/bin:$PATH" make configure-target-libgcc
+  # GCC's headers need C23. This flag overrides the wrapper's default.
+  make -C "$2/libgcc" libgcov.a CC="$3 -std=gnu23" INHIBIT_LIBC_CFLAGS= \
+    AR="$1/bin/$2-ar" RANLIB="$1/bin/$2-ranlib"
+  cp "$2/libgcc/libgcov.a" "$1/$2/lib/"
+}
+
 # --- tools --------------------------------------------------------------------------------------
 
 # tool: run a tools/<name>.sh job: its build() builds <name> with the seed toolchain into

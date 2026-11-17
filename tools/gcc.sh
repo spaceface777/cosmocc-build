@@ -30,11 +30,7 @@ build() {
     profile_cc=$tc/bin/$target_arch-unknown-cosmo-cc
     ln -s cosmocross "$profile_cc"
   fi
-  PATH="$P/bin:$PATH" make configure-target-libgcc
-  # GCC's headers need C23. This flag overrides the wrapper's default.
-  make -C "$t/libgcc" libgcov.a CC="$profile_cc -std=gnu23" INHIBIT_LIBC_CFLAGS= \
-    AR="$P/bin/$t-ar" RANLIB="$P/bin/$t-ranlib"
-  cp "$t/libgcc/libgcov.a" "$P/$t/lib/"
+  build_libgcov "$P" "$t" "$profile_cc"
 }
 
 case $0 in

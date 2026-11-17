@@ -35,8 +35,8 @@ build() {
   # the tool flags. MACHDEP names the platform: sys.platform is "cosmo" on every system (NOTES.md).
   # --enable-optimizations is upstream's PGO build: make builds an instrumented interpreter, runs
   # the PGO task (a subset of the test suite; a failure stops the build) and rebuilds with the
-  # profile. LTO comes from $CFLAGS, not --with-lto: for GCC, that adds -ffat-lto-objects, whose
-  # native code only matters to non-LTO links of a static libpython.
+  # profile. libgcov comes from the seed. LTO comes from $CFLAGS, not --with-lto: for GCC, that
+  # adds -ffat-lto-objects, whose native code only matters to non-LTO links of a static libpython.
   src python
   MACHDEP=cosmo OPT=-DNDEBUG MODULE_BUILDTYPE=static \
     py_cv_module_xxlimited=n/a py_cv_module_xxlimited_35=n/a \

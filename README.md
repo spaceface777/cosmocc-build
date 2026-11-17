@@ -96,7 +96,8 @@ the programs that need it (`/zip/usr/share/ssl/cert.pem`, from `sources.txt`'s `
 
 **PGO / coverage**: `-fprofile-generate`, `-fprofile-use`, `--coverage` & co. work with
 `cosmocc` and the cross compilers in every archive. Each `gcc-<target>` job builds that target's
-`libgcov.a` (the profiling runtime), and the wrappers link it before `-lcosmo`. Compile with `-c`,
+`libgcov.a` (the profiling runtime), and the wrappers link it before `-lcosmo`. The seed builds
+its own, so that tool jobs can build with PGO (Python). Compile with `-c`,
 as build systems do: profiles are named after the object files, and a one-step
 `cosmocc -o prog prog.c` uses random temporary ones. A training run only profiles the slice that
 ran (`foo.gcda` for x86_64, `.aarch64/foo.gcda` for aarch64), so train on both architectures to

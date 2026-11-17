@@ -117,6 +117,10 @@ build() {
   libc_mode "$SEED" "$SEED" ""
   libc_mode "$SEED" "$SEED" tiny
   install_cosmo "$SEED"
+
+  # the profiling runtime, so that tool jobs can build with PGO
+  log "stage1 libgcov ($ARCH)"
+  build_libgcov "$SEED" $ARCH-linux-cosmo "$SEED/bin/$ARCH-unknown-cosmo-cc"
 }
 
 job "$SEED"
