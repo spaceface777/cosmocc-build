@@ -1,0 +1,64 @@
+Subject: Look up the parent of a /zip path in unlinkat, as Linux does
+
+--- a/libc/calls/unlinkat.c
++++ b/libc/calls/unlinkat.c
+@@ -17,6 +17,7 @@
+ │ PERFORMANCE OF THIS SOFTWARE.                                                │
+ ╚─────────────────────────────────────────────────────────────────────────────*/
+ #include "libc/calls/calls.h"
++#include "libc/calls/internal.h"
+ #include "libc/calls/struct/stat.h"
+ #include "libc/calls/syscall-nt.internal.h"
+ #include "libc/calls/syscall-sysv.internal.h"
+@@ -29,10 +30,33 @@
+ #include "libc/intrin/weaken.h"
+ #include "libc/mem/alloca.h"
+ #include "libc/runtime/zipos.internal.h"
++#include "libc/str/str.h"
+ #include "libc/sysv/consts/at.h"
+ #include "libc/sysv/consts/s.h"
+ #include "libc/sysv/errfuns.h"
+ 
++// Linux looks up the parent directory before it checks for a read-only
++// filesystem: a path whose parent doesn't exist raises ENOENT or ENOTDIR,
++// and only a name in an existing directory raises EROFS. Python's import
++// cleanup, for one, unlinks names below every sys.path entry and ignores
++// only ENOENT. Paths relative to a zip dirfd can't be looked up yet.
++// Only called when zipos is linked (__zipos_notat).
++static int ZiposUnlinkError(int dirfd, const char *path) {
++  struct stat st;
++  struct ZiposUri parent;
++  if (__isfdkind(dirfd, kFdZip) ||
++      _weaken(__zipos_parseuri)(path, &parent) == -1)
++    return erofs();
++  while (parent.len && parent.path[parent.len - 1] == '/')
++    --parent.len;
++  char *slash = memrchr(parent.path, '/', parent.len);
++  parent.len = slash ? slash - parent.path : 0;
++  parent.path[parent.len] = '\0';
++  if (_weaken(__zipos_stat)(&parent, &st) == -1)
++    return -1;
++  return S_ISDIR(st.st_mode) ? erofs() : enotdir();
++}
++
+ static const char *DescribeUnlinkatFlags(char buf[12], int flags) {
+   if (!flags)
+     return "0";
+@@ -60,7 +84,7 @@
+  * @return 0 on success, or -1 w/ errno
+  * @raise ENOENT if `path` is empty
+  * @raise ENOENT if `path` doesn't exist
+- * @raise EROFS if either path is under /zip/...
++ * @raise EROFS if `path` is under /zip/... and its parent directory exists
+  * @raise EFAULT if `path` points to invalid memory
+  * @raise EISDIR if `path` is a dir when `flags` is zero
+  * @raise EINVAL if `flags` has unsupported or unknown flags
+@@ -81,7 +105,7 @@
+     rc = efault();
+   } else if (_weaken(__zipos_notat) &&
+              (rc = __zipos_notat(dirfd, path)) == -1) {
+-    rc = erofs();
++    rc = ZiposUnlinkError(dirfd, path);
+   } else if (!IsWindows()) {
+     rc = sys_unlinkat(dirfd, path, flags);
+   } else {

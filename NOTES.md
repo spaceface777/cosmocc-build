@@ -466,6 +466,20 @@ README once the build is stable.
   on `PATH` can otherwise try to extract the same loader recursively. This applies to
   both `apelink` output and the shell stub in `ape.S`.
 
+## unlink under /zip
+
+- `unlinkat()` raised EROFS for every /zip path. Linux's `do_unlinkat()` looks up the parent
+  directory, then checks for a read-only mount, then looks up the name: a missing or
+  non-directory parent raises ENOENT or ENOTDIR, and any name in an existing directory raises
+  EROFS, whether it exists or not. 0022 does the same with the parent's zipos entry
+  (`_weaken`ed, as in `fstatat()`). Paths relative to a zip dirfd keep EROFS: `fstatat()` can't
+  resolve them yet. `unlink()` and `rmdir()` go through `unlinkat()`.
+- `tests/zipos/unlink_test.c`: 12 cases, the same results as Linux on a read-only tmpfs
+  (checked in a privileged container). Before 0022, the 7 parent cases fail with EROFS.
+  Tested on aarch64 in the container: with `unlinkat.o` built by cosmo's make, then with the
+  rebuilt seed's libc (12 of 12); `test_pickle` passes in the Python job. Not tested: Windows,
+  x86_64.
+
 ## File mappings at page-aligned offsets on Windows
 - Cosmo's mmap() rejected a file offset that is not a multiple of the allocation granularity
   (64 KiB on Windows), but getpagesize() and sysconf(_SC_PAGESIZE) report 4 KiB. POSIX programs
@@ -1076,8 +1090,8 @@ README once the build is stable.
     (Asia/Tehran's return to +03:30 on 1978-12-31, not 1978-11-10).
   - `test_re` `test_locale_caching`, `test_locale_compiled`: no Latin-1 locale.
   - `test_pickle` `test_unpickle_module_race` (3 classes): its cleanup unlinks
-    `/zip/lib/python315.zip/locker.pyc` and ignores only ENOENT; Cosmopolitan raises EROFS for
-    every /zip path.
+    `/zip/lib/python315.zip/locker.pyc` and ignores only ENOENT; Cosmopolitan raised EROFS for
+    every /zip path. Fixed by cosmopolitan 0022 (see "unlink under /zip"), from the next seed.
   - `test_fstring` `test_filename_in_syntaxerror`: sets PYTHONIOENCODING, which 0001 ignores.
 - `os.sysconf("SC_SEM_NSEMS_MAX")` fails with EINVAL, so `ProcessPoolExecutor` (and compileall
   `-j`) don't work. The build compiles without `-j`; the workflow uses threads only.
