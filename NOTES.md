@@ -688,7 +688,10 @@ README once the build is stable.
   CMake and Python with these patches.
 
 ## Compiled per-architecture driver
-- `<arch>-unknown-cosmo-cc` and `-c++` are symbolic links to `cosmocross`. Upstream's
+- `x86_64-unknown-cosmo-cc`, `x86_64-unknown-cosmo-c++`, `aarch64-unknown-cosmo-cc` and
+  `aarch64-unknown-cosmo-c++` are symbolic links to `cosmocross`; no other name leads to it
+  (`unknown-unknown-cosmo-*` and `cosmoc++` are the fat `cosmocc`). Now that the target is an
+  APE, `package.sh`'s `.exe` loop also gives these four names `.exe` hard links. Upstream's
   `cosmocross` is a `sh` script that keeps its flags in strings with spaces between them and
   expands them unquoted. A toolchain path with a space broke every compile (`tlscc: too many
   input arguments`), and Windows needed `sh.exe` to start the drivers.
@@ -747,6 +750,24 @@ README once the build is stable.
   compile and APE link, C++ with LTO, `-c` without `-o`, a response file with spaced paths,
   a section after `.data`, and the queries. `package.sh` runs it from a toolchain directory
   renamed to `cosmocc driver test`; the fat `cosmocc` script still rejects spaces.
+- Tested with release 39's toolchain and this driver:
+  - `tests/driver.sh` passes on the MiniPC (x86_64 Linux) from a toolchain directory named
+    `cosmo cc`, running the x86_64 outputs, and in the arm64 Debian container through a
+    symbolic link named `spaced tc`, running the aarch64 outputs. Both `pecheck` the x86_64
+    outputs. In the container it passes with the driver built by cosmo's make (`-Werror`,
+    GCC 16, tiny mode, as the seed builds it) and with a fat APE built by `cosmocc`.
+  - With the old script, `tests/driver.sh` fails at the first compile
+    (`normalize.inc: No such file or directory`).
+  - On the Mac (arm64), the fat APE compiled and linked both targets with spaced paths and
+    answered the queries; nothing it built ran there. Under Wine 10 (MiniPC), the driver as
+  `x86_64-unknown-cosmo-cc.exe` in `tc dir/bin`, with stub programs, kept spaced source,
+  output, include and response-file paths intact through tlscc, gcc, `fixupobj.exe` (found by
+  the `.exe` fallback), objcopy and zipcopy, renamed `p.com` to `p.com.dbg`, and passed a
+  response file's contents to tlscc.
+- The driver compiles with GCC 14 (cosmocc 4.0.2, which builds it for tc0) and GCC 16.
+- Not tested: a seed and tool build with the driver (configure scripts now get gcc's answers
+  to `--version`, `-dumpversion` and `-print-prog-name=ld`), `package.sh` itself, a real
+  compile under Wine, macOS x86_64, and real Windows.
 
 ## Short PE images
 - Reproducer: one writable section that `ape.lds` doesn't name, e.g.
@@ -776,6 +797,12 @@ README once the build is stable.
   before `.data` until then) behind the pad, so `.bss` lost its page alignment and `pecheck`
   reported "SizeOfRawData should be multiple of FileAlignment". Orphan placement follows
   ld's heuristics, so a linker script can't keep every such section ahead of a pad.
+- Tested: release 39's `apelink` rejects the reproducer's x86_64 slice; the patched one
+  (built by cosmo's make) writes a fat APE that `pecheck` accepts, that runs on arm64 Linux,
+  x86_64 Linux and Wine 10, as does an x86_64-only one. For a program without such a section
+  its output is byte for byte the same as before. The driver's padded `.com` runs under Wine;
+  the short one doesn't. The `package.sh` check finds 482 PE images in release 39, all valid,
+  and rejects the short reproducer. Not tested: real Windows, a whole package with the patch.
 - `package.sh` runs `pecheck` on every executable file of the package that has a PE header
   (MZ, and `e_lfanew` pointing to `PE\0\0`; native arm64 APEs have no PE header), and on the
   smoke test's outputs, including the reproducer from both drivers. `pecheck` also checks the
