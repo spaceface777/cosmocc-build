@@ -30,9 +30,11 @@ build() {
   make install
 
   # Every extension module is linked in: the interpreter can't load shared objects. The prefix is
-  # /zip, so that the standard library is found inside the executable.
+  # /zip, so that the standard library is found inside the executable. xxlimited, an example of
+  # the limited API, can only be a shared object.
   src python
-  MODULE_BUILDTYPE=static configure_ python "$SRC/python" --prefix=/zip --disable-shared \
+  MODULE_BUILDTYPE=static py_cv_module_xxlimited=n/a py_cv_module_xxlimited_35=n/a \
+    configure_ python "$SRC/python" --prefix=/zip --disable-shared \
     --without-ensurepip --disable-test-modules --without-static-libpython \
     --with-tzpath=/zip/share/zoneinfo
   make
