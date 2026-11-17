@@ -60,6 +60,8 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
 | `seed.sh`, `tools/*.sh`, `package.sh` | one per CI job |
 | `tests/` | driver tests that `package.sh` runs, and a comparison with the old driver script |
 
+| `dist/` | installers, activation scripts, the installer program, the alias manifest generator, the prebuilt Apple Silicon APE loader, and their tests |
+
 ## How it works
 
 1. **seed**: cosmocc 4.0.2's GCC 14 first builds cosmopolitan master's libc in tiny mode
@@ -77,6 +79,8 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
    Both compiler targets are included. `cosmocc` and `cosmoc++` produce fat APEs in every
    package.
    The native arm64 package supports Linux, macOS, and the BSDs. The Windows PE slice is x86_64.
+   Packaging replaces symbolic and hard links with the alias manifest (`dist/layout.sh`), and
+   adds the installer program and activation scripts (`dist/bundle.sh`).
    Packaging excludes the unused static plugin archives `libdep.a` and `liblto_plugin.a`.
    The built-in LTO plugin and its placeholder files remain.
 
@@ -97,18 +101,59 @@ as build systems do: profiles are named after the object files, and a one-step
 ran (`foo.gcda` for x86_64, `.aarch64/foo.gcda` for aarch64), so train on both architectures to
 optimize both; a slice without a profile is just built without one.
 
-The compiler drivers add `posix/bin` to the front of their own `PATH`.
-To use the same commands in an interactive shell, add the release's `posix/bin` to your `PATH`.
-The directory contains dash as `sh`, and `bin/` contains bash.
-
 The per-architecture drivers `<arch>-unknown-cosmo-cc` and `-c++` are a compiled program
 (`patches/cosmopolitan/cosmocross.c`), not a shell script: arguments keep their boundaries, so
 paths with spaces work, also in the toolchain's own path. The fat `cosmocc` is still upstream's
 script, which rejects arguments with spaces.
 
-On Windows, executables in `bin/` and `posix/bin/` also have `<name>.exe` hard links.
-From the release directory in Command Prompt, run
+On Windows, from the release directory in Command Prompt, run
 `bin\x86_64-unknown-cosmo-cc.exe -o hello.exe hello.c`, or the fat driver with
 `posix\bin\sh.exe bin/cosmocc -o hello.exe hello.c`.
+
+## Installation and activation
+
+The installer puts the release in a directory of your own. It needs no administrator rights.
+
+```sh
+curl -fsSL <release>/install.sh | sh            # Linux (glibc) and macOS: ~/.local/share/cosmocc
+curl -fsSL <release>/install.sh | sh -s -- --dir DIR --version 2026.11.16-39
+```
+
+```powershell
+irm <release>/install.ps1 | iex                  # Windows: %LOCALAPPDATA%\cosmocc
+```
+
+`install.ps1` reads `COSMOCC_DIR`, `COSMOCC_VERSION` and the other variables that its first
+lines list. Both installers send `COSMOCC_TOKEN` as a GitLab token, for a private project.
+Linux with musl and other systems are not supported: the installer stops.
+
+The archive holds regular files only. The installer creates the command aliases that
+`share/cosmocc/aliases` lists: coreutils applets, `<arch>-unknown-cosmo-*` names, identical
+programs, and on Windows a `<name>.exe` for each program in `bin/` and `posix/bin/`. On Unix
+they are relative symbolic links, on Windows hard links, or copies where the file system has
+no hard links. The installer also installs the host's APE loader as `bin/ape` and, if absent,
+as `~/.ape-1.10` (Unix). A second run repairs an installation; another version replaces it.
+
+Activation only sets environment variables. After it, the bundle's commands run from the
+host's own shell:
+
+| shell | activate | deactivate |
+|---|---|---|
+| bash, zsh, ksh93 | `. DIR/activate` | `cosmocc_deactivate` |
+| other POSIX shells | `eval "$(DIR/bin/ape DIR/bin/cosmocc-env.exe activate sh)"` | `cosmocc_deactivate` |
+| fish | `source DIR/activate.fish` | `cosmocc_deactivate` |
+| cmd | `DIR\activate.bat` | `DIR\activate.bat deactivate` |
+| PowerShell | `. DIR\activate.ps1` | `cosmocc_deactivate` |
+
+By default the bundle's `bin` and `posix/bin` come before the host's `PATH`. With
+`--path=replace`, `PATH` holds only the bundle's directories (CI uses this). Activation also
+sets `COSMOCC_ACTIVE` and `COSMOCC_TOOLCHAIN_PATH` to the bundle, sets `PYTHONNOUSERSITE=1`, and
+unsets `PYTHONHOME` and `PYTHONPATH`. `DIR/bin/cosmocc-env.exe run [--path=...] command ...`
+sets the same environment for one command.
+
+The compiler drivers add `posix/bin` to the front of their own `PATH`. The directory contains
+dash as `sh`, and `bin/` contains bash.
+
+On Unix, never name an APE program in a `#!` line: use `#!/usr/bin/env <name>`.
 
 See `NOTES.md` for the reasoning behind every non-obvious step.

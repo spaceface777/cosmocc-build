@@ -258,8 +258,8 @@ README once the build is stable.
   own `libc` jobs (~600 KB of log each; only `package` needs them, so they run beside the tools).
 - `.exe`: cosmo itself runs MZ files without the suffix, and inside the toolchain everything is
   found by its plain name (the gcc driver's cc1/as/ld/collect2, git's libexec helpers). So the
-  plain names stay real files, and bin/ gets `.exe` hard links: symlinks would need Developer Mode
-  or admin rights to unpack on Windows, hard links don't (or become copies).
+  plain names stay real files. Releases up to 39 added `.exe` hard links; the installer now
+  creates them (see "Distribution").
 - CA certificates: OpenSSL's --openssldir is /zip/usr/share/ssl, i.e. a cosmo binary's own zip.
   cacert.o (zipobj of curl's dated cacert-*.pem) is linked into just the programs that use TLS:
   git's curl users (via CURL_LDFLAGS) and cmake/ctest/cpack. curl is built without a CA path
@@ -890,3 +890,112 @@ README once the build is stable.
   (MZ, and `e_lfanew` pointing to `PE\0\0`; native arm64 APEs have no PE header), and on the
   smoke test's outputs, including the reproducer from both drivers. `pecheck` also checks the
   rest of the header and the import table.
+
+## Distribution: installer, aliases and activation
+- Release 39's archive had 350 hard-link entries (`.exe` names and `posix/bin` applets) and 29
+  symbolic links (`<arch>-unknown-cosmo-*`, `cosmoc++`, `clang-format`). Windows unpackers
+  handle neither well. The archive now holds regular files only. `dist/layout.sh` turns the
+  links into `share/cosmocc/aliases`, and `cosmocc-env.exe install` creates them: relative
+  symbolic links on Unix, hard links on Windows, copies where `link()` fails. `package.sh`
+  fails if the archive holds a link.
+- The archive keeps the build's names (`cmake`, not `cmake.exe`). Cosmo's `commandv()` (used by
+  `execvp` and `posix_spawnp`) checks the name as given and never adds `.exe`; `cmd` and
+  PowerShell need it. Tested under Wine 10: cosmo dash finds `make` only as `make`, `cmd` only
+  as `make.exe`. Every APE program in `bin/` and `posix/bin/` (238 names in release 39) gets a
+  `.exe` alias on Windows. Storing `foo.exe` instead costs the same on Windows (both names exist
+  either way), adds about 240 Unix symbolic links, and leaves nothing runnable on Unix before the
+  installer runs. To switch, swap the payload and alias names of the `windows` entries in
+  `layout.sh`.
+- Copy fallback (no hard links, for example FAT or some network drives): about 1.1 GiB more for
+  a full release, mostly coreutils (3.3 MB for each of 105 applet names, twice). The installer
+  prints the amount. Wine: a reduced bundle with 218 aliases took 673 MiB as copies.
+- Byte-identical programs in one directory become aliases too (`ld.bfd`, `<arch>-g++`, git's
+  `*-pack` and `git-remote-*`; 11 files, 70 MiB installed). xz already stores those almost
+  free. Identical programs in different directories are not merged: 25 files, 82 MiB installed
+  and about 27 MB of the 246 MB archive (they are more than xz's 64 MiB window apart), e.g.
+  `<triple>/bin/as` and `bin/<triple>-as`, `libexec/git-core/git` and `bin/git`. A symbolic
+  link changes how such a program finds its files: GCC's and bfd's `make_relative_prefix`
+  resolve links (bfd looks for `lib/bfd-plugins` relative to its own path), and git's
+  RUNTIME_PREFIX strips `bin` or `libexec/git-core` from its path. A Windows hard link would not
+  change it, so the two systems would differ. Test that before merging them.
+- `cosmocc-env.exe` (`dist/cosmocc-env.c`) is the one program that writes. `install` looks before
+  it writes: a file at an alias's place that the previous install did not make, in the form its
+  stamp `share/cosmocc/installed` records, stops it (`--force` replaces it). It removes aliases
+  of an earlier manifest and writes the stamp last. The installers unpack a new release next to
+  the old one, run `install` there, then swap the directories, so an upgrade leaves exactly the
+  new manifest's aliases and never mixes releases. They refuse a non-empty directory without a
+  stamp. Activation and builds write nothing in the bundle.
+- Activation keeps the replaced values in `_COSMOCC_OLD_<name>` (and `_COSMOCC_SAVED`) once, so a
+  second activation computes from the original environment and deactivation restores it. The
+  variable list is a table in `cosmocc-env.c`. The deactivation function is generated at
+  activation time with the original values.
+- `activate` is sourced, and POSIX `sh` cannot tell a sourced file where it is. bash
+  (`BASH_SOURCE`), zsh (`%x`) and ksh93 (`.sh.file`) can; other shells use the `eval` form that
+  the README shows. Nothing is rewritten at installation, so a moved installation still works.
+- On Windows the libc rewrites inherited variables whose value starts with `X:\` or `X:/` into
+  its own `/X/...:/Y/...` form. For `cmd` and PowerShell the program reads the exact values with
+  `GetEnvironmentVariable` and prints Windows paths. Under Wine, `realpath()` fails with
+  ERROR_NOT_A_REPARSE_POINT (4390), so the program uses the libc's absolute program name then.
+- `install.ps1` unpacks with the release's `bsdtar.exe`, not Windows' `tar.exe`. The archive
+  uses xz's ARM64 filter, which needs liblzma 5.4. A Windows 11 `tar --version` reportedly lists
+  liblzma 5.2.5, and Windows 10's has no liblzma; neither was checked on real Windows.
+  `install.sh` tries the system's `tar -xJ` first and falls back to the `bsdtar` asset.
+- The release's GitLab project is private: unauthenticated downloads give 401/404, so the
+  installers need `COSMOCC_TOKEN` there, or a public location (`COSMOCC_URL`, `COSMOCC_API`).
+- Unsupported hosts: `install.sh` stops on Linux without glibc (`getconf GNU_LIBC_VERSION`; musl's
+  `execvp` does not retry through `sh`), on MSYS/Cygwin (use `install.ps1`) and on the BSDs.
+
+## APE loader lookups (macOS, and Linux without binfmt_misc)
+- Two lookups exist. The shell prologue (a native shell starts an APE file) runs `ape` from
+  `PATH`, then `${TMPDIR:-${HOME:-.}}/.ape-1.10`, then extracts or compiles a loader there.
+  Cosmo's `execve()` (`sys_execve_fallback`) tries `/usr/local/bin/ape` (Apple Silicon) or
+  `/usr/bin/ape`, then `.ape-1.10` in `$TMPDIR`, `$HOME` and `.`, then runs `/bin/sh prog`, i.e.
+  the prologue. `HOME` and `TMPDIR` are read once at startup. The version comes from
+  `ape/ape.h` (1.10 at the pinned revision; `APE_VERSION` in `cosmocc-env.c` must follow it).
+- So the installer's `bin/ape` (a relative link to the host's loader) satisfies both: on the
+  activated `PATH` the prologue finds it, and `execve()`'s `/bin/sh` fallback reaches the prologue.
+  Measured on an M-series Mac, 21 starts from the bundle's dash: 0.40 s with only `bin/ape`,
+  0.26 s with `~/.ape-1.10`, 0.20 s with `$TMPDIR/.ape-1.10`, about 7 ms more per start through the
+  shell. The installer therefore also copies the loader to `~/.ape-1.10` if absent, never
+  replacing one (any 1.10 loader works), records that in the stamp, and skips it with
+  `--no-home-loader`. On macOS `TMPDIR` is always set, so the prologue never reads `~/.ape-1.10`:
+  activation starts `cosmocc-env.exe` through `bin/ape` explicitly.
+- Tested on macOS 27.2.1 (Apple Silicon) with a fresh `HOME` and `TMPDIR`, and with
+  `DEVELOPER_DIR=/nonexistent` for a Mac without developer tools: zsh 5.9, `/bin/bash` 3.2,
+  bash 5.3, `/bin/dash`, `/bin/sh` and fish 4.9.3 all start APE files with `ape` on `PATH` and
+  write nothing; without it, every one fails (`/usr/bin/cc` always exists as an `xcrun` stub,
+  so the prologue's `-x /usr/bin/cc` test passes and the compile fails).
+- fish runs files without `#!` through `/bin/sh` since 3.3.0 (its changelog, issue 7802).
+- `#!/usr/bin/env name` works with an APE `name` from every caller (macOS `env` uses `execvp`,
+  which retries through `sh` after ENOEXEC). **Never name an APE file in a `#!` line on Unix.**
+  The kernel cannot use it as an interpreter. zsh then reports "bad interpreter", but bash,
+  fish and even cosmo's own `execve()` fallback run the script with `/bin/sh` instead, silently.
+- The prebuilt Apple Silicon loader `dist/ape-arm64.macho` ships as `bin/ape-arm64.macho` and as
+  a release asset. CI builds on Linux only, so it is checked in. `dist/ape-arm64.sh` rebuilds it
+  from `ape-m1.c` and compares; `dist/ape-m1.c.sha256` records its source, and `bundle.sh` fails
+  when the shipped `bin/ape-m1.c` differs. Built on macOS 27.2.1 with Apple clang 21.0.0
+  (clang-2100.4.1.1), ld-27106.1, SDK 27.2:
+  `cd <tmp> && /usr/bin/cc -w -O -mmacosx-version-min=11.0 -o ape-arm64.macho ape-m1.c`.
+  Without the minimum version the binary needs macOS 27.2. The linker signs it ad hoc
+  (`flags=0x20002(adhoc,linker-signed)`); an unsigned arm64 binary is killed on start. The build
+  is byte-identical when repeated with the same compiler, but the output depends on the output
+  file's name and the directory form, hence the fixed names.
+- Not taken, for later: `rcodesign` 0.22 (apple-codesign, open source) ad-hoc signed an unsigned
+  build on the Mac, and the result ran, so signing on Linux works. Building on Linux would still
+  need macOS headers and libSystem stubs: the SDK's license is the problem, and `zig cc -target
+  aarch64-macos` (its own Darwin headers and stubs, signs ad hoc) was not tried.
+- Tests: `dist/test.sh <archive> [<older archive>]` (Unix: install, second run, upgrade, conflicts,
+  read-only bundle, bash/zsh/ksh93/dash/fish activation, repeat and deactivate, `--path=replace`,
+  `run`, cosmo callers, `#!/usr/bin/env`, two shells at once, relocation) and
+  `dist/test-wine.sh` (Windows side under Wine: hard links, the copy fallback, conflicts, cmd
+  activation, relocation). Passed on macOS 27.2.1 (Apple Silicon), in `debian:trixie-slim` arm64
+  (Docker), and under Wine 10 on the MiniPC, with a bundle made from release 39 by
+  `bundle.sh` (the manifest was the same on macOS and Linux). `install.sh` stops in
+  `alpine:3`. Not tested: real Windows, PowerShell (`activate.ps1`, `install.ps1`), x86-64 macOS
+  and Linux, downloads (the project is private), and `package.sh` itself in CI.
+- Under Wine 10, a pipeline in the bundle's dash (`make --version | sed 1q`) can hang: the
+  reader waits after the writer exited (also seen with release 27, under "POSIX userland").
+- The fat `cosmocc` driver fails when the toolchain's path has spaces (`tlscc: fatal error: too
+  many input arguments`) or `TMPDIR` has spaces (it refuses). That is the driver scripts'
+  argument-boundary defect, not the installer's; `test.sh` builds from a path without spaces.
+

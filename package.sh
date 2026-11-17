@@ -15,7 +15,7 @@ smoke_posix() (
     export PATH
 
     printf "hello\n" >before
-    mv.exe before after
+    mv before after
     [ "$(ls after)" = after ]
     [ "$(sed s/hello/world/ after | grep -x world)" = world ]
     [ "$(awk "{ print \$1 }" after)" = hello ]
@@ -25,9 +25,9 @@ smoke_posix() (
     patch -s after <change
     cmp after expected
     gzip -c after >after.gz
-    [ "$(zcat.exe after.gz)" = world ]
+    [ "$(zcat after.gz)" = world ]
     xz -c after >after.xz
-    [ "$(xzcat.exe after.xz)" = world ]
+    [ "$(xzcat after.xz)" = world ]
     unset MAGIC
     [ "$(HOME=$PWD file -b --mime-type after.gz)" = application/gzip ]
 
@@ -84,10 +84,17 @@ driver_test() {
   mv "$spaced" "$1"
 }
 
+# install_aliases: create the manifest's aliases in $OUT, as the installer does
+install_aliases() {
+  "$OUT/bin/ape-$ARCH.elf" "$OUT/bin/cosmocc-env.exe" install --no-home-loader
+  "$OUT/bin/ape-$ARCH.elf" "$OUT/bin/cosmocc-env.exe" check
+}
+
 variant=fat
 case "${1:-}" in
   --smoke-test)
     OUT=$(cd "$2" && pwd)
+    install_aliases
     smoke_posix
     driver_test "$OUT"
     exit
@@ -216,24 +223,21 @@ rm -f "$OUT"/bin/*-gcc-[0-9]* "$OUT"/bin/*-cpp "$OUT"/bin/*-strings "$OUT"/bin/*
 # Binutils contains the GCC LTO plugin. These static plugin archives have no runtime role.
 rm -f "$OUT/lib/bfd-plugins/libdep.a" "$OUT"/libexec/gcc/*/*/liblto_plugin.a
 
-# A coreutils applet or other userland alias is a relative symlink in the build.
-# Convert it after apelink so all command names share the same APE.
-for f in "$OUT"/posix/bin/*; do
-  if [ -L "$f" ]; then
-    target=${f%/*}/$(readlink "$f")
-    rm "$f"
-    ln "$target" "$f"
-  fi
-done
+# The installer program, the activation scripts and the alias manifest. The archive holds
+# regular files only: the installer creates the aliases (dist/layout.sh).
+sh "$ROOT/dist/bundle.sh" "$OUT"
 
-# Add *.exe hard links so Windows can launch the packaged executables.
-# (free in the tarball; unpackers that can't make hard links store a copy)
-for f in "$OUT"/bin/* "$OUT"/posix/bin/*; do
-  if is_ape "$f"; then
-    ln -L "$f" "$f.exe"
-  fi
-done
+# xz: BCJ filters for both architectures' code (about 7% smaller); as many threads as fit in
+# half the memory, since -9e needs several hundred MB each
+export XZ_OPT="-T0 --memlimit-compress=50% $filters --lzma2=preset=9e"
+tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cJf "$O/$archive" cosmocc
+if tar -tvf "$O/$archive" | grep '^[hl]'; then
+  echo "package: the archive holds links" >&2
+  exit 1
+fi
 
+# Test the archive's contents with their aliases, as installed.
+install_aliases
 check_pe "$OUT"
 smoke_posix
 driver_test "$OUT"
@@ -262,10 +266,6 @@ is_ape "$t/hello"
 "$OUT/bin/git" ls-remote https://github.com/git/git HEAD
 rm -rf "$t"
 
-# xz: BCJ filters for both architectures' code (about 7% smaller); as many threads as fit in
-# half the memory, since -9e needs several hundred MB each
-export XZ_OPT="-T0 --memlimit-compress=50% $filters --lzma2=preset=9e"
-tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cJf "$O/$archive" cosmocc
 if [ "$variant" = fat ]; then
   cp "$OUT/bin/bsdtar" "$O/bsdtar"
 fi
