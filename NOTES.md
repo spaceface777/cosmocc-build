@@ -1055,6 +1055,11 @@ README once the build is stable.
   `posix_spawn()` without `POSIX_SPAWN_USEVFORK` forks on Windows too, and CPython can't pass the
   flag. Signals: `os.killpg()` on Windows reaches the child itself (the shared-memory signal for
   a cosmo child, TerminateProcess for SIGKILL); there are no process groups.
+- `0003`: Cosmopolitan's default thread stack is 80 KiB (160 KiB in some modes;
+  `GetStackSize()`). From 3.14, CPython checks the C stack against the thread's real bounds,
+  and a default-stack thread failed `collections.namedtuple()` with "MemoryError: Parser stack
+  overflowed" (threads with `threading.stack_size(1 << 20)` worked). 0003 sets
+  `THREAD_STACK_SIZE` to 8 MiB, glibc's usual default, as CPython does for FreeBSD and Android.
 - `os.sysconf("SC_SEM_NSEMS_MAX")` fails with EINVAL, so `ProcessPoolExecutor` (and compileall
   `-j`) don't work. The build compiles without `-j`; the workflow uses threads only.
 - `MACHDEP=cosmo` makes `sys.platform` "cosmo" on every system, as in cosmo's own python.com, so

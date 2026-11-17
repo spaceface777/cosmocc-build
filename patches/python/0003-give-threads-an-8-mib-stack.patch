@@ -1,0 +1,17 @@
+Subject: Give threads an 8 MiB stack on Cosmopolitan
+
+--- a/Python/thread_pthread.h
++++ b/Python/thread_pthread.h
+@@ -73,6 +73,12 @@
+ #if defined(__VXWORKS__) && defined(THREAD_STACK_SIZE) && THREAD_STACK_SIZE == 0
+ #undef  THREAD_STACK_SIZE
+ #define THREAD_STACK_SIZE       0x100000
++#endif
++/* Cosmopolitan's default thread stack is 80 or 160 KiB, which trips the stack protection of
++   the parser and the interpreter after a few frames. Use glibc's usual 8 MiB. */
++#if defined(__COSMOPOLITAN__) && defined(THREAD_STACK_SIZE) && THREAD_STACK_SIZE == 0
++#undef  THREAD_STACK_SIZE
++#define THREAD_STACK_SIZE       0x800000
+ #endif
+ /* for safety, ensure a viable minimum stacksize */
+ #define THREAD_STACK_MIN        0x8000  /* 32 KiB */
