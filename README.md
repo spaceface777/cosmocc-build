@@ -58,6 +58,7 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
 | `patches/<name>/NNNN-*.patch` | ordered changes applied when the source is unpacked |
 | `lib.sh` | shared settings and helpers (download, configure, cache keys, libc/binutils/gcc recipes) |
 | `seed.sh`, `tools/*.sh`, `package.sh` | one per CI job |
+| `tests/` | driver tests that `package.sh` runs, and a comparison with the old driver script |
 
 ## How it works
 
@@ -100,8 +101,14 @@ The compiler drivers add `posix/bin` to the front of their own `PATH`.
 To use the same commands in an interactive shell, add the release's `posix/bin` to your `PATH`.
 The directory contains dash as `sh`, and `bin/` contains bash.
 
+The per-architecture drivers `<arch>-unknown-cosmo-cc` and `-c++` are a compiled program
+(`patches/cosmopolitan/cosmocross.c`), not a shell script: arguments keep their boundaries, so
+paths with spaces work, also in the toolchain's own path. The fat `cosmocc` is still upstream's
+script, which rejects arguments with spaces.
+
 On Windows, executables in `bin/` and `posix/bin/` also have `<name>.exe` hard links.
-From the release directory in Command Prompt, run a compiler wrapper with
+From the release directory in Command Prompt, run
+`bin\x86_64-unknown-cosmo-cc.exe -o hello.exe hello.c`, or the fat driver with
 `posix\bin\sh.exe bin/cosmocc -o hello.exe hello.c`.
 
 See `NOTES.md` for the reasoning behind every non-obvious step.

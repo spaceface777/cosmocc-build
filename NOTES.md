@@ -686,3 +686,97 @@ README once the build is stable.
   in the loop of 200 (the `fork()` pipe problem above). Both pass on Linux x86_64, where
   the patches change nothing. Not tested: real Windows, a full libc build, and ninja, make,
   CMake and Python with these patches.
+
+## Compiled per-architecture driver
+- `<arch>-unknown-cosmo-cc` and `-c++` are symbolic links to `cosmocross`. Upstream's
+  `cosmocross` is a `sh` script that keeps its flags in strings with spaces between them and
+  expands them unquoted. A toolchain path with a space broke every compile (`tlscc: too many
+  input arguments`), and Windows needed `sh.exe` to start the drivers.
+- `patches/cosmopolitan/cosmocross.c` replaces the script. The seed copies it into
+  cosmopolitan's `tool/build/`, whose makefile builds every `*.c` there, and installs it with
+  the other cosmo tools over the script. The symbolic links stay. Patches 0003 and 0011 no
+  longer change the script; their hunks are in the program. Patch 0006 never changed it: the
+  script's link line already has the target flags.
+- Arguments stay one array element from the command line to the child. Children start with
+  `posix_spawn()` and `POSIX_SPAWN_USEVFORK`, with no shell.
+  Without that flag, cosmo's `posix_spawn()` calls its emulated `fork()` on Windows
+  (`libc/proc/posix_spawn.c` lines 183-199: no flag → `use_vfork = false` →
+  `else if (IsWindows()) child = fork();`), whatever its comment says. With the flag it
+  calls `vfork()`, which on Windows is `sys_vfork_nt` (`libc/proc/vfork.S` lines 42-60):
+  the child shares the parent's memory until it starts the program, so nothing is copied.
+  `tlscc` uses `vfork()` itself, so it takes the same path.
+- Its directory is the directory of `argv[0]` when that has a slash, as in the script, so a
+  directory of symbolic links to the driver and the compilers is a toolchain (`tools/gcc.sh`
+  makes one). A command found through `PATH` has no directory in `argv[0]`; the program then
+  uses `GetProgramExecutableName()`. A `D:/` prefix becomes `/D/`. The target comes from the
+  command name without a `.exe` suffix, else from the executable's name. One function,
+  `Tool()`, finds every helper as `bin/<name>` or `bin/<name>.exe`.
+- `posix/bin` goes in front of `PATH` for the children, as in the script. The driver itself
+  no longer needs it: `mv` became `rename()`.
+- Response files: `@file` is expanded with libiberty's rules (quotes, backslashes, nested
+  files, 2000 at most, an unreadable file stays an argument), so flags in it are seen and
+  the driver's own flags (`-mtiny`, `-s`, ...) come out. When the command had a response
+  file, gcc gets the remaining arguments in a new temporary one, with each argument in single
+  quotes. The command line stays short, and gcc then also gives its own children response
+  files (`at_file_supplied` in `gcc/gcc.cc`). The file is removed at exit and on SIGINT,
+  SIGTERM, SIGHUP and SIGQUIT. `tlscc` reads no response files, so an x86_64 compile gets
+  them expanded on the command line.
+- Intended differences from the script (`tests/compare-driver.sh` lists the same cases):
+  - `--version`, `-dumpversion`, `-dumpmachine`, `-dumpspecs`, `-print-*`, `--print-*`,
+    `-v`, `-Wl,--version` and `-Wl,-v` without input files go to gcc with the target flags
+    (without `-include`, the CRT objects, the libraries and the `-Wl,` link flags, which gcc
+    counts as linker inputs) and return gcc's status. The script printed a fixed banner and
+    `14.1.0`, ran `gcc -v` and exited with 1, and stopped `-print-*` with "no input files".
+    `-v` with input files is an ordinary verbose compile. The script took `-v` as the last
+    argument for a query.
+  - Option values are not inputs. A header with `-o x.h.gch` is a precompiled header; the
+    script saw `x.h.gch` as an input, linked, and ran `fixupobj` on the header.
+  - `-c` without `-o` runs `fixupobj` on each object gcc writes (`foo.c` → `./foo.o`), and a
+    link without `-o` on `a.out`. The script skipped both.
+  - `-x none` resets the language, as in gcc.
+  - `--help` still shows `README.md`.
+  - `$BUILDLOG` lines quote arguments for `sh`.
+  - Known, kept: `-E` gets neither `-std` nor `normalize.inc`.
+- Item 5 of the handoff: the step after the link pads a short PE image (next section).
+- `tests/compare-driver.sh <old script> <new program>` runs 57 commands for each target through
+  both drivers in a toolchain of stubs that log their arguments. 101 of 114 runs start the
+  same commands; the 13 cases it lists differ on purpose. Run on the Mac with the release
+  39 libc (the program built by that release's `cosmocc`).
+- `tests/driver.sh <toolchain>`: both targets, with spaces in the source, build and include
+  paths: `-include`, `-imacros` and `-isystem` in a compile and link in one call, separate
+  compile and APE link, C++ with LTO, `-c` without `-o`, a response file with spaced paths,
+  a section after `.data`, and the queries. `package.sh` runs it from a toolchain directory
+  renamed to `cosmocc driver test`; the fat `cosmocc` script still rejects spaces.
+
+## Short PE images
+- Reproducer: one writable section that `ape.lds` doesn't name, e.g.
+  `__attribute__((section("mysec"))) int tab[3] = {1, 2, 3};`. Zephyr's sections after `.data`
+  do the same. ld puts it after `.data`, before the `ALIGN(COMMONPAGESIZE)` in front of
+  `.bss`. The PE header's `.data` raw size is `ADDR(.bss) - ADDR(.eh_frame)`, so it ends at
+  the page boundary; the file data end with `mysec` (0x5800c instead of 0x59000).
+- Per-architecture driver, `-o foo.com`: `objcopy -O binary` stops at the end of `mysec`, and
+  `zipcopy` appends the zip there. The file is 4084 bytes shorter than the header says.
+  Wine 10 (MiniPC) refuses it ("Bad EXE format"); padded, it runs.
+- `apelink` (the fat `cosmocc`, `package.sh`): it checks the PE header against the end of the
+  last PT_LOAD's file data, dies with "PE SizeOfRawData overlaps end of image" and writes
+  nothing.
+- Fixes, at the stage that writes the file:
+  - the driver pads its `objcopy` output with zeros up to the end of the last PE section
+    before `zipcopy`;
+  - patch 0017 makes `apelink` check against that end and write the zeros after the image.
+  - Both pad at most 65535 bytes. The gap is below the `COMMONPAGESIZE` of the `ALIGN` before
+    `.bss`, and ld keeps the common page size at or below the maximum page size (16 KiB from
+    the drivers; 64 KiB at most with other flags). The PE file and section alignment is 4096.
+    A larger gap is a broken header, which `pecheck` (and Windows) still reports.
+- Why not `ape.lds`: tested with release 39 and a changed copy of the script. An output
+  section after `.data` that only aligns the location counter (`.data.pad : { . =
+  ALIGN(COMMONPAGESIZE); }`) lands after the orphan, but ld makes it NOBITS, so the file
+  stays short. With a `BYTE(0)` in it, it is PROGBITS, but every program whose `.data`
+  already ends on a page gets a page larger. ld also moved the orphan `.rela.dyn` (empty,
+  before `.data` until then) behind the pad, so `.bss` lost its page alignment and `pecheck`
+  reported "SizeOfRawData should be multiple of FileAlignment". Orphan placement follows
+  ld's heuristics, so a linker script can't keep every such section ahead of a pad.
+- `package.sh` runs `pecheck` on every executable file of the package that has a PE header
+  (MZ, and `e_lfanew` pointing to `PE\0\0`; native arm64 APEs have no PE header), and on the
+  smoke test's outputs, including the reproducer from both drivers. `pecheck` also checks the
+  rest of the header and the import table.
