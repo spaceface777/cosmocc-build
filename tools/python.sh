@@ -37,7 +37,11 @@ build() {
   # the PGO task (a subset of the test suite; a failure stops the build) and rebuilds with the
   # profile. libgcov comes from the seed. LTO comes from $CFLAGS, not --with-lto: for GCC, that
   # adds -ffat-lto-objects, whose native code only matters to non-LTO links of a static libpython.
+  # The PGO task is upstream's whole one. A few of its tests fail for known reasons of
+  # Cosmopolitan's or of this bundle's (NOTES.md), so its status is ignored, as before CPython
+  # 3.13 made it fatal: the profile is complete either way.
   src python
+  PROFILE_TASK='-m test --pgo --timeout=$(TESTTIMEOUT) || true' \
   MACHDEP=cosmo OPT=-DNDEBUG MODULE_BUILDTYPE=static \
     py_cv_module_xxlimited=n/a py_cv_module_xxlimited_35=n/a \
     configure_ python "$SRC/python" --prefix=/zip --disable-shared \

@@ -1068,6 +1068,17 @@ README once the build is stable.
   entry as made on Unix, so `/zip` reported mode 0, `S_ISREG()` failed, and getpath and
   importlib saw only the directories ("possible namespace for .../encodings", then "failed to
   get the Python codec of the filesystem encoding"). `package.sh` sets `S_IFREG | 0644`.
+- PGO: `--enable-optimizations` with upstream's whole task (`-m test --pgo`, 43 test files), and
+  LTO from the tool flags (`--with-lto` adds `-ffat-lto-objects` for GCC). 3.13 made a failing
+  task fatal (gh-110276); `PROFILE_TASK` ends in `|| true`, as 3.12's Makefile did. Known failures,
+  all reasons of Cosmopolitan's or of the bundle's, none of the build's:
+  - `test_datetime` `IranTest_*.test_system_transitions`: Cosmopolitan's zone data is from 2022
+    (Asia/Tehran's return to +03:30 on 1978-12-31, not 1978-11-10).
+  - `test_re` `test_locale_caching`, `test_locale_compiled`: no Latin-1 locale.
+  - `test_pickle` `test_unpickle_module_race` (3 classes): its cleanup unlinks
+    `/zip/lib/python315.zip/locker.pyc` and ignores only ENOENT; Cosmopolitan raises EROFS for
+    every /zip path.
+  - `test_fstring` `test_filename_in_syntaxerror`: sets PYTHONIOENCODING, which 0001 ignores.
 - `os.sysconf("SC_SEM_NSEMS_MAX")` fails with EINVAL, so `ProcessPoolExecutor` (and compileall
   `-j`) don't work. The build compiles without `-j`; the workflow uses threads only.
 - `MACHDEP=cosmo` makes `sys.platform` "cosmo" on every system, as in cosmo's own python.com, so
