@@ -1126,8 +1126,12 @@ README once the build is stable.
   get the Python codec of the filesystem encoding"). `package.sh` sets `S_IFREG | 0644`.
 - PGO: `--enable-optimizations` with upstream's whole task (`-m test --pgo`, 43 test files), and
   LTO from the tool flags (`--with-lto` adds `-ffat-lto-objects` for GCC). 3.13 made a failing
-  task fatal (gh-110276); `PROFILE_TASK` ends in `|| true`, as 3.12's Makefile did. Known failures,
-  all reasons of Cosmopolitan's or of the bundle's, none of the build's:
+  task fatal (gh-110276). `PROFILE_TASK` tees regrtest's output to `pgo-task.log` and passes with
+  at most 3 failing tests: unique `FAIL:`/`ERROR:` lines (one test can report an ERROR from
+  several cleanups), and only with regrtest's "Total tests:" summary, which a crashed
+  interpreter doesn't print. regrtest's own "failures=" leaves out errors. Raise the limit only
+  with a known reason here. Known failures, all of Cosmopolitan's or of the bundle's, none of
+  the build's; the 3 left:
   - `test_datetime` `IranTest_*.test_system_transitions` failed with Cosmopolitan's zone data
     from 2022 (Asia/Tehran's return to +03:30 on 1978-12-31, not 1978-11-10). Fixed by the
     tzdata refresh (see "Time zone data").
