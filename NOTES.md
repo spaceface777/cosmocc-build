@@ -1002,3 +1002,79 @@ README once the build is stable.
   many input arguments`) or `TMPDIR` has spaces (it refuses). That is the driver scripts'
   argument-boundary defect, not the installer's; `test.sh` builds from a path without spaces.
 
+## Python
+- What it is for: the simulator's workflow only (qbuild, `west build -b native_sim`, `qsim build`
+  and the simulator's tests). CPython 3.12.16: Zephyr v4.5.0 needs 3.12 (`cmake/modules/
+  python.cmake`), superconfigure's port is 3.12, and 3.12 has security fixes until 2028-10.
+- The package set comes from an import log (a `sitecustomize` that wrote `sys.modules` at exit)
+  over the simulator's whole CI (145 Python processes), and from `uv pip compile` for Linux,
+  macOS and Windows, which agree. jsonschema is required: `list_boards.py`, `list_hardware.py`,
+  `list_shields.py`, `snippets.py` and west's `domains.py` import it, and board selection always
+  runs them. Not imported: psutil, the flashing and SBOM packages, requests, tzdata. docopt is
+  pykwalify's declared dependency, 20 KB, never imported.
+- rpds-py (Rust) is jsonschema's and referencing's only compiled dependency.
+  `patches/python/rpds.py` has its whole API (HashTrieMap, HashTrieSet, List, Queue, Stack) as
+  copy-on-write wrappers around dict, frozenset and tuple: an update is O(n), not O(log n), which
+  doesn't show at a registry's size. rpds-py's own tests (132) pass, and jsonschema's (7288 passed,
+  527 skipped) and referencing's (503 passed, 132 xfailed) give the same results as with rpds-py.
+- PyYAML ships its pure-Python `lib/yaml`; ruamel.yaml 0.19 no longer needs its C part. libyaml is
+  deferred. Per process, 4 parallel configures on 3 CPUs: `gen_driver_kconfig_dts.py` 1.2 s with
+  the C loader, 12.3 s pure (host Python), 8.8 s pure (this Python); `list_boards.py` 3.2, 5.1 and
+  3.5 s. That is about 8 s of CPU per application configure, and nothing in an incremental
+  build. PyYAML's sdist has only `_yaml.pyx`, so linking libyaml also needs Cython at build time.
+- Every module is static (`MODULE_BUILDTYPE=static`): the interpreter can't load shared objects.
+  Absent: `_ctypes` (no libffi), `_ssl`/`_hashlib` (hashlib uses its built-in hashes), sqlite3,
+  bz2, lzma, readline, curses, `_uuid`. The scripts only probe those in `try` blocks; the
+  simulator's `test_worlds.py` must import ctypes where it uses it.
+- The prefix is `/zip`, and `package.sh` puts the library into `bin/python`'s zip. getpath then
+  finds `/zip/lib/python3.12/os.py` with no patch, and the empty `lib-dynload` directory entry
+  is its exec_prefix landmark. Bytecode uses `--invalidation-mode unchecked-hash`: zip
+  timestamps don't match the sources', and checked bytecode would be compiled again in memory on
+  every start. The `.py` files stay, for source lines in tracebacks: the zip is 8.8 MB, about
+  3 MB of it sources, and deflate makes no difference to the xz of the archive's other files.
+- `0001`: a cosmo `main()` sets `use_environment = 0` and `user_site_directory = 0` (`-E -s`) in
+  the interpreter itself, so that PYTHONPATH, PYTHONHOME and the user's site-packages never
+  reach the bundle's scripts, and its child Pythons, whatever the caller's environment. The
+  script's directory stays first on `sys.path`; Zephyr's scripts import their neighbours.
+  `sys.executable` is `GetProgramExecutableName()`, because argv[0] can be a bare name.
+- `0002`: CPython 3.12 starts children with `posix_spawn()` only on macOS and glibc, and only
+  without `cwd`, `close_fds`, `start_new_session` and others, which the scripts all use. The
+  rest goes through `_posixsubprocess`, which uses `vfork()` only under `__linux__`, which cosmocc
+  undefines; so every start was `fork()`, which Windows emulates (item 6 of the handoff). Cosmo's
+  `vfork()` on Windows (`sys_vfork_nt`) runs the child in the parent's address space with its
+  own descriptor table, directory, creation flags and signal state until exec; on Linux it is
+  vfork, on macOS fork. The patch enables the vfork path under `__COSMOPOLITAN__`, and closes
+  descriptors with `closefrom()`, because the fallback used `opendir()`, which allocates.
+  `posix_spawn()` without `POSIX_SPAWN_USEVFORK` forks on Windows too, and CPython can't pass the
+  flag. Signals: `os.killpg()` on Windows reaches the child itself (the shared-memory signal for
+  a cosmo child, TerminateProcess for SIGKILL); there are no process groups.
+- `os.sysconf("SC_SEM_NSEMS_MAX")` fails with EINVAL, so `ProcessPoolExecutor` (and compileall
+  `-j`) don't work. The build compiles without `-j`; the workflow uses threads only.
+- `MACHDEP=cosmo` makes `sys.platform` "cosmo" on every system, as in cosmo's own python.com, so
+  that the standard library's Linux-only paths (shutil's sendfile copy, for example) stay off
+  macOS and Windows, and a script can tell that this Python starts APE files itself.
+  configure still sees a Linux system. The identity:
+
+  | | Linux | macOS | Windows |
+  |---|---|---|---|
+  | `os.name` | posix | posix | posix |
+  | `sys.platform` | cosmo | cosmo | cosmo |
+  | `platform.system()` | Linux | Darwin | Windows |
+  | `platform.machine()` | x86_64, aarch64 | arm64, x86_64 | x86_64 (also on Arm) |
+
+  `platform.system()` is the real host (cosmo's `uname()`). Paths are POSIX everywhere.
+- `bin/west` is `patches/python/launcher.c`: it finds the module by its argv[0] (without `.exe`)
+  in a table, and replaces itself with `python -P -m west` from its own directory. execv() keeps
+  argument boundaries and exit statuses; on Windows cosmo's execve hands the child to a cosmo
+  parent, or waits for it under a native one. `-P` keeps the current directory off `sys.path`.
+  The interpreter itself must not be the alias: through a link or a copy `sys.executable` names
+  the link, and west passes `sys.executable` to CMake as Zephyr's Python.
+- The scripts that start APE files through `/bin/sh` or `sh.exe` for a native Python need a
+  `sys.platform != "cosmo"` test to start them directly from this one:
+  `patches/consumers/simulator.patch` and `q_sdk.patch` (proposals; not applied anywhere).
+- Tested: the simulator's whole CI (configure, build, 47 of 47 tests) with this Python and the
+  consumer patches on Linux arm64, in the container; `tests/python.sh` there. With `MACHDEP`
+  still linux, the smoke test passed on macOS arm64, Linux x86-64 and under Wine 10, including
+  `cwd`, sessions, `killpg` with SIGINT and SIGKILL, and 100 starts from 4 threads. Not tested:
+  real Windows, a fat APE, `package.sh`'s `python_library` (the same zip and `zipcopy` steps
+  were tested by hand).
