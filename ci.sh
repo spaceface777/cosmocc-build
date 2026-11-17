@@ -5,9 +5,11 @@
 # child pipeline with only the jobs whose outputs are missing. If every output is stored, the
 # child pipeline has one placeholder job: GitLab refuses an empty one.
 #
-# Outputs are named by their path under o/, which is also the name of their job:
-#   <arch>/seed, <arch>/tools/<tool>  seed.sh and tools/<tool>.sh (arch x86_64 or aarch64)
-#   pkg/amd64, pkg/arm64, pkg/fat     package.sh --native on each runner, and package.sh
+# Outputs are named by their path under o/, and their jobs by jobname:
+#   <arch>/seed, <arch>/tools/<tool>  seed.sh and tools/<tool>.sh (arch x86_64 or aarch64), in
+#                                     jobs seed-amd64 and build-amd64: [<tool>] (or arm64)
+#   pkg/amd64, pkg/arm64, pkg/fat     package.sh --native on each runner, and package.sh, in
+#                                     jobs package-amd64, package-arm64 and package-fat
 #   release                           the tag of the release that has these packages' files
 #
 #   ci.sh plan              write the child pipeline, o/child.yml
@@ -34,7 +36,22 @@ api() {  # api [curl option...] <url>: a GitLab API request with this job's toke
   curl -fsS --retry 3 -H "JOB-TOKEN: $CI_JOB_TOKEN" "$@"
 }
 
-runner() {  # runner <job>: the tag of the runner that runs <job>
+# jobname <output>: the name of <output>'s job. GitLab shows the jobs that differ only in a
+# trailing [...] as one group, so each runner's tools form one group in the build stage.
+jobname() {
+  case $1 in
+    x86_64/*) a=amd64 ;;
+    aarch64/*) a=arm64 ;;
+    pkg/*) echo "package-${1#pkg/}"; return ;;
+    *) echo "$1"; return ;;
+  esac
+  case $1 in
+    */seed) echo "seed-$a" ;;
+    */tools/*) echo "build-$a: [${1##*/}]" ;;
+  esac
+}
+
+runner() {  # runner <output>: the tag of the runner that runs <output>'s job
   case $1 in
     x86_64/*|pkg/amd64|pkg/fat) echo image-build ;;
     *) echo image-build-arm64 ;;
@@ -107,27 +124,30 @@ store() {  # store <output>: upload o/<output>, with its .key, to the build cach
 
 # --- plan ---------------------------------------------------------------------------------------
 
-planned() {  # planned <job>: is <job> in the child pipeline?
+planned() {  # planned <output>: is <output>'s job in the child pipeline?
   case $JOBS in
     *"|$1|"*) return 0 ;;
     *) return 1 ;;
   esac
 }
 
-emit() {  # emit <job> <template> <job>...: add <job>, which needs those given jobs that are planned
-  j=$1 t=$2
+# emit <output> <template> <output>...: add <output>'s job, which needs the jobs of those given
+# outputs that are planned
+emit() {
+  x=$1 t=$2
   shift 2
   n=
   for d; do
     if planned "$d"; then
-      n="$n${n:+, }\"$d\""
+      n="$n${n:+, }\"$(jobname "$d")\""
     fi
   done
-  printf '"%s":\n  extends: %s\n  tags: [%s]\n  needs: [%s]\n' "$j" "$t" "$(runner "$j")" "$n" >>"$O/child.yml"
-  JOBS="$JOBS|$j|"
+  printf '"%s":\n  extends: %s\n  tags: [%s]\n  needs: [%s]\n  variables: {OUTPUT: "%s"}\n' \
+    "$(jobname "$x")" "$t" "$(runner "$x")" "$n" "$x" >>"$O/child.yml"
+  JOBS="$JOBS|$x|"
 }
 
-want() {  # want <output> <template> <job>...: emit <output>'s job unless <output> is stored
+want() {  # want <output> <template> <output>...: emit <output>'s job unless <output> is stored
   if ! stored "$1"; then
     emit "$@"
   fi

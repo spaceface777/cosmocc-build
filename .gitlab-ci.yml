@@ -47,11 +47,12 @@ run:
         job: plan
     strategy: depend
 
-# Templates for the child pipeline. ci.sh names each job after its output, e.g. x86_64/tools/gcc.
+# Templates for the child pipeline. ci.sh names the jobs (seed-amd64, build-arm64: [git],
+# package-fat, ...) and sets OUTPUT to the path of each job's output under o/ (x86_64/seed, ...).
 .seed:
   stage: seed
   timeout: 4h
-  script: ./ci.sh build "$CI_JOB_NAME"
+  script: ./ci.sh build "$OUTPUT"
 
 .tool:
   extends: .seed
@@ -59,7 +60,7 @@ run:
 
 .package:
   stage: package
-  script: ./ci.sh package "$CI_JOB_NAME"
+  script: ./ci.sh package "$OUTPUT"
 
 # Smoke-test the fat archive on arm64.
 .release:
