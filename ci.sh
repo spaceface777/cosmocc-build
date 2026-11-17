@@ -259,10 +259,9 @@ release() {
   python3 -I - "$V" "$PKG/cosmocc/$V" "$O/notes.md" "$@" >"$O/release.json" <<'EOF'
 import json, os, sys
 tag, url, notes, assets = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
-links = [{"name": f, "url": f"{url}/{f}", "link_type": "package"} for f in assets]
-for link in links:
-    if link["name"].startswith("install."):
-        link["direct_asset_path"] = "/" + link["name"]  # .../releases/permalink/latest/downloads/
+# direct_asset_path: each asset is also at .../-/releases/permalink/latest/downloads/<name>
+links = [{"name": f, "url": f"{url}/{f}", "link_type": "package", "direct_asset_path": f"/{f}"}
+         for f in assets]
 with open(notes) as f:
     description = f.read()
 json.dump({"tag_name": tag, "ref": os.environ["CI_COMMIT_SHA"], "name": f"cosmocc {tag} (pre-release)",
