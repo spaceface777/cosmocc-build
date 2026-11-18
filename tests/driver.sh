@@ -86,6 +86,24 @@ for a in x86_64 aarch64; do
   check "$o/cxx $a.com" "$a"
   ok "$a: C++ with LTO"
 
+  # LTO with several partitions, linked in parallel: lto-wrapper then writes a makefile that
+  # starts the compiler, whose path is the toolchain's, and runs make. Without a make on PATH,
+  # it links serially, so put the bundle's first.
+  for n in 1 2 3; do
+    printf '__attribute__((noinline)) int f%d(int x) { return x + %d; }\n' $n $n >"$d/part$n.c"
+    PATH="$bin:$PATH" "$cc" -O2 -flto -c -o "$o/part$n $a.o" "$d/part$n.c"
+  done
+  cat >"$d/parts.c" <<'EOF'
+#include <stdio.h>
+int f1(int), f2(int), f3(int);
+int main(int argc, char **argv) { printf("%d\n", f1(argc) + f2(argc) + f3(argc)); }
+EOF
+  PATH="$bin:$PATH" "$cc" -O2 -flto -c -o "$o/parts $a.o" "$d/parts.c"
+  PATH="$bin:$PATH" "$cc" -O2 -flto=4 -flto-partition=max -o "$o/parts $a.com" \
+    "$o/parts $a.o" "$o/part1 $a.o" "$o/part2 $a.o" "$o/part3 $a.o"
+  check "$o/parts $a.com" "$a" 9
+  ok "$a: LTO link with parallel partitions"
+
   # double quotes reach the compiler, also from sh -c with \" in its command, as ninja starts
   # one: on Windows each start writes the arguments into a command line (NOTES.md)
   "$cc" '-DX="1"' -DY -E -dM - </dev/null >"$o/defines $a"

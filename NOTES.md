@@ -7,8 +7,8 @@ README once the build is stable.
 - Each source's patches are a numbered series in `patches/<name>/`, applied in name order.
   Upstream work comes first, then one patch per change of ours. Other files in these
   directories are sidecars that a job uses by name; the cache key includes them.
-  The drive-letter patch is last in both series and is one file: the binutils entry is a
-  symbolic link to the GCC one.
+  The drive-letter patch is one file: the binutils entry (0002) is a symbolic link to GCC's
+  0004.
 - `patches/gcc/0001`: ahgamut/gcc `portcosmo-14.1` (8 commits on top of
   `releases/gcc-14.1.0`) cherry-picked onto `releases/gcc-16.2.0`, minus its README, as one
   patch. Keep it a plain copy of that branch; put our own GCC changes in later patches.
@@ -1307,3 +1307,24 @@ README once the build is stable.
   make) all pass except `sh`, which is release 46's dash with the old startup code: every program
   in a release needs the patch. Started from cmd (`set lower_x=1`) under CrossOver on the Mac,
   release 46's child shows `LOWER_X`.
+
+## Parallel LTRANS from a toolchain path with a space
+- For a parallel LTO link (`-flto=auto`, `-flto=N`) with more than one partition,
+  `lto-wrapper` writes a makefile with one rule per partition and runs `make -f` on it. GCC
+  16.2 quoted every argument of the rule's command in single quotes, but not the program, the
+  compiler driver's path. A toolchain in `/tmp/cosmo cc` failed:
+  `make: /tmp/cosmo: No such file or directory`, then `lto-wrapper: fatal error: make returned 2`.
+  On Windows the default installation directory, `%LOCALAPPDATA%\cosmocc`, has the user name
+  in it, which often has a space. An upstream GCC bug.
+- `patches/gcc/0005` quotes the program like the arguments, and quotes all of them correctly:
+  `'` as `'\''` for the shell, and `$` as `$$` for make, which expands the command before the
+  shell sees it. A candidate for upstream.
+- Still open: the rules' targets and prerequisites are temporary files in `TMPDIR`, and make
+  splits a target name at a space, so a `TMPDIR` with a space still breaks the link. The fat
+  `cosmocc` script already refuses such a `TMPDIR`; the per-architecture drivers do not.
+- `lto-wrapper` links serially, without the makefile, when `make --version` does not run
+  (`make_exists()`). So the test puts the bundle's `bin` first on `PATH`: `tests/driver.sh`
+  links three partitions with `-flto=4 -flto-partition=max`, from the toolchain directory with a
+  space that `package.sh` gives it. Release 46 fails it on both targets. GCC for both targets
+  built with the patches (by the release 46 toolchain, in the arm64 container) and put into a
+  copy of release 46 in `/work/cosmo cc47` passes the whole of `tests/driver.sh`.
