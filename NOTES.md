@@ -1538,3 +1538,17 @@ README once the build is stable.
   `seed.sh` lists stage1's programs in `.stage1`, and `merge()` fails if a tool does not replace
   one. `tools/gcc-*.sh` build the same files with the same `build_binutils` and `build_gcc`. Tested
   with a made-up tree: an unreplaced `bin/as` stops the merge; replaced, `.stage1` is not shipped.
+
+## Python's library zip and the release comparison
+- Pipeline 200181 (only `package.sh` changed, in a message) published release 66 although
+  nothing that ships had changed: `cosmocc.tar.xz`'s content hash differed from release 64's,
+  the native archives' did not. The one differing file was `bin/python`: of the 2580 entries of
+  its library zip, the 204 directories carried the packaging time (18:35 against 19:31).
+  `python_library` wrote the files with a fixed date, but the directories with
+  `ZipFile.write(directory)`, which takes the directory's own time. Any packaging of the fat
+  archive thus made a new release; until now one always came with real changes.
+- The directories are now written like the files: 1980-01-01, stored, with the attributes that
+  `write()` gave them (`0x41ed0010`, a 0755 directory and the MS-DOS directory flag). Tested:
+  two runs over trees whose directories have different times give the same zip, and the entries
+  match release 64's but for the date. The next packaging publishes once more, as `bin/python`
+  changes; after that, packaging without changes publishes nothing.

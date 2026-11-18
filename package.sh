@@ -162,7 +162,11 @@ with zipfile.ZipFile(out, "a", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for directory, dirs, files in os.walk(os.path.join(root, "lib", "python3.15")):
         dirs.sort()
         prefix = os.path.relpath(directory, root)
-        z.write(directory, prefix + "/")  # getpath checks the empty lib-dynload with isdir()
+        # getpath checks the empty lib-dynload with isdir(). The fixed date, as for the files: the
+        # directory's own time, the packaging time, made every packaging a different release
+        info = zipfile.ZipInfo(prefix + "/", (1980, 1, 1, 0, 0, 0))
+        info.external_attr = (stat.S_IFDIR | 0o755) << 16 | 0x10  # 0x10: MS-DOS directory
+        z.writestr(info, b"", zipfile.ZIP_STORED)
         for name in sorted(files):
             info = zipfile.ZipInfo(os.path.join(prefix, name), (1980, 1, 1, 0, 0, 0))
             info.external_attr = (stat.S_IFREG | 0o644) << 16  # /zip reports this mode
