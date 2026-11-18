@@ -1,0 +1,146 @@
+Subject: Keep the case of environment variable names on Windows
+
+--- a/libc/runtime/getdosenviron.c
++++ b/libc/runtime/getdosenviron.c
+@@ -37,25 +37,43 @@
+   return 0;
+ }
+ 
++// Names that POSIX programs and this libc look up in upper case, which
++// Windows spells otherwise (Path, SystemRoot, windir, ...). Windows
++// compares names without case, so these are the same variables.
++static const char kUpperNames[][12] = {
++    "COMSPEC",     "HOMEDRIVE",  "HOMEPATH", "PATH", "PATHEXT",
++    "SYSTEMDRIVE", "SYSTEMROOT", "TEMP",     "TMP",  "USERNAME",
++    "USERPROFILE", "WINDIR",
++};
++
++// Upper-cases the name of `var` (up to its '=') if it's in kUpperNames.
++// Other names keep their case: a POSIX program looks up `srctree` or
++// `http_proxy` as its parent set it.
++static abi void FixName(char *var) {
++  for (int i = 0; i < sizeof(kUpperNames) / sizeof(kUpperNames[0]); ++i) {
++    const char *k = kUpperNames[i];
++    int j = 0;
++    while (k[j] && ToUpper(var[j] & 255) == k[j])
++      ++j;
++    if (!k[j] && var[j] == '=') {
++      for (j = 0; k[j]; ++j)
++        var[j] = k[j];
++      return;
++    }
++  }
++}
++
+ static abi axdx_t Recode16to8(char *dst, size_t dstsize, const char16_t *src) {
+-  bool v;
+   axdx_t r;
+   uint64_t w;
+   wint_t x, y;
+-  for (v = false, r.ax = 0, r.dx = 0;;) {
++  for (r.ax = 0, r.dx = 0;;) {
+     if (!(x = src[r.dx++]))
+       break;
+     if (!IsUcs2(x)) {
+       y = src[r.dx++];
+       x = MergeUtf16(x, y);
+     }
+-    if (!v) {
+-      if (x == '=') {
+-        v = true;
+-      } else {
+-        x = ToUpper(x);
+-      }
+-    }
+     w = tpenc(x);
+     do {
+       if (r.ax + 1 < dstsize) {
+@@ -121,6 +139,7 @@
+     if (i + 1 < max)
+       envp[i++] = buf;
+     r = Recode16to8(buf, size, env);
++    FixName(buf);
+     if ((p = MemChr(buf, '=', r.ax)) && IsAlpha(p[1]) && p[2] == ':' &&
+         (p[3] == '\\' || p[3] == '/')) {
+       FixPath(p + 1);
+--- a/libc/intrin/__getenv.c
++++ b/libc/intrin/__getenv.c
+@@ -20,9 +20,15 @@
+ #include "libc/intrin/getenv.h"
+ #include "libc/intrin/kprintf.h"
+ 
++#define ToUpper(c) ((c) >= 'a' && (c) <= 'z' ? (c) - 'a' + 'A' : (c))
++
++// Finds variable `k` (a name, or `name=value`) in `p`. On Windows, names
++// match without regard to (ASCII) case, as in Windows itself: the
++// environment keeps the case that Windows gives (GetDosEnviron()).
+ __privileged optimizesize struct Env __getenv(char **p, const char *k) {
+   char *t;
+   int i, j;
++  bool nocase = IsWindows();
+   for (i = 0; (t = p[i]); ++i) {
+     for (j = 0;; ++j) {
+       if (!k[j] || k[j] == '=') {
+@@ -32,7 +38,8 @@
+           return (struct Env){t + j + 1, i};
+         break;
+       }
+-      if (k[j] != t[j]) {
++      if (k[j] != t[j] &&
++          (!nocase || ToUpper(k[j] & 255) != ToUpper(t[j] & 255))) {
+         break;
+       }
+     }
+--- a/libc/intrin/unsetenv.c
++++ b/libc/intrin/unsetenv.c
+@@ -16,13 +16,18 @@
+ │ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR             │
+ │ PERFORMANCE OF THIS SOFTWARE.                                                │
+ ╚─────────────────────────────────────────────────────────────────────────────*/
++#include "libc/dce.h"
+ #include "libc/runtime/runtime.h"
+ #include "libc/str/str.h"
+ #include "libc/sysv/errfuns.h"
+ 
++#define ToUpper(c) ((c) >= 'a' && (c) <= 'z' ? (c) - 'a' + 'A' : (c))
++
+ /**
+  * Removes environment variable.
+  *
++ * On Windows, names match without regard to case, as in getenv().
++ *
+  * @param name is non-empty environment key which can't contain `'='`
+  * @return 0 on success, or -1 w/ errno and environment is unchanged
+  * @raise EINVAL if `name` is an empty string or has a `'='` character
+@@ -41,7 +46,9 @@
+         matches = !environ[i][j] || environ[i][j] == '=';
+         break;
+       }
+-      if (name[j] != environ[i][j])
++      if (name[j] != environ[i][j] &&
++          (!IsWindows() ||
++           ToUpper(name[j] & 255) != ToUpper(environ[i][j] & 255)))
+         break;
+     }
+     if (!matches)
+--- a/libc/calls/mkntenvblock.c
++++ b/libc/calls/mkntenvblock.c
+@@ -33,12 +33,16 @@
+   int vari;
+ };
+ 
++// Windows sorts the block by name without regard to case, and a name is
++// one variable whatever its case: the environment keeps the case that
++// Windows gives (GetDosEnviron()), and a program may set `srctree` and
++// `SRCTREE`.
+ static textwindows int Compare(const char *l, const char *r) {
+   int a, b;
+   size_t i = 0;
+   for (;;) {
+-    a = l[i] & 255;
+-    b = r[i] & 255;
++    a = toupper(l[i] & 255);
++    b = toupper(r[i] & 255);
+     if (a == '=')
+       a = 0;
+     if (b == '=')

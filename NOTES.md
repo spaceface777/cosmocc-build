@@ -1276,3 +1276,34 @@ README once the build is stable.
   with `-DZ=\"2\"`, and checks the macros. Under Wine 10 (amd64 container on the Mac), with
   release 46's toolchain and the patched objects built by cosmo's make linked in, the shebang
   test passes, all of it; with release 46's libc the 7 new cases fail.
+
+## Environment variable names on Windows
+- On Windows every Zephyr configure failed in Kconfig (`$srctree, which is unset or blank`):
+  Zephyr runs `cmake -E env srctree=<dir> ... python kconfig.py`, and Kconfiglib reads
+  `os.getenv("srctree")`. A cosmo program's startup imports the Windows environment with
+  `GetDosEnviron()`, whose `Recode16to8()` upper-cased every name, so Python saw `SRCTREE`. No
+  POSIX program found a lower-case variable that its parent set (`srctree`, `http_proxy`,
+  `no_proxy`, ...).
+- Keeping every name as Windows gives it would break more than it fixes: Windows spells the
+  search path `Path`, and dash, bash and Python keep variables by exact name, so they would lose
+  `PATH`. Cygwin keeps case too and upper-cases a fixed list of names. `patches/cosmopolitan/0025`
+  does the same: names keep their case, except `COMSPEC`, `HOMEDRIVE`, `HOMEPATH`, `PATH`,
+  `PATHEXT`, `SYSTEMDRIVE`, `SYSTEMROOT`, `TEMP`, `TMP`, `USERNAME`, `USERPROFILE` and `WINDIR`
+  in any case, which become upper case: the names that POSIX programs and the libc look up, and
+  that Windows spells otherwise (`Path`, `SystemRoot`, `windir`, ...).
+- On Windows, `__getenv()` (under `getenv()`, `setenv()` and `putenv()`) and `unsetenv()` match
+  names without regard to ASCII case, as Windows does, so a C program still finds
+  `PROGRAMFILES` as `ProgramFiles`, and `setenv("SRCTREE")` replaces `srctree`. Programs that
+  keep their own tables (shells, Python's `os.environ`) see the names as they are, as under
+  Cygwin. `mkntenvblock()` compared names with their case, for sorting and for removing
+  duplicates (not without case, as the handoff assumed): with every name upper case that made no
+  difference. It now folds case, as Windows sorts the block, and keeps one of `srctree` and
+  `SRCTREE`, the later one.
+- Test: `tests/environ/environ_test.c` sets `srctree` and `Mixed_Case` and starts itself
+  (`posix_spawn()`, `fork()` + `execve()`) and `sh`; the child must see both names as set. On
+  Windows also: `getenv("SRCTREE")` finds `srctree`, `setenv()` and `unsetenv()` in another
+  case act on it, and a `Path` in the parent is `PATH` in the child. Under Wine 10 (amd64
+  container) with release 46's libc every case fails; with the patched objects (built by cosmo's
+  make) all pass except `sh`, which is release 46's dash with the old startup code: every program
+  in a release needs the patch. Started from cmd (`set lower_x=1`) under CrossOver on the Mac,
+  release 46's child shows `LOWER_X`.
