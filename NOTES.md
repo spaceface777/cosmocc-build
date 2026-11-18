@@ -1501,8 +1501,14 @@ README once the build is stable.
   `-fno-inline-functions-called-once`, which the driver adds with them: it keeps functions that
   have one caller out of line, so that they show in traces, at a cost in size and speed; a
   function inlined into its caller is traced as part of it. cosmo's own tools (`apelink`,
-  `zipobj`, ctags, ...) are built in cosmo's default mode, which has both, with their debug
-  information removed (`objcopy --strip-debug`); stage 0's stay tiny, as no package ships
+  `zipobj`, ctags, ...) are built in cosmo's default mode, which has both. It builds with `-g`,
+  but `apelink` takes only the loadable segments, the zip and the symbol tables into the APE
+  (hello world: a 1.35 MB ELF with debug sections, a 308 KB APE, the same with or without `-g`),
+  so no debug information ships. `objcopy --strip-debug` must not be used on these ELF files: it
+  moved the zip's end record more than 64 KB from the end of the file, where apelink looks
+  ("zip eocd not found in last 64kb of elf"), in pipeline 200155. Also, the default mode keeps
+  the tools' assertions, which tiny mode compiled out: `zipobj` then refused the absolute input
+  path that `dep_cacert` gave it. Stage 0's stay tiny, as no package ships
   them, and the seed compilers, which `tools/gcc*.sh` replace, are built for speed instead
 (below). `cosmocc-env.exe` gets the
   same flags through the fat `cosmocc`'s `-Xx86_64`/`-Xaarch64`.

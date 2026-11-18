@@ -23,8 +23,8 @@ that run on Linux, macOS, Windows and the BSDs, on x86_64 and arm64.
 Tool builds use `-Os -flto=auto -fno-fat-lto-objects` with patchable function entries
 (`-fpatchable-function-entry=18,16` on x86-64, `7,6` on AArch64) and Cosmopolitan's normal
 libc, not tiny mode's: every tool has `--strace` and `--ftrace`, without debug information.
-cosmo's own tools (`apelink`, `zipobj`, …) are built in its default mode, their debug
-information removed. The seed compiler build, which no package ships, uses `-Os -mtiny`
+cosmo's own tools (`apelink`, `zipobj`, …) are built in its default mode; apelink leaves its
+debug information out of the packages. The seed compiler build, which no package ships, uses `-Os -mtiny`
 without LTO.
 Cosmopolitan builds the shipped runtime libraries with its own per-mode flags, without LTO.
 The default-mode libraries retain debug information. Fat APE binaries combine architecture

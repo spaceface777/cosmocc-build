@@ -39,17 +39,14 @@ gcc16_intrinsics() {
 # headers, wrapper scripts, APE loaders, cosmo's own tools, and stub libraries. The tools are
 # built in cosmo's <mode>: optlinux for stage 0, which no package ships and only Linux runs, for
 # speed; the default mode for the seed, whose tools ship, so that they have --strace and --ftrace
-# (NOTES.md, "Tools with --strace and --ftrace"). The default mode builds with -g: the copies
-# keep their symbol tables, not the debug information.
+# (NOTES.md, "Tools with --strace and --ftrace"). The default mode builds with -g; package.sh's
+# apelink takes only the loadable segments, the zip and the symbol tables into the package, so the
+# debug information stays out of it. (objcopy --strip-debug moved the zip's end record too far
+# from the end of the file for apelink to find it.)
 install_cosmo() {
   t=$1
   d=$ARCH
   m=$2
-  nodebug() {
-    if [ "$m" = "$ARCH" ]; then  # the default mode, whose tools ship
-      "$t/bin/$ARCH-linux-cosmo-objcopy" --strip-debug "$1"
-    fi
-  }
   cp -f "$ROOT/patches/cosmopolitan/cosmocross.c" "$SRC/cosmopolitan/tool/build/"
   cosmo "$t" m=$d o/cosmocc.h.txt o/$d/ape/ape.elf $([ $ARCH != x86_64 ] || echo o/$d/ape/ape.macho)
   cosmo "$t" m=$m o/$m/third_party/ctags/ctags.dbg \
@@ -78,10 +75,8 @@ install_cosmo() {
       *) y=$x ;;
     esac
     cp -f o/$m/tool/build/$x.dbg "$t/bin/$y"
-    nodebug "$t/bin/$y"
   done
   cp -f o/$m/third_party/ctags/ctags.dbg "$t/bin/ctags"
-  nodebug "$t/bin/ctags"
   for a in aarch64 x86_64; do
     for x in addr2line ar as c++filt nm objcopy objdump readelf strip; do
       ln -sf $a-linux-cosmo-$x "$t/bin/$a-unknown-cosmo-$x"
