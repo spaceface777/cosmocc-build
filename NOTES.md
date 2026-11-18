@@ -1251,3 +1251,28 @@ README once the build is stable.
 - Wine's `for /f` finds `cmd.exe` on `PATH`, so after `--path=replace` the next `activate.bat`
   call cannot run its program there. The Wine test restores `PATH` before it goes on. Not
   checked on Windows, whose cmd should start `%COMSPEC%`.
+
+## Backslashes before a quote in Windows command lines
+- On Windows, the bundle's Ninja ran `sh -c "<compiler> -DAPP_VERSION=\"1.0.0\" -D_COSMO_SOURCE
+  ..."`, and GCC got one argument, `-DAPP_VERSION=\1.0.0 -D_COSMO_SOURCE` or similar. Linux and
+  macOS were fine. Every start of a program on Windows writes its arguments into one command line
+  (`__mkntcmdline()`), which a cosmo child splits again (`GetDosArgv()`).
+- `__mkntcmdline()` wrote a `"` inside a quoted argument as `"""`, which `GetDosArgv()` reads
+  back as one `"`, but it held back the backslashes before the `"` and wrote them after it:
+  `\"1` became `"""\1`. So sh got `-DAPP_VERSION="\1.0.0"\ -D_COSMO_SOURCE`, whose `\ ` joins
+  the next word. Any argument with `\"` was changed; `-DX="1"` alone survived. A Python model of
+  both functions (20000 random argument lists of `a`, `b`, blanks, `\` and `"`) found 3901 that
+  came back changed, none after the fix.
+- `patches/cosmopolitan/0024` writes n backslashes before a `"` as 2n+1 backslashes and the
+  `"`: Microsoft's documented rule, which `GetDosArgv()` reads back the same way. `"""` inside
+  quotes relies on undocumented behaviour that differs between msvcrt versions (not tested
+  here); it mattered only for native children. The parser is
+  unchanged. Response files that the driver writes use single quotes, which libiberty's
+  `buildargv()` reads verbatim (no backslash rules inside them): not affected.
+- Tests: `tests/shebang/shebang_test.c` gives an APE `-DX="1"`, `-DZ=\"2\" -DY`, `a\\"b`, `c\`,
+  `"`, `\\` and `""` (APE to APE, also through `fork()` + `execve()`); gives `sh -c` a command
+  with `-DX=\"1\"` that starts an APE (as Ninja does); and checks the command line that a native
+  child (`cmd.exe /c echo`) gets. `tests/driver.sh` compiles with `'-DX="1"'` and through `sh -c`
+  with `-DZ=\"2\"`, and checks the macros. Under Wine 10 (amd64 container on the Mac), with
+  release 46's toolchain and the patched objects built by cosmo's make linked in, the shebang
+  test passes, all of it; with release 46's libc the 7 new cases fail.

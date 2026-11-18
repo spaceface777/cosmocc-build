@@ -86,6 +86,15 @@ for a in x86_64 aarch64; do
   check "$o/cxx $a.com" "$a"
   ok "$a: C++ with LTO"
 
+  # double quotes reach the compiler, also from sh -c with \" in its command, as ninja starts
+  # one: on Windows each start writes the arguments into a command line (NOTES.md)
+  "$cc" '-DX="1"' -DY -E -dM - </dev/null >"$o/defines $a"
+  sh -c '"$0" -DZ=\"2\" -DW -E -dM - </dev/null' "$cc" >>"$o/defines $a"
+  for m in '#define X "1"' '#define Y 1' '#define Z "2"' '#define W 1'; do
+    grep -qxF "$m" "$o/defines $a"
+  done
+  ok "$a: arguments with double quotes"
+
   # -c without -o writes main.o into the current directory
   (cd "$o" && "$cc" @"$d/args.rsp" -c "$d/main.c" && [ -s main.o ] && rm main.o)
   ok "$a: -c without -o, flags with spaces in a response file"

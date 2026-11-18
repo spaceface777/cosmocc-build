@@ -1,0 +1,21 @@
+Subject: Write the backslashes before a quote into Windows command lines
+
+--- a/libc/calls/mkntcmdline.c
++++ b/libc/calls/mkntcmdline.c
+@@ -122,9 +122,14 @@
+       if (x == '\\') {
+         ++slashes;
+       } else if (x == '"') {
++        // n backslashes and a quote become 2n+1 backslashes and the
++        // quote, which GetDosArgv() and every msvcrt read back as n
++        // backslashes and a quote. this wrote the backslashes after
++        // the quote, so that `\"` became `"\` in the child
++        for (s = 0; s < slashes * 2 + 1; ++s)
++          APPEND(u'\\');
++        slashes = 0;
+         APPEND(u'"');
+-        APPEND(u'"');
+-        APPEND(u'"');
+       } else {
+         for (s = 0; s < slashes; ++s)
+           APPEND(u'\\');

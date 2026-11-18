@@ -329,6 +329,30 @@ int main(int argc, char *argv[]) {
   char *spawnp[] = {path, "a b", "c", 0};
   check("spawnp", SPAWNP, path, spawnp, 0, 0, want);
 
+  // double quotes and backslashes reach a cosmo child intact. on windows,
+  // each start writes the arguments into a command line (mkntcmdline),
+  // which the child parses (GetDosArgv); backslashes before a quote came
+  // out after it. one step at a time: an APE starts an APE...
+  xfmt(path, sizeof(path), "%s/%s", pdir, echo);
+  char *quoted[] = {path, "-DX=\"1\"", "-DZ=\\\"2\\\" -DY", "a\\\\\"b",
+                    "c\\", "\"", "\\\\", "\"\"", 0};
+  xfmt(want, sizeof(want),
+       "exe=%s\nargv[0]=%s\nargv[1]=-DX=\"1\"\nargv[2]=-DZ=\\\"2\\\" -DY\n"
+       "argv[3]=a\\\\\"b\nargv[4]=c\\\nargv[5]=\"\nargv[6]=\\\\\nargv[7]=\"\"\n",
+       path, path);
+  check("quotes", SPAWN, path, quoted, 0, 0, want);
+  check("quotes", VSPAWN, path, quoted, 0, 0, want);
+  check("quotes", EXECVE, path, quoted, 0, 0, want);
+  // ...sh gets a command with \" in it, as ninja and make start a compiler
+  // with -DX=\"1\", and starts an APE
+  xfmt(text, sizeof(text), "'%s' -DX=\\\"1\\\" -DY", path);
+  char *shquoted[] = {"/bin/sh", "-c", text, 0};
+  xfmt(want, sizeof(want), "exe=%s\nargv[0]=%s\nargv[1]=-DX=\"1\"\nargv[2]=-DY\n",
+       path, path);
+  for (enum How how = 0; how < NHOW; ++how)
+    if (how != SPAWNP && how != SYSTEM && how != POPEN)
+      check("sh-quotes", how, "/bin/sh", shquoted, 0, 0, want);
+
   // a missing program or interpreter is an error, except directly in
   // /bin or /usr/bin, where it's then an error if it's not on $PATH
   check_err("missing-dir", "/no-such-dir/sh", ENOENT);
@@ -415,6 +439,12 @@ int main(int argc, char *argv[]) {
   // a native child still gets `c:\...`
   char *cmd[] = {"/C/Windows/System32/cmd.exe", "/c", "echo", "/D/x/y", 0};
   check("drive-native", SPAWN, cmd[0], cmd, 0, 0, "D:\\x\\y\r\n");
+  // ...and an APE starts a native program: cmd's echo shows the command
+  // line, which every msvcrt reads back as `-DX="1"` and `a\"b`
+  char *cmdq[] = {"/C/Windows/System32/cmd.exe", "/c", "echo", "-DX=\"1\"",
+                  "a\\\"b", 0};
+  check("quotes-native", SPAWN, cmdq[0], cmdq, 0, 0,
+        "\"-DX=\\\"1\\\"\" \"a\\\\\\\"b\"\r\n");
 
   // getcwd() keeps the drive letter of the system drive, as argv does
   char cwd[PATH_MAX];
