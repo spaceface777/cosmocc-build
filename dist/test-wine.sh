@@ -80,4 +80,13 @@ r="$PWD/inst-link/Moved Tools/cosmocc"
 rm -f "$r/posix/bin/cat"; echo unrelated >"$r/posix/bin/cat"
 out=$(timeout 60 wine "$r/bin/cosmocc-env.exe" install 2>&1); rc=$?
 [ $rc != 0 ] && [ "$(cat "$r/posix/bin/cat")" = unrelated ] && ok "conflict stops install: $(printf "%s\n" "$out" | head -1 | tr -d '\r')" || bad "conflict"
+# git over HTTPS, the bundle's curl (NOTES.md, "git's curl on Windows"), if this bundle has git.
+# Not seen to pass: under Wine through Rosetta on a Mac, git dies starting a thread, and cosmo's
+# resolver finds no DNS server there.
+r="$PWD/inst-link/Moved Tools/cosmocc"
+out=$(timeout 20 wine "$r/bin/git" ls-remote https://github.com/git/git HEAD 2>&1)
+case $out in
+  *"	HEAD"*) ok "git ls-remote over https" ;;
+  *) bad "git ls-remote over https: $(printf "%s\n" "$out" | tail -3 | tr -d '\r')" ;;
+esac
 echo "$fails failures"

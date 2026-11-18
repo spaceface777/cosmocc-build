@@ -1355,3 +1355,28 @@ README once the build is stable.
   reaches the section name suggests the option is split on its way (a Zephyr or q_sdk matter).
   With this patch the build no longer depends on it. The next failure to expect with spaced
   paths is the native simulator's makefile, which uses those paths as make targets (q_sdk).
+
+## git's curl on Windows (untested)
+- On `windows-2025` and `windows-11-vs2026-arm`, the bundle's `git clone https://github.com/...`
+  failed with `Failed to connect to github.com:443 after 33 ms: Could not connect to server`;
+  it works on Linux and macOS. The bundle's CMake downloads over HTTPS on x86-64 Windows. (On
+  Windows on Arm, where the x64 bundle runs emulated, CMake fails too, with a garbage local
+  address: not addressed here.)
+- CMake's curl (cmcurl 8.20) and git's (curl 8.23, `tools/git.sh`) are configured alike for
+  sockets: `poll`, `fcntl(O_NONBLOCK)` and `SOCK_NONBLOCK`, IPv6, `getaddrinfo`, a pipe for
+  wakeups, and the same handling of `EINPROGRESS`/`EWOULDBLOCK` after `connect()`. The
+  difference: git's curl resolves names on a thread (`USE_RESOLV_THREADED`, curl's configure
+  default), and CMake's does it synchronously. curl's `configure` also enables Unix sockets,
+  which an HTTPS URL does not use.
+- Change: `--disable-threaded-resolver`, as in cmcurl. The cost: a name lookup cannot be
+  interrupted by curl's timeouts (it uses `alarm()` instead).
+- Untested on Windows, and not known to fix the failure: the only Windows here was Wine.
+  Under CrossOver (Wine on macOS, through Rosetta) cosmo programs hang in `posix_spawn()`;
+  under Wine 10 in an amd64 Debian container on the Mac (also Rosetta), release 46's git dies
+  with `rosetta error: invalid gdt selector index 5` (likely when it starts a thread), and
+  CMake's synchronous lookups fail (`Could not resolve hostname`), so neither git build could
+  connect there. Tested on Linux: git built this way (arm64 container, release 46 toolchain)
+  runs `git ls-remote https://github.com/git/git HEAD`.
+- Test: `dist/test-wine.sh` runs that `git ls-remote` under Wine when its bundle has `bin/git`
+  (the handoff's reproducer was curl on Windows); `package.sh` runs it on Linux. Check it on
+  real Windows, from PowerShell after activation, before relying on this change.
