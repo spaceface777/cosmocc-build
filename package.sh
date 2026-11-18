@@ -92,20 +92,20 @@ tracing() (
     "bin/$ARCH-linux-cosmo-gcc --version" "bin/apelink -h" "bin/zipobj -h" "posix/bin/sh -c :" \
     "bin/cosmocc-env.exe check"; do
     set -- $p
-    x=$OUT/$1
+    name=$1
     shift
-    "$x" --strace "$@" >"$t/strace" 2>&1 || true
-    "$x" --ftrace "$@" >"$t/ftrace" 2>&1 || true
+    "$OUT/$name" --strace "$@" >"$t/strace" 2>&1 || true
+    "$OUT/$name" --ftrace "$@" >"$t/ftrace" 2>&1 || true
     # kprintf colours its output even into a file
     if ! tr -d '\033' <"$t/strace" | grep -qE '^ *SYS '; then
-      echo "package: $1 --strace logs no system calls" >&2
+      echo "package: $name --strace logs no system calls" >&2
       exit 1
     fi
     if ! tr -d '\033' <"$t/ftrace" | grep -qE '^ *FUN .*[[:space:]]main$'; then
-      echo "package: $1 --ftrace does not show main by name" >&2
+      echo "package: $name --ftrace does not show main by name" >&2
       exit 1
     fi
-    echo "ok: $1"
+    echo "ok: $name"
   done
 )
 
