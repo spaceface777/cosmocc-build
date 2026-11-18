@@ -53,6 +53,32 @@ smoke_posix() (
   ' smoke "$OUT" "$ARCH"
 )
 
+# cmake_https: CMake's HTTPS downloads trust the CA bundle embedded in it, with SSL_CERT_FILE and
+# SSL_CERT_DIR unset, from a directory without a CA bundle, and with an empty SSL_CERT_DIR;
+# SSL_CERT_FILE still overrides it. Release 46's default was a path on the build machine
+# (NOTES.md, "CMake's CA bundle").
+cmake_https() (
+  log "CMake HTTPS downloads ($ARCH)"
+  t=$(mktemp -d)
+  trap 'rm -rf "$t"' EXIT
+  cd "$t" || exit
+  cat >dl.cmake <<'EOF'
+file(DOWNLOAD https://github.com/ "${CMAKE_CURRENT_LIST_DIR}/index.html" STATUS st)
+list(GET st 0 code)
+if(NOT code EQUAL 0)
+  message(FATAL_ERROR "download failed: ${st}")
+endif()
+EOF
+  mkdir certs
+  : >empty.pem
+  env -u SSL_CERT_FILE -u SSL_CERT_DIR "$OUT/bin/cmake" -P dl.cmake
+  env -u SSL_CERT_FILE SSL_CERT_DIR="$t/certs" "$OUT/bin/cmake" -P dl.cmake
+  if env -u SSL_CERT_DIR SSL_CERT_FILE="$t/empty.pem" "$OUT/bin/cmake" -P dl.cmake 2>/dev/null; then
+    echo "package: cmake ignores SSL_CERT_FILE" >&2
+    exit 1
+  fi
+)
+
 # is_pe <file>: does an MZ header point to a PE header (an x86_64 slice)?
 is_pe() {
   [ "$(head -c2 "$1")" = MZ ] || return 1
@@ -125,6 +151,7 @@ case "${1:-}" in
     smoke_posix
     driver_test "$OUT"
     sh "$ROOT/tests/python.sh" "$OUT"
+    cmake_https
     exit
     ;;
   --native) variant=native ;;
@@ -358,6 +385,7 @@ is_ape "$t/hello"
 )
 "$OUT/bin/git" ls-remote https://github.com/git/git HEAD
 rm -rf "$t"
+cmake_https
 
 if [ "$variant" = fat ]; then
   cp "$OUT/bin/bsdtar" "$O/bsdtar"

@@ -9,11 +9,14 @@ build() {
   dep_openssl
   dep_cacert
 
-  # CA certificates: $SSL_CERT_FILE/DIR, then the usual Linux system bundles, then the one
-  # embedded by cacert.o (instead of whatever path the build host happens to have)
+  # CA certificates: $SSL_CERT_FILE, then $SSL_CERT_DIR (cmCurlSetCAInfo), then curl's default:
+  # the bundle that cacert.o embeds. CMake declares CURL_CA_BUNDLE as a FILEPATH cache entry
+  # and makes a relative value absolute against the current directory, so give the absolute
+  # path, with its type. cmcurl's "none" and CURL_CA_FALLBACK are inside an if(0) in CMake's
+  # build: they do nothing (NOTES.md, "CMake's CA bundle").
   src cmake
   cmake_ "$SRC/cmake" -DBUILD_TESTING=OFF -DCMAKE_USE_OPENSSL=ON -DOPENSSL_ROOT_DIR="$D" \
-    -DCURL_CA_BUNDLE=none -DCURL_CA_PATH=none -DCURL_CA_FALLBACK=ON \
+    -DCURL_CA_BUNDLE:FILEPATH=/zip/usr/share/ssl/cert.pem \
     -DCMAKE_EXE_LINKER_FLAGS="$LDFLAGS $D/cacert.o"
   make install
 }

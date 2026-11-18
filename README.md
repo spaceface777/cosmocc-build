@@ -102,7 +102,7 @@ silently go stale.
 
 **CA certificates**: OpenSSL (in cmake and git) defaults to Mozilla's CA bundle, embedded in
 the programs that need it (`/zip/usr/share/ssl/cert.pem`, from `sources.txt`'s `cacert`).
-`SSL_CERT_FILE`/`SSL_CERT_DIR` override it; cmake also prefers the usual Linux system bundles.
+`SSL_CERT_FILE`/`SSL_CERT_DIR` override it.
 
 **PGO / coverage**: `-fprofile-generate`, `-fprofile-use`, `--coverage` & co. work with
 `cosmocc` and the cross compilers in every archive. Each `gcc-<target>` job builds that target's

@@ -274,8 +274,8 @@ README once the build is stable.
 - CA certificates: OpenSSL's --openssldir is /zip/usr/share/ssl, i.e. a cosmo binary's own zip.
   cacert.o (zipobj of curl's dated cacert-*.pem) is linked into just the programs that use TLS:
   git's curl users (via CURL_LDFLAGS) and cmake/ctest/cpack. curl is built without a CA path
-  (--with-ca-fallback = OpenSSL's default); cmake's own lookup checks $SSL_CERT_FILE/DIR and Linux
-  system bundles first. Verified: a cosmocc program linked with a zipobj object reads
+  (--with-ca-fallback = OpenSSL's default); cmake checks $SSL_CERT_FILE, then $SSL_CERT_DIR, then
+  uses curl's default (see "CMake's CA bundle"). Verified: a cosmocc program linked with a zipobj object reads
   /zip/<name>, also with LTO, and apelink carries zip assets into the fat APE.
 - bsdtar instead of 7-Zip as the "can unpack anything" tool: superconfigure's 7-Zip port is a
   710-line patch over ~30 files, its libarchive port 23 lines (and maybe not needed anymore).
@@ -1183,3 +1183,31 @@ README once the build is stable.
   `cwd`, sessions, `killpg` with SIGINT and SIGKILL, and 100 starts from 4 threads. Not tested:
   real Windows, a fat APE, `package.sh`'s `python_library` (the same zip and `zipcopy` steps
   were tested by hand).
+
+## CMake's CA bundle
+- Release 46's CMake failed every HTTPS download (`file(DOWNLOAD)`, `FetchContent`) with
+  status 77, "Problem with the SSL CA cert", unless `SSL_CERT_FILE`, `SSL_CERT_DIR` or
+  `CMAKE_TLS_CAINFO` named a bundle: curl's compiled-in CA file was
+  `/builds/.../o/<arch>/build/openssl/none`. On macOS, and also on Linux with the
+  distribution's bundle installed (Debian's `ca-certificates`, checked in the container).
+- Cause: `tools/cmake.sh` passed `-DCURL_CA_BUNDLE=none -DCURL_CA_PATH=none
+  -DCURL_CA_FALLBACK=ON` without a type. CMake's own build declares them in
+  `Source/Modules/CMakeBuildUtilities.cmake` as `FILEPATH` and `PATH` cache entries, and CMake
+  then makes an untyped relative value absolute against the current directory: `$B/openssl`,
+  where `dep_openssl` left `cmake_`. cmcurl's handling of `none` and `auto`, and its
+  `CURL_CA_FALLBACK`, are inside an `if(0) # XXX(cmake)` block in CMake's build: `none` was
+  never special, and the fallback never reached `curl_config.h`. So `-DCURL_CA_BUNDLE:STRING=none`
+  would have compiled in the relative file name `none`.
+- `cmCurl.cxx` checks the Linux system bundles only if `CURL_CA_BUNDLE` and `CURL_CA_PATH` are
+  not defined (`CMAKE_FIND_CAFILE`); with either one defined, that code is not compiled. The
+  old README and these notes said cmake prefers the system bundles: it never did.
+- Fix: `-DCURL_CA_BUNDLE:FILEPATH=/zip/usr/share/ssl/cert.pem`, the bundle that `cacert.o`
+  embeds and OpenSSL's default too. `cmCurlSetCAInfo()` still tries `TLS_CAINFO` and
+  `CMAKE_TLS_CAINFO`, then `SSL_CERT_FILE`, then `SSL_CERT_DIR` (as `CURLOPT_CAPATH`, with the
+  embedded file still the CA file), before curl's default. git's curl already used the embedded
+  bundle (OpenSSL's default, `--with-ca-fallback`), so both now behave the same.
+- Test: `package.sh` (`cmake_https`, also in `--smoke-test`) downloads from GitHub with
+  `SSL_CERT_FILE` and `SSL_CERT_DIR` unset, and with an empty `SSL_CERT_DIR`, from a directory
+  with no bundle, and checks that an empty `SSL_CERT_FILE` makes it fail. Release 46 fails the
+  first case on macOS and in the Linux container; CMake built with the fix (by the release 46
+  toolchain, in the arm64 container) passes all three on Linux, and on macOS as an APE.
