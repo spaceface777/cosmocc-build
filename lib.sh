@@ -322,5 +322,6 @@ dep_openssl() {
 # /zip/usr/share/ssl/cert.pem in every program it's linked into
 dep_cacert() {
   src cacert
-  "$SEED/bin/zipobj" -a $ARCH -N usr/share/ssl/cert.pem -o "$D/cacert.o" "$SRC"/cacert/*.pem
+  # zipobj takes relative input paths (-N only names the entry): its default-mode build checks
+  (cd "$SRC/cacert" && "$SEED/bin/zipobj" -a $ARCH -N usr/share/ssl/cert.pem -o "$D/cacert.o" *.pem)
 }
