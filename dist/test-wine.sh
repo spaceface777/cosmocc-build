@@ -41,8 +41,16 @@ echo PATH2=%PATH%
 call "$w\\activate.bat" deactivate
 if "%PATH%"=="%OLDPATH%" (echo RESTORED) else (echo NOT-RESTORED %PATH%)
 echo PYTHONHOME=[%PYTHONHOME%] TOOLCHAIN=[%COSMOCC_TOOLCHAIN_PATH%] SAVED=[%_COSMOCC_SAVED%]
+call "$w\\activate.bat" --bogus
+echo BOGUS=%ERRORLEVEL%
+if "%PATH%"=="%OLDPATH%" (echo BOGUS-KEPT-PATH) else (echo BOGUS-CHANGED-PATH %PATH%)
 call "$w\\activate.bat" --path=replace
 echo REPLACED=%PATH%
+rem Wine's for /f finds cmd.exe on PATH, which now has only the bundle
+set "PATH=%OLDPATH%"
+call "$w\\activate.bat" deactivate
+call "$w\\activate.bat" --path replace
+echo REPLACED2=%PATH%
 EOF
   out=$(timeout 300 wine cmd /c "$(winepath -w "$r/../t.bat")" 2>&1 | tr -d '\r')
   printf "%s\n" "$out" | sed 's/^/     /'
@@ -52,9 +60,15 @@ EOF
   esac
   p1=$(printf "%s\n" "$out" | sed -n 's/^PATH=//p'); p2=$(printf "%s\n" "$out" | sed -n 's/^PATH2=//p')
   [ "$p1" = "$p2" ] && ok "$mode: repeated activation keeps PATH" || bad "$mode: repeated activation changed PATH"
-  case $(printf "%s\n" "$out" | sed -n 's/^REPLACED=//p') in
-    "$w\\bin;$w\\posix\\bin") ok "$mode: --path=replace" ;;
-    *) bad "$mode: --path=replace" ;;
+  for v in REPLACED REPLACED2; do
+    case $(printf "%s\n" "$out" | sed -n "s/^$v=//p") in
+      "$w\\bin;$w\\posix\\bin") ok "$mode: --path=replace ($v)" ;;
+      *) bad "$mode: --path=replace ($v)" ;;
+    esac
+  done
+  case $out in
+    *BOGUS=1*BOGUS-KEPT-PATH*) ok "$mode: a failed activation fails" ;;
+    *) bad "$mode: a failed activation fails" ;;
   esac
   # relocation of the whole directory
   mv "$d" "$PWD/inst-$mode/Moved Tools"

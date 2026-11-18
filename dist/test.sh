@@ -161,6 +161,18 @@ done
 check "--path=replace leaves only the bundle" clean bash -c '
   . "$1/activate" --path=replace
   [ "$PATH" = "$1/bin:$1/posix/bin" ] && uname -s && cosmocc_deactivate && [ "$PATH" = /usr/bin:/bin ]' sh "$I"
+# cmd's for /f in activate.bat splits --path=replace at the "=" (test-wine.sh runs cmd)
+check "--path replace, as two words" clean bash -c '
+  . "$1/activate" --path replace
+  [ "$PATH" = "$1/bin:$1/posix/bin" ] && cosmocc_deactivate && [ "$PATH" = /usr/bin:/bin ] &&
+  [ "$("$1/bin/ape" "$1/bin/cosmocc-env.exe" run --path replace sh -c "echo \$PATH")" = \
+    "$1/bin:$1/posix/bin" ]' sh "$I"
+check "cmd activation ends with the line that activate.bat checks" clean sh -c '
+  "$1/bin/ape" "$1/bin/cosmocc-env.exe" activate cmd --path replace >"$2" &&
+  [ "$(tail -1 "$2")" = "set \"_COSMOCC_ACTIVATED=1\"" ] &&
+  ! "$1/bin/ape" "$1/bin/cosmocc-env.exe" activate cmd --path >"$2" 2>/dev/null && [ ! -s "$2" ] &&
+  ! "$1/bin/ape" "$1/bin/cosmocc-env.exe" activate cmd --bogus >"$2" 2>/dev/null && [ ! -s "$2" ]' \
+  sh "$I" "$W/cmd-out"
 check "run sets the environment for one command" clean sh -c '
   out=$("$1/bin/ape" "$1/bin/cosmocc-env.exe" run --path=replace sh -c "echo \$PATH \$COSMOCC_ACTIVE")
   [ "$out" = "$1/bin:$1/posix/bin $1" ] && [ -z "${COSMOCC_ACTIVE:-}" ]' sh "$I"

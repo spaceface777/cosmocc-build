@@ -165,7 +165,8 @@ host's own shell:
 | PowerShell | `. DIR\activate.ps1` | `cosmocc_deactivate` |
 
 By default the bundle's `bin` and `posix/bin` come before the host's `PATH`. With
-`--path=replace`, `PATH` holds only the bundle's directories (CI uses this). Activation also
+`--path=replace` (or `--path replace`), `PATH` holds only the bundle's directories (CI uses
+this). In cmd, a failed activation changes nothing and `activate.bat` exits with status 1. Activation also
 sets `COSMOCC_ACTIVE` and `COSMOCC_TOOLCHAIN_PATH` to the bundle, sets `PYTHONNOUSERSITE=1`, and
 unsets `PYTHONHOME` and `PYTHONPATH`. `DIR/bin/cosmocc-env.exe run [--path=...] command ...`
 sets the same environment for one command.

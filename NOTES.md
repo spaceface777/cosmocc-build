@@ -1231,3 +1231,23 @@ README once the build is stable.
   must fail and name `--bsdtar FILE`, and with `--bsdtar` (the archive's `bin/bsdtar`, without
   its execute bit) the installation must pass `check`. Passes on macOS 27.2 (with the installed
   loader on `PATH`).
+
+## activate.bat options and failures
+- From cmd, `call activate.bat --path=replace` printed `cosmocc-env: unknown option --path`
+  and left the window unactivated: a build then used the host's tools without a word.
+  `activate.bat` runs the program in `for /f`, whose command cmd splits at `=`, `,` and `;`, so
+  the program got `--path` and `replace`. Quoting the argument breaks the `for /f` command line
+  instead. Seen on real Windows (the simulator's CI); Wine's cmd keeps the `=`.
+- `cosmocc-env.exe` reads `--path MODE` as `--path=MODE`, for every shell and for `run`; the
+  POSIX `activate` script too. fish and PowerShell pass their arguments on as they are.
+- `for /f` also hides the program's exit status. The cmd activation's last line now sets
+  `_COSMOCC_ACTIVATED`; `activate.bat` clears it first, and without it after the loop exits
+  with status 1 (the program has printed why), then clears it.
+- Tests: `dist/test.sh` checks `--path replace` in `activate` and `run`, that a cmd activation
+  ends with that line, and that `--bogus` or a `--path` without a mode prints nothing to stdout
+  and fails. `dist/test-wine.sh` runs `activate.bat --path replace` and `--bogus` in cmd: the
+  second must leave `PATH` as it was and set `ERRORLEVEL` 1. Under Wine 10 (Debian trixie
+  amd64 container on the Mac, through Rosetta) the new files pass; release 46's fail both cases.
+- Wine's `for /f` finds `cmd.exe` on `PATH`, so after `--path=replace` the next `activate.bat`
+  call cannot run its program there. The Wine test restores `PATH` before it goes on. Not
+  checked on Windows, whose cmd should start `%COMSPEC%`.

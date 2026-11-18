@@ -25,9 +25,11 @@ if [ -n "$_cosmocc_root" ]; then
     *) _cosmocc_root=. ;;
   esac
   _cosmocc_root=$(cd "$_cosmocc_root" && pwd -P)
-  # Only our own option: without arguments, bash passes the caller's.
+  # Only our own option: without arguments, bash passes the caller's. As in cmd (activate.bat),
+  # --path MODE is the same as --path=MODE.
   case ${1:-} in
     --path=*) _cosmocc_mode=$1 ;;
+    --path) _cosmocc_mode=--path=${2:-} ;;
     *) _cosmocc_mode=--path=prepend ;;
   esac
   # Start the program through the installed loader: before activation, no ape is on PATH.

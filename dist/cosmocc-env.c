@@ -7,6 +7,9 @@
 //   cosmocc-env.exe deactivate sh|fish|cmd|pwsh
 //   cosmocc-env.exe run [--path=prepend|replace] [--] command [argument...]
 //
+// --path MODE (two words) is the same as --path=MODE: cmd's for /f, which activate.bat runs the
+// program in, splits an argument at "=".
+//
 // The bundle root is the parent of this program's directory. `install` is the only command
 // that writes. It writes the aliases of share/cosmocc/aliases, bin/ape (Unix), the user's
 // $HOME/.ape-<version> if absent (Unix), and the stamp share/cosmocc/installed.
@@ -53,6 +56,9 @@ static const struct var {
 #define SAVED_MARK "_COSMOCC_SAVED"
 #define OLD_PREFIX "_COSMOCC_OLD_"
 #define UNSET_LIST "_COSMOCC_UNSET"
+// The last line of a cmd activation sets it: for /f hides the program's exit status, so
+// activate.bat tells a failed activation by its absence, and then unsets it.
+#define CMD_DONE "_COSMOCC_ACTIVATED"
 
 static const char *prog = "cosmocc-env";
 static char root[PATH_MAX];
@@ -795,6 +801,8 @@ static int activate(enum shell sh, int argc, char **argv) {
   for (i = 0; i < argc; ++i) {
     if (!strncmp(argv[i], "--path=", 7)) {
       mode = argv[i] + 7;
+    } else if (!strcmp(argv[i], "--path") && i + 1 < argc) {
+      mode = argv[++i];
     } else if (sh == RUN) {  // the command starts here
       i += !strcmp(argv[i], "--");
       break;
@@ -836,6 +844,8 @@ static int activate(enum shell sh, int argc, char **argv) {
     die("%s: %s", argv[i], strerror(errno));
   }
   deactivate_function(sh, &o);
+  if (sh == CMD)
+    set(sh, CMD_DONE, "1");
   return 0;
 }
 
