@@ -1,0 +1,53 @@
+Subject: Quote ELF section names that GAS would end early
+
+diff --git a/gcc/varasm.cc b/gcc/varasm.cc
+--- a/gcc/varasm.cc
++++ b/gcc/varasm.cc
+@@ -7200,6 +7200,25 @@
+ #define TLS_SECTION_ASM_FLAG 'T'
+ #endif
+ 
++/* Write the section NAME for a .section directive.  GAS ends an unquoted
++   name at a blank, a comma or a semicolon, and a comment character also ends
++   the line; a name from the program (the section attribute, built from
++   __FILE__ for example) can contain any of them.  Quote every name with a
++   character other than letters, digits, '.', '_', '$' and '-': GAS reads a
++   quoted name as a C string and puts it into the object unchanged.  */
++
++static void
++output_elf_section_name (const char *name)
++{
++  for (const char *p = name; *p; p++)
++    if (!ISALNUM (*p) && !strchr ("._$-", *p))
++      {
++	output_quoted_string (asm_out_file, name);
++	return;
++      }
++  fputs (name, asm_out_file);
++}
++
+ void
+ default_elf_asm_named_section (const char *name, unsigned int flags,
+ 			       tree decl)
+@@ -7215,7 +7234,9 @@
+       && !(flags & (SECTION_RETAIN | SECTION_LINK_ORDER))
+       && (flags & SECTION_DECLARED))
+     {
+-      fprintf (asm_out_file, "\t.section\t%s\n", name);
++      fputs ("\t.section\t", asm_out_file);
++      output_elf_section_name (name);
++      putc ('\n', asm_out_file);
+       return;
+     }
+ 
+@@ -7256,7 +7277,9 @@
+       *f = '\0';
+     }
+ 
+-  fprintf (asm_out_file, "\t.section\t%s,\"%s\"", name, flagchars);
++  fputs ("\t.section\t", asm_out_file);
++  output_elf_section_name (name);
++  fprintf (asm_out_file, ",\"%s\"", flagchars);
+ 
+   /* default_section_type_flags (above) knows which flags need special
+      handling here, and sets NOTYPE when none of these apply so that the

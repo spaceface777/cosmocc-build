@@ -1328,3 +1328,30 @@ README once the build is stable.
   space that `package.sh` gives it. Release 46 fails it on both targets. GCC for both targets
   built with the patches (by the release 46 toolchain, in the arm64 container) and put into a
   copy of release 46 in `/work/cosmo cc47` passes the whole of `tests/driver.sh`.
+
+## Section names with spaces
+- The simulator's applet link failed when Zephyr or the application was in a directory with a
+  space: `Error: junk at end of line, first unrecognized character is 's'` from the LTRANS
+  step. Zephyr's `include/zephyr/toolchain/gcc.h` builds section names from `__FILE__`
+  (`___in_section_unique`). GCC wrote `.section <name>,...` without quotes, and GAS ends an
+  unquoted name at a blank, `,` or `;`; a comment character (`#` on x86) ends the line. GAS
+  reads a quoted name as a C string. Without LTO the compile fails the same way, on both
+  targets (checked with release 46), in the assembler.
+- `patches/gcc/0006` makes `default_elf_asm_named_section()` (the hook of both cosmo targets,
+  through `elfos.h`) quote a name that has a character other than letters, digits, `.`, `_`,
+  `$` and `-`, with GCC's `output_quoted_string()`: `"` and `\` escaped, other unprintable
+  bytes in octal. Also in the short form that switches back to a declared section. Names that
+  GCC makes itself (`.text.foo`, `.rodata.str1.1`, `.gnu.lto_*`) stay as they were. The
+  object file gets the name unchanged, so linker scripts match it as before. Not changed:
+  x86's `__mcount_loc` with a user-given `-mrecord-mcount` section, and the Solaris hooks. An
+  upstream GCC bug; a candidate for upstream.
+- `tests/driver.sh` compiles a file in its spaced source directory with
+  `section(".x." __FILE__ ".1")` and `section(".y. a,b;c#d\"e\\f")`, without and with `-flto`,
+  links and runs both, and checks both names in the object with `objdump -h`. Release 46
+  fails it on both targets; with the patch both pass, x86_64 too, whose compiles go through
+  `tlscc`'s rewrite of the assembly (the same toolchain as in "Parallel LTRANS ...").
+- Not checked: whether Zephyr's `-fmacro-prefix-map=<dir>=ZEPHYR_BASE` reaches GCC whole.
+  It should remove the directory from `__FILE__` for Zephyr's own files, so a space that still
+  reaches the section name suggests the option is split on its way (a Zephyr or q_sdk matter).
+  With this patch the build no longer depends on it. The next failure to expect with spaced
+  paths is the native simulator's makefile, which uses those paths as make targets (q_sdk).

@@ -41,6 +41,13 @@ cat >"$d/orphan.c" <<'EOF'
 __attribute__((section("mysec"), used)) int tab[3] = {1, 2, 3};
 int main(void) { printf("%d\n", tab[1]); return tab[1] != 2; }
 EOF
+# GCC wrote section names without quotes, and GAS ends one at a blank (NOTES.md)
+cat >"$d/sections.c" <<'EOF'
+#include <stdio.h>
+__attribute__((section(".x." __FILE__ ".1"), used)) int x = 1;
+__attribute__((section(".y. a,b;c#d\"e\\f"), used)) int y = 2;
+int main(void) { printf("%d\n", x + y); return x + y != 3; }
+EOF
 cat >"$d/args.rsp" <<EOF
 -include '$d/inc dir/pre.h'
 "-imacros" "$d/inc dir/mac.h"
@@ -103,6 +110,18 @@ EOF
     "$o/parts $a.o" "$o/part1 $a.o" "$o/part2 $a.o" "$o/part3 $a.o"
   check "$o/parts $a.com" "$a" 9
   ok "$a: LTO link with parallel partitions"
+
+  # section names with a space (from __FILE__, as Zephyr builds them) and other characters
+  # that end an unquoted name in GAS; with LTO, code generation is in the LTRANS step
+  for lto in "" -flto; do
+    "$cc" -O2 $lto -c -o "$o/sections$lto $a.o" "$d/sections.c"
+    "$cc" -O2 $lto -o "$o/sections$lto $a.com" "$o/sections$lto $a.o"
+    check "$o/sections$lto $a.com" "$a" 3
+  done
+  "$bin/$a-linux-cosmo-objdump" -h "$o/sections $a.o" >"$o/sections.txt"
+  grep -qF ".x.$d/sections.c.1" "$o/sections.txt"
+  grep -qF '.y. a,b;c#d"e\f' "$o/sections.txt"
+  ok "$a: section names with blanks, commas, quotes and comment characters"
 
   # double quotes reach the compiler, also from sh -c with \" in its command, as ninja starts
   # one: on Windows each start writes the arguments into a command line (NOTES.md)
