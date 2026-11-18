@@ -15,9 +15,16 @@ BOOT=$SRC/cosmocc   # bootstrap toolchain: cosmocc 4.0.2 (fat APE, runs anywhere
 SEED=$O/$ARCH/seed  # stage1 toolchain: GCC 16 + new libc, in cosmocc layout
 LTO="-flto=auto -fno-fat-lto-objects"  # tool objects are linked with LTO; no native fallback needed
 
-# Tool executables and seed compilers use tiny mode: -Os with no debug information.
-# Shipped runtime libraries use their own per-mode flags; default mode keeps -g.
+# Tool executables use -Os with cosmo's normal libc, not tiny mode's, so that they have --strace,
+# and with patchable function entries, which the driver leaves out at -Os, so that they have
+# --ftrace (NOTES.md, "Tools with --strace and --ftrace"). The seed compilers, which no package
+# ships, keep tiny mode. Shipped runtime libraries use their own per-mode flags; default mode
+# keeps -g.
 TINY="-Os -mtiny"
+case $ARCH in
+  x86_64) TOOLFLAGS="-Os -fpatchable-function-entry=18,16" ;;
+  *) TOOLFLAGS="-Os -fpatchable-function-entry=7,6" ;;
+esac
 
 # make -s: CI logs are capped at 4 MB, so show warnings, errors and progress, not every command
 export LC_ALL=C SOURCE_DATE_EPOCH=0 MAKEINFO=true
@@ -291,7 +298,7 @@ tool() {
   mkdir -p "$D"
 
   toolchain "$SEED"
-  export CFLAGS="$TINY $LTO" CXXFLAGS="$TINY $LTO" LDFLAGS="$TINY $LTO -L$D/lib"
+  export CFLAGS="$TOOLFLAGS $LTO" CXXFLAGS="$TOOLFLAGS $LTO" LDFLAGS="$TOOLFLAGS $LTO -L$D/lib"
   export CPPFLAGS="-I$D/include" PKG_CONFIG_PATH="$D/lib/pkgconfig" PKG_CONFIG_LIBDIR="$D/lib/pkgconfig"
 
   log "$T ($ARCH)"

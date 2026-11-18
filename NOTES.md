@@ -1489,3 +1489,32 @@ README once the build is stable.
   `x86_64-*-*gnu*` targets. Not handled: more vectorization at `-O2` (unknown trip counts in GCC
   15, uncounted and early-break loops in GCC 16), which can expose undefined behaviour such as
   reading past a buffer's end; AArch64's first scheduling pass is off at `-O2` (GCC 15).
+
+## Tools with --strace and --ftrace
+- The tools were built with `-Os -mtiny`, whose libc leaves out `--strace` (no `-DSYSDEBUG`),
+  and at `-Os` the driver adds no patchable function entries, which `--ftrace` needs
+  (`cosmocross.c`: "support --ftrace unless optimizing for size"). The executables also shipped
+  without symbol tables (`apelink -s`), so `--ftrace` and backtraces could not name functions.
+  Diagnosing the Windows connect failure (above) took a CMake rebuilt with the normal libc.
+- `lib.sh` now builds every tool with `-Os` and the normal libc, plus
+  `-fpatchable-function-entry=18,16` (x86-64) or `7,6` (AArch64), the driver's own values. Not
+  `-fno-inline-functions-called-once`, which the driver adds with them: it keeps functions that
+  have one caller out of line, so that they show in traces, at a cost in size and speed; a
+  function inlined into its caller is traced as part of it. cosmo's own tools (`apelink`,
+  `zipobj`, ctags, ...) are built in cosmo's default mode, which has both, with their debug
+  information removed (`objcopy --strip-debug`); stage 0's stay tiny, as no package ships
+  them, and so do the seed compilers, which `tools/gcc*.sh` replace. `cosmocc-env.exe` gets the
+  same flags through the fat `cosmocc`'s `-Xx86_64`/`-Xaarch64`.
+- The executables ship with their symbol tables, for now; `symtabs.tar.xz` is still made, from
+  the same apelink output. apelink embeds them only into programs that link the zip file system
+  (`__zipos_get`), which the normal libc does: a hello world built `-Os` without `-mtiny` has
+  `.symtab.arm64` and `--ftrace` shows `main`.
+- Sizes, x86-64, measured on release 54: the normal libc adds about 190 KB to an executable
+  (hello world 225 KB → 414 KB); patchable entries add 18 bytes per function on x86-64 and 28 on
+  AArch64 (CMake has about 50,800 symbols: ≤ 0.9 and 1.4 MB); CMake's symbol tables are 6.5 MB
+  raw per slice, about 1.0 MB each DEFLATEd in its zip, and all 93 shipped executables' about
+  39 MB. Fat CMake goes from 23.9 MB to roughly 28.5 MB.
+- Test: `package.sh` (`tracing`, also in `--smoke-test`) runs one program of each kind (CMake,
+  ninja, make, git, Python, bash, clang-format, gcc, apelink, zipobj, dash, cosmocc-env.exe) with
+  `--strace`, which must log system calls, and `--ftrace`, which must show `main` by name.
+  Release 54's `cosmocc-env.exe` fails both; one built with these flags passes (46 system calls).

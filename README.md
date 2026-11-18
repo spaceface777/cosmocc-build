@@ -20,14 +20,18 @@ that run on Linux, macOS, Windows and the BSDs, on x86_64 and arm64.
 | POSIX userland | | GNU coreutils 9.4, dash 0.5.12, sed 4.9, grep 3.11, gawk 5.3.2, diffutils 3.10, findutils 4.10.0, patch 2.8, gzip 1.13, xz 5.8.4, file 5.46 |
 | clang-format | 22.1.8      | also installed as `clang-format-22`. cosmocc 4.0.2's `libexec/clang` (`-mclang`) is intentionally dropped |
 
-Tool builds use `-Os -mtiny -flto=auto -fno-fat-lto-objects`. Tiny mode reduces size and
-omits debug information. The seed compiler build uses `-Os -mtiny` without LTO.
+Tool builds use `-Os -flto=auto -fno-fat-lto-objects` with patchable function entries
+(`-fpatchable-function-entry=18,16` on x86-64, `7,6` on AArch64) and Cosmopolitan's normal
+libc, not tiny mode's: every tool has `--strace` and `--ftrace`, without debug information.
+cosmo's own tools (`apelink`, `zipobj`, …) are built in its default mode, their debug
+information removed. The seed compiler build, which no package ships, uses `-Os -mtiny`
+without LTO.
 Cosmopolitan builds the shipped runtime libraries with its own per-mode flags, without LTO.
 The default-mode libraries retain debug information. Fat APE binaries combine architecture
 slices and are independent of the fat/slim LTO object format.
-The executables carry no symbol tables, which only symbolize backtraces and `--ftrace`. The
-release asset `symtabs.tar.xz` has them for all three archives, as
-`symtabs/<file>/symtab.{amd64,arm64}`: the `.symtab.<arch>` zip assets that apelink would embed.
+The executables carry their symbol tables, which name the functions in backtraces and in
+`--ftrace` output. The release asset `symtabs.tar.xz` also has them for all three archives, as
+`symtabs/<file>/symtab.{amd64,arm64}`: the `.symtab.<arch>` zip assets that apelink embeds.
 
 ## Usage
 
@@ -81,7 +85,8 @@ cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 
    ("tc0"), then binutils 2.47 + GCC 16 (stage1) against it. Stage1 then rebuilds the libc's
    default and tiny modes, with cosmo's vendored GCC intrinsics headers regenerated from GCC 16.
 2. **tools**: `libc` builds the four remaining library modes. The seed builds the other tools,
-   including GCC/binutils for both targets, as `$ARCH` ELF slices (`-mtiny`).
+   including GCC/binutils for both targets, as `$ARCH` ELF slices (normal libc, patchable
+   function entries).
 
    GCC gets built 6 times in total: the two bootstrap (stage1) compilers, one per seed job, and
    then each of amd64 and arm64 builds two compilers: one that produces native binaries for its

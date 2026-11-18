@@ -8,7 +8,9 @@ T=$(cd "$1" && pwd)
 # The installer program, built with the tree's own compiler while its aliases still exist.
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
-"$T/bin/cosmocc" -Os -mtiny -Wall -o "$t/cosmocc-env.exe" "$DIST/cosmocc-env.c"
+# With the normal libc and patchable function entries, as the tools (lib.sh, TOOLFLAGS).
+"$T/bin/cosmocc" -Os -Wall -Xx86_64-fpatchable-function-entry=18,16 \
+  -Xaarch64-fpatchable-function-entry=7,6 -o "$t/cosmocc-env.exe" "$DIST/cosmocc-env.c"
 cp "$t/cosmocc-env.exe" "$T/bin/cosmocc-env.exe"
 
 # The Apple Silicon loader is prebuilt (CI has no Mac): it must come from the shipped source.

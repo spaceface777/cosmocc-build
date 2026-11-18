@@ -79,6 +79,36 @@ EOF
   fi
 )
 
+# tracing: one program of each kind (built by tools/*.sh, cosmo's own tools from the seed, the
+# posix userland, cosmocc-env.exe) logs its system calls with --strace, and with --ftrace its
+# function calls, by name: the normal libc, patchable function entries and the embedded symbol
+# table (NOTES.md, "Tools with --strace and --ftrace").
+tracing() (
+  log "--strace and --ftrace ($ARCH)"
+  t=$(mktemp -d)
+  trap 'rm -rf "$t"' EXIT
+  for p in "bin/cmake --version" "bin/ninja --version" "bin/make --version" "bin/git --version" \
+    "bin/python --version" "bin/bash --version" "bin/clang-format --version" \
+    "bin/$ARCH-linux-cosmo-gcc --version" "bin/apelink -h" "bin/zipobj -h" "posix/bin/sh -c :" \
+    "bin/cosmocc-env.exe check"; do
+    set -- $p
+    x=$OUT/$1
+    shift
+    "$x" --strace "$@" >"$t/strace" 2>&1 || true
+    "$x" --ftrace "$@" >"$t/ftrace" 2>&1 || true
+    # kprintf colours its output even into a file
+    if ! tr -d '\033' <"$t/strace" | grep -qE '^ *SYS '; then
+      echo "package: $1 --strace logs no system calls" >&2
+      exit 1
+    fi
+    if ! tr -d '\033' <"$t/ftrace" | grep -qE '^ *FUN .*[[:space:]]main$'; then
+      echo "package: $1 --ftrace does not show main by name" >&2
+      exit 1
+    fi
+    echo "ok: $1"
+  done
+)
+
 # is_pe <file>: does an MZ header point to a PE header (an x86_64 slice)?
 is_pe() {
   [ "$(head -c2 "$1")" = MZ ] || return 1
@@ -180,6 +210,7 @@ case "${1:-}" in
     driver_test "$OUT"
     sh "$ROOT/tests/python.sh" "$OUT"
     cmake_https
+    tracing
     exit
     ;;
   --native) variant=native ;;
@@ -220,10 +251,12 @@ is_slice() {
   [ ! -L "$1" ] && is_exe "$1"
 }
 
-# Executables ship without apelink's symbol tables (-s): nothing needs them to run, and as zip
-# assets, each DEFLATE-compressed on its own, they were about 15% of the fat archive. The fat
-# package collects them into symtabs.tar.xz instead, as symtabs/<file>/symtab.{amd64,arm64}. The
-# native packages link the same slices, so the archive covers their executables too.
+# Executables ship with apelink's symbol tables, for now: --ftrace and backtraces read them
+# (NOTES.md, "Tools with --strace and --ftrace"). As zip assets, each DEFLATE-compressed on its
+# own, they are about 15% of the fat archive. The fat package also collects them into
+# symtabs.tar.xz, as symtabs/<file>/symtab.{amd64,arm64}, as when executables shipped without
+# them (-s). The native packages link the same slices, so the archive covers their executables
+# too.
 SYMTABS=$O/symtabs
 
 # save_symtabs <ape> <file>: save the .symtab.<arch> zip assets of <ape>, the APE of <file>
@@ -260,11 +293,9 @@ fat_or_copy() {
     name=${1#./}
     set -- -l "$O/x86_64/seed/bin/ape-x86_64.elf" -l "$O/aarch64/seed/bin/ape-aarch64.elf" \
       -M "$O/aarch64/seed/bin/ape-m1.c"
-    # once with the symbol tables, to save them, and once without, to ship
-    "$APELINK" "$@" -o "$O/symtabs.ape" "$x" "$a"
-    save_symtabs "$O/symtabs.ape" "$name"
-    rm -f "$O/symtabs.ape"
-    "$APELINK" "$@" -s -o "$OUT/$name" "$x" "$a"
+    # with the symbol tables, which symtabs.tar.xz also gets
+    "$APELINK" "$@" -o "$OUT/$name" "$x" "$a"
+    save_symtabs "$OUT/$name" "$name"
   else
     echo "package: no x86_64 slice for $1" >&2
     exit 1
@@ -323,7 +354,7 @@ package_native() {
         set -- "$@" -M "$OUT/bin/ape-m1.c"
       fi
       echo "apelink ${f#"$OUT"/}"
-      "$APELINK" "$@" -s -o "$f.ape-tmp" "$f"
+      "$APELINK" "$@" -o "$f.ape-tmp" "$f"
       mv "$f.ape-tmp" "$f"
     fi
   done
@@ -426,6 +457,7 @@ is_ape "$t/hello"
 "$OUT/bin/git" ls-remote https://github.com/git/git HEAD
 rm -rf "$t"
 cmake_https
+tracing
 
 if [ "$variant" = fat ]; then
   cp "$OUT/bin/bsdtar" "$O/bsdtar"

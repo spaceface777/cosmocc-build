@@ -35,13 +35,22 @@ gcc16_intrinsics() {
   done
 }
 
-# install_cosmo <toolchain>: everything cosmocc has besides compilers and libraries: headers,
-# wrapper scripts, APE loaders, cosmo's own tools (tiny mode, like all our programs), and stub
-# libraries
+# install_cosmo <toolchain> <mode>: everything cosmocc has besides compilers and libraries:
+# headers, wrapper scripts, APE loaders, cosmo's own tools, and stub libraries. The tools are
+# built in cosmo's <mode>: tiny for stage 0, which no package ships; the default mode for the
+# seed, whose tools ship, so that they have --strace and --ftrace (NOTES.md, "Tools with --strace
+# and --ftrace"). The default mode builds with -g: the copies keep their symbol tables, not the
+# debug information.
 install_cosmo() {
   t=$1
   d=$ARCH
-  m=$ARCH-tiny
+  m=$2
+  nodebug() {
+    case $m in
+      *-tiny) ;;  # no debug information to remove
+      *) "$t/bin/$ARCH-linux-cosmo-objcopy" --strip-debug "$1" ;;
+    esac
+  }
   cp -f "$ROOT/patches/cosmopolitan/cosmocross.c" "$SRC/cosmopolitan/tool/build/"
   cosmo "$t" m=$d o/cosmocc.h.txt o/$d/ape/ape.elf $([ $ARCH != x86_64 ] || echo o/$d/ape/ape.macho)
   cosmo "$t" m=$m o/$m/third_party/ctags/ctags.dbg \
@@ -70,8 +79,10 @@ install_cosmo() {
       *) y=$x ;;
     esac
     cp -f o/$m/tool/build/$x.dbg "$t/bin/$y"
+    nodebug "$t/bin/$y"
   done
   cp -f o/$m/third_party/ctags/ctags.dbg "$t/bin/ctags"
+  nodebug "$t/bin/ctags"
   for a in aarch64 x86_64; do
     for x in addr2line ar as c++filt nm objcopy objdump readelf strip; do
       ln -sf $a-linux-cosmo-$x "$t/bin/$a-unknown-cosmo-$x"
@@ -101,7 +112,7 @@ build() {
   rm -rf "$TC0"/*-linux-cosmo/lib  # so nothing can link 4.0.2's libc by accident
   libc_src
   libc_mode "$TC0" "$TC0" tiny
-  install_cosmo "$TC0"
+  install_cosmo "$TC0" $ARCH-tiny
 
   # tiny mode is part of the compiler command, so that it also applies to the programs that
   # GCC, GMP & co. build and run during the build (they use CC_FOR_BUILD without CFLAGS)
@@ -116,7 +127,7 @@ build() {
   gcc16_intrinsics
   libc_mode "$SEED" "$SEED" ""
   libc_mode "$SEED" "$SEED" tiny
-  install_cosmo "$SEED"
+  install_cosmo "$SEED" $ARCH
 
   # the profiling runtime, so that tool jobs can build with PGO
   log "stage1 libgcov ($ARCH)"
