@@ -228,6 +228,15 @@ merge() {
   for t in "$O/$1/seed" "$O/$1"/tools/*; do
     cp -a "$t/." "$2/"
   done
+  # The seed's stage1 compilers run only on Linux (seed.sh): a tool must replace each one.
+  while read -r f; do
+    for t in "$O/$1"/tools/*; do
+      [ ! -e "$t/$f" ] || continue 2
+    done
+    echo "package: $f would ship from stage1, which runs only on Linux" >&2
+    exit 1
+  done <"$O/$1/seed/.stage1"
+  rm -f "$2/.stage1"
 }
 
 # is_exe <file>: is it an ELF executable (not an object file or library)?

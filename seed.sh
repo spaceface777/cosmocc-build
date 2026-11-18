@@ -37,19 +37,18 @@ gcc16_intrinsics() {
 
 # install_cosmo <toolchain> <mode>: everything cosmocc has besides compilers and libraries:
 # headers, wrapper scripts, APE loaders, cosmo's own tools, and stub libraries. The tools are
-# built in cosmo's <mode>: tiny for stage 0, which no package ships; the default mode for the
-# seed, whose tools ship, so that they have --strace and --ftrace (NOTES.md, "Tools with --strace
-# and --ftrace"). The default mode builds with -g: the copies keep their symbol tables, not the
-# debug information.
+# built in cosmo's <mode>: optlinux for stage 0, which no package ships and only Linux runs, for
+# speed; the default mode for the seed, whose tools ship, so that they have --strace and --ftrace
+# (NOTES.md, "Tools with --strace and --ftrace"). The default mode builds with -g: the copies
+# keep their symbol tables, not the debug information.
 install_cosmo() {
   t=$1
   d=$ARCH
   m=$2
   nodebug() {
-    case $m in
-      *-tiny) ;;  # no debug information to remove
-      *) "$t/bin/$ARCH-linux-cosmo-objcopy" --strip-debug "$1" ;;
-    esac
+    if [ "$m" = "$ARCH" ]; then  # the default mode, whose tools ship
+      "$t/bin/$ARCH-linux-cosmo-objcopy" --strip-debug "$1"
+    fi
   }
   cp -f "$ROOT/patches/cosmopolitan/cosmocross.c" "$SRC/cosmopolitan/tool/build/"
   cosmo "$t" m=$d o/cosmocc.h.txt o/$d/ape/ape.elf $([ $ARCH != x86_64 ] || echo o/$d/ape/ape.macho)
@@ -104,24 +103,28 @@ build() {
   done
 
   # cosmocc 4.0.2's libc has bugs that break GCC 16 (e.g. its fscanf misreads lto1's linker
-  # resolution file), so stage1 links against cosmopolitan master's libc (tiny mode), built
-  # first by the GCC 14 that master expects ("tc0" = cosmocc 4.0.2 compilers + new libc)
+  # resolution file), so stage1 links against cosmopolitan master's libc, built first by the GCC
+  # 14 that master expects ("tc0" = cosmocc 4.0.2 compilers + new libc). Its optlinux mode: the
+  # stage1 compilers compile every tool, and only CI's Linux hosts run them; no package ships
+  # them (package.sh checks, with .stage1)
   TC0=$O/$ARCH/tc0
   rm -rf "$TC0"
   cp -a "$BOOT" "$TC0"
   rm -rf "$TC0"/*-linux-cosmo/lib  # so nothing can link 4.0.2's libc by accident
   libc_src
-  libc_mode "$TC0" "$TC0" tiny
-  install_cosmo "$TC0" $ARCH-tiny
+  libc_mode "$TC0" "$TC0" optlinux
+  install_cosmo "$TC0" $ARCH-optlinux
 
-  # tiny mode is part of the compiler command, so that it also applies to the programs that
-  # GCC, GMP & co. build and run during the build (they use CC_FOR_BUILD without CFLAGS)
+  # the mode is part of the compiler command, so that it also applies to the programs that GCC,
+  # GMP & co. build and run during the build (they use CC_FOR_BUILD without CFLAGS)
   toolchain "$TC0"
-  export CC="$CC $TINY" CXX="$CXX $TINY" CFLAGS="-Os" CXXFLAGS="-Os"
+  export CC="$CC $STAGE1" CXX="$CXX $STAGE1" CFLAGS="-O3" CXXFLAGS="-O3"
   log "stage1 binutils ($ARCH)"
   build_binutils "$SEED" $ARCH-linux-cosmo
   log "stage1 gcc ($ARCH)"
   build_gcc "$SEED" $ARCH-linux-cosmo
+  # stage1's programs, which only Linux runs: tools/gcc-*.sh must replace each in a package
+  (cd "$SEED" && find . -type f -perm -u+x | sort) >"$SEED/.stage1"
 
   libc_src
   gcc16_intrinsics

@@ -17,10 +17,10 @@ LTO="-flto=auto -fno-fat-lto-objects"  # tool objects are linked with LTO; no na
 
 # Tool executables use -Os with cosmo's normal libc, not tiny mode's, so that they have --strace,
 # and with patchable function entries, which the driver leaves out at -Os, so that they have
-# --ftrace (NOTES.md, "Tools with --strace and --ftrace"). The seed compilers, which no package
-# ships, keep tiny mode. Shipped runtime libraries use their own per-mode flags; default mode
-# keeps -g.
-TINY="-Os -mtiny"
+# --ftrace (NOTES.md, "Tools with --strace and --ftrace"). The stage1 compilers, which compile
+# every tool and which no package ships, use -O3 and the optlinux libc, for speed: only Linux
+# runs them. Shipped runtime libraries use their own per-mode flags; default mode keeps -g.
+STAGE1="-O3 -moptlinux"
 case $ARCH in
   x86_64) TOOLFLAGS="-Os -fpatchable-function-entry=18,16" ;;
   *) TOOLFLAGS="-Os -fpatchable-function-entry=7,6" ;;

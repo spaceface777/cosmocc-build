@@ -1503,7 +1503,8 @@ README once the build is stable.
   function inlined into its caller is traced as part of it. cosmo's own tools (`apelink`,
   `zipobj`, ctags, ...) are built in cosmo's default mode, which has both, with their debug
   information removed (`objcopy --strip-debug`); stage 0's stay tiny, as no package ships
-  them, and so do the seed compilers, which `tools/gcc*.sh` replace. `cosmocc-env.exe` gets the
+  them, and the seed compilers, which `tools/gcc*.sh` replace, are built for speed instead
+(below). `cosmocc-env.exe` gets the
   same flags through the fat `cosmocc`'s `-Xx86_64`/`-Xaarch64`.
 - The executables ship with their symbol tables, for now; `symtabs.tar.xz` is still made, from
   the same apelink output. apelink embeds them only into programs that link the zip file system
@@ -1518,3 +1519,16 @@ README once the build is stable.
   ninja, make, git, Python, bash, clang-format, gcc, apelink, zipobj, dash, cosmocc-env.exe) with
   `--strace`, which must log system calls, and `--ftrace`, which must show `main` by name.
   Release 54's `cosmocc-env.exe` fails both; one built with these flags passes (46 system calls).
+
+## Stage 1 with -O3 and the optlinux libc
+- The stage1 compilers (`seed.sh`) compile every tool, including GCC and LLVM, so their speed is
+  most of the pipeline's. They were built `-Os -mtiny`. Now stage 0 builds cosmopolitan's
+  optlinux libc (`-O3`, no support for other systems, no tracing) and cosmo's tools in that mode,
+  and stage1's binutils and GCC are built `-O3 -moptlinux`: Linux ELF programs, which only CI's
+  Linux hosts run. On x86-64 cosmo builds optlinux with `-mavx` (`build/config.mk`), so the
+  stage1 compilers there need a CPU with AVX.
+- No package may ship them: `package.sh` merged the seed's tree under the tools' outputs, so a
+  stage1 program that no tool replaces would ship, and with optlinux fail on every other system.
+  `seed.sh` lists stage1's programs in `.stage1`, and `merge()` fails if a tool does not replace
+  one. `tools/gcc-*.sh` build the same files with the same `build_binutils` and `build_gcc`. Tested
+  with a made-up tree: an unreplaced `bin/as` stops the merge; replaced, `.stage1` is not shipped.
