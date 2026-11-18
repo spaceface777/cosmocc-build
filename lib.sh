@@ -245,9 +245,13 @@ build_binutils() {
   echo "built into ld, ar and nm" >"$1/lib/bfd-plugins/liblto_plugin.so"
 }
 
-# build_gcc <prefix> <target>: the C/C++ compiler only; cosmopolitan provides the runtime
+# build_gcc <prefix> <target>: the C/C++ compiler only; cosmopolitan provides the runtime.
+# --with-specs: since GCC 15, `= {0}` sets only the first member of a union, not the whole union
+# as before. Cosmopolitan and the ports are written for the old rule: default to it, for every
+# compile with this gcc, unless the command line chooses (NOTES.md, "Unions initialized with {0}").
 build_gcc() {
   configure_ gcc-$2 "$SRC/gcc" $COMMON --prefix="$1" --target="$2" --without-headers \
+    --with-specs='%{!fzero-init-padding-bits=*:-fzero-init-padding-bits=unions}' \
     --enable-languages=c,c++ --disable-bootstrap --disable-multilib --disable-libstdcxx \
     --disable-libsanitizer --disable-libgomp --disable-libatomic --disable-libssp \
     --disable-libquadmath --disable-libitm --disable-libvtv --disable-decimal-float \

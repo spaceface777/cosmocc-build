@@ -1,0 +1,54 @@
+Subject: Zero the whole address of the implicit bind before a Windows connect
+
+diff --git a/libc/sock/accept4.c b/libc/sock/accept4.c
+--- a/libc/sock/accept4.c
++++ b/libc/sock/accept4.c
+@@ -55,7 +55,7 @@
+ int accept4(int fd, struct sockaddr *opt_out_addr, uint32_t *opt_inout_addrsize,
+             int flags) {
+   int rc;
+-  struct sockaddr_storage ss = {0};
++  struct sockaddr_storage ss = {};  // the whole union (connect-nt.c)
+   BEGIN_CANCELATION_POINT;
+ 
+   if (__isfdkind(fd, kFdZip)) {
+diff --git a/libc/sock/connect-nt.c b/libc/sock/connect-nt.c
+--- a/libc/sock/connect-nt.c
++++ b/libc/sock/connect-nt.c
+@@ -65,7 +65,11 @@ textwindows static int sys_connect_nt_impl(struct Fd *f, const void *addr,
+ 
+   // winsock requires bind() be called beforehand
+   if (!f->isbound) {
+-    struct sockaddr_storage ss = {0};
++    // {} and not {0}: since gcc 15, {0} sets only the first member of a
++    // union (ss_family), which left the port and address of this bind to
++    // whatever was on the stack: "Address not available" or "Address
++    // already in use" from connect(), now and then
++    struct sockaddr_storage ss = {};
+     ss.ss_family = ((struct sockaddr *)addr)->sa_family;
+     if (sys_bind_nt(f, &ss, sizeof(ss)) == -1)
+       return -1;
+diff --git a/libc/sock/getsockname.c b/libc/sock/getsockname.c
+--- a/libc/sock/getsockname.c
++++ b/libc/sock/getsockname.c
+@@ -68,7 +68,7 @@ static int __getsockpeername(int fd, struct sockaddr *out_addr,
+                              int impl_sysv(int, void *, uint32_t *),
+                              int impl_win32(uint64_t, void *, uint32_t *)) {
+   int rc;
+-  struct sockaddr_storage ss = {0};
++  struct sockaddr_storage ss = {};  // the whole union (connect-nt.c)
+   uint32_t size = sizeof(ss);
+ 
+   if (kisdangerous(out_addr) || kisdangerous(inout_addrsize)) {
+diff --git a/libc/sock/recvfrom.c b/libc/sock/recvfrom.c
+--- a/libc/sock/recvfrom.c
++++ b/libc/sock/recvfrom.c
+@@ -57,7 +57,7 @@ ssize_t recvfrom(int fd, void *buf, size_t size, int flags,
+                  struct sockaddr *opt_out_srcaddr,
+                  uint32_t *opt_inout_srcaddrsize) {
+   ssize_t rc;
+-  struct sockaddr_storage addr = {0};
++  struct sockaddr_storage addr = {};  // the whole union (connect-nt.c)
+   uint32_t addrsize = sizeof(addr);
+   BEGIN_CANCELATION_POINT;
+ 

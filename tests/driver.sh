@@ -48,6 +48,28 @@ __attribute__((section(".x." __FILE__ ".1"), used)) int x = 1;
 __attribute__((section(".y. a,b;c#d\"e\\f"), used)) int y = 2;
 int main(void) { printf("%d\n", x + y); return x + y != 3; }
 EOF
+# since GCC 15, {0} sets only the first member of a union; the toolchain defaults to zeroing the
+# whole union, as before (NOTES.md, "Unions initialized with {0}"). dirty() leaves bytes on the
+# stack where init() then puts the union.
+cat >"$d/unions.c" <<'EOF'
+#include <stdio.h>
+union u { unsigned short first; long align; char bytes[128]; };
+__attribute__((noipa)) void dirty(void) {
+  volatile char x[1024];
+  for (int i = 0; i < 1024; ++i) x[i] = 0x5a;
+}
+__attribute__((noipa)) int count(const union u *p) {
+  int n = 0;
+  for (int i = sizeof(p->first); i < sizeof(*p); ++i) n += p->bytes[i] != 0;
+  return n;
+}
+__attribute__((noipa)) int init(void) {
+  union u v = {0};
+  v.first = 2;
+  return count(&v);
+}
+int main(void) { dirty(); int n = init(); printf("%d\n", n); return n != 0; }
+EOF
 cat >"$d/args.rsp" <<EOF
 -include '$d/inc dir/pre.h'
 "-imacros" "$d/inc dir/mac.h"
@@ -145,6 +167,16 @@ EOF
   "$cc" -o "$o/orphan $a.com" "$d/orphan.c"
   check "$o/orphan $a.com" "$a" 2
   ok "$a: section after .data"
+
+  # a compiler default that keeps GCC 14's rule, also for the bare gcc that builds the libc:
+  # whole unions zeroed by {0} (NOTES.md, "Unions initialized with {0}")
+  "$cc" -O2 -o "$o/unions $a.com" "$d/unions.c"
+  check "$o/unions $a.com" "$a" 0
+  "$bin/$a-linux-cosmo-gcc" -Q --help=common -x c /dev/null |
+    grep -qE -- '-fzero-init-padding-bits=\[standard\|unions\|all\][[:space:]]+unions$'
+  "$bin/$a-linux-cosmo-gcc" -fzero-init-padding-bits=standard -Q --help=common -x c /dev/null |
+    grep -qE -- '-fzero-init-padding-bits=\[standard\|unions\|all\][[:space:]]+standard$'
+  ok "$a: {0} zeroes whole unions"
 
   # questions
   [ "$("$cc" -dumpmachine)" = "$a-linux-cosmo" ]

@@ -1430,3 +1430,41 @@ README once the build is stable.
   contents give the same `CONTENT` and different tags (`2026.11.18-47`, `2026.11.19-48` for a
   pipeline started at 23:59:59 UTC), and packages with different `BUILD_INFO` stop the release.
   Not run in CI yet.
+
+## Unions initialized with {0}
+- Since GCC 15, "`{0}` initializer in C or C++ for unions no longer guarantees clearing of the
+  whole union (except for static storage duration initialization), it just initializes the first
+  union member to zero" (gcc-15/changes.html, Caveats). Cosmopolitan and the ports were written
+  for GCC 14, which zeroed the whole union. This toolchain is GCC 16.
+- The bug it caused: on Windows, `connect()` on an unbound socket failed now and then with
+  "Address not available" or "Address already in use" (win32 error 10022 or 10049, local
+  address garbage such as `0.112.0.0:32000`): CMake's downloads in the simulator's CI, every
+  download under Windows on Arm, and every one with `STRACE=1`. Winsock needs a bound socket,
+  so `sys_connect_nt()` binds it first to `struct sockaddr_storage ss = {0}` with the target's
+  family. `sockaddr_storage` is a union whose first member is the two-byte `ss_family`, so the
+  port and address of that bind were what the stack held: release 54's `connect-nt.o` stores two
+  bytes and calls `sys_bind_nt(f, &ss, 128)`. It depended on the stack, so on the process:
+  roughly 1 in 5 FetchContent downloads on windows-2022, none on windows-2025, all under the
+  emulation of Windows on Arm, and all when strace's deeper calls had filled the stack. Releases
+  up to 54 have it. `getsockname()`, `accept4()` and `recvfrom()` have the same `= {0}`: the
+  garbage after what Windows writes reached the caller (the `0.112.0.0:32000`).
+- `lib.sh` configures every gcc with `--with-specs=%{!fzero-init-padding-bits=*:-fzero-init-padding-bits=unions}`,
+  GCC's documented way to change a default without changing its source ("--with-specs" in
+  gcc/doc/install.texi). It applies to every compile with that gcc: the libc (cosmo's make runs
+  the bare `$ARCH-linux-cosmo-gcc`), the tools, and users' code through the drivers. An explicit
+  `-fzero-init-padding-bits=` wins. `unions` is GCC 14's rule; `all` would also zero struct
+  padding, which GCC 14 did not promise. `patches/cosmopolitan/0026` also writes `= {}` (which
+  zeroes the whole union in C23 and C++) at the four `sockaddr_storage` sites, so that they do
+  not depend on the default.
+- Tests:
+  - `tests/driver.sh`: a union initialized with `{0}` over a stack of nonzero bytes, at `-O2`,
+    must have no nonzero byte after its first member (release 54: 126 of 128 bytes nonzero);
+    `-Q --help=common` of the bare gcc must show `unions`, and `standard` when asked.
+  - `tests/socket/connect_test.c` connects to a listener on 127.0.0.1 from an unbound socket,
+    blocking and non-blocking, 10 times each, over a stack of nonzero bytes; the local address
+    must be 127.0.0.1. No network needed.
+- Found with the simulator's CI and a diagnostic workflow (branch `diag-winsock` of the
+  simulator's GitHub mirror): a CMake built with release 54's toolchain and its normal libc
+  (`STRACE=1`) showed `connect(6, 140.82.112.4:443) → -1 EADDRNOTAVAIL` with no bind in the
+  trace; a 60-line C program then failed 20 of 20 times on windows-2022 without a DNS lookup,
+  and never with an explicit `bind()` first.
