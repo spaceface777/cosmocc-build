@@ -57,6 +57,27 @@ check "refuses a directory that is not an installation" \
   sh -c "! sh '$DIST/install.sh' --archive '$archive' --dir '$W/other' 2>&1 &&
          [ \"\$(cat '$W/other/file')\" = data ]"
 
+# A system whose xz is older than 5.4 (Ubuntu 22.04) cannot unpack the archive. --archive then
+# needs --bsdtar: the release's bsdtar, here without its execute bit, as a download has it.
+mkdir -p "$W/old-xz" "$W/bsdtar"
+printf '#!/bin/sh\necho "xz: (stdin): Unsupported options" >&2\nexit 2\n' >"$W/old-xz/tar"
+chmod +x "$W/old-xz/tar"
+tar -C "$W/bsdtar" -xJf "$archive" cosmocc/bin/bsdtar
+chmod a-x "$W/bsdtar/cosmocc/bin/bsdtar"
+# On macOS (whose tar has no such problem) an APE needs a loader on PATH, or developer tools to
+# build one: here the installed release's.
+old_xz() { clean env PATH="$W/old-xz:${macos:+$I/bin:}/usr/bin:/bin" "$@"; }
+O="$W/Old xz/cosmocc"
+names_bsdtar() {
+  ! old_xz sh "$DIST/install.sh" --archive "$archive" --dir "$O" --no-home-loader \
+    >"$W/old-xz/log" 2>&1 && grep -q -- '--bsdtar FILE' "$W/old-xz/log"
+}
+check "--archive with a too old xz fails and names --bsdtar" names_bsdtar
+check "--bsdtar unpacks it" old_xz sh "$DIST/install.sh" --archive "$archive" \
+  --bsdtar "$W/bsdtar/cosmocc/bin/bsdtar" --dir "$O" --no-home-loader
+check "the --bsdtar installation passes check" clean "$O/bin/ape" "$O/bin/cosmocc-env.exe" check
+rm -rf "$W/Old xz" "$W/old-xz" "$W/bsdtar"
+
 # install itself: conflicts, repair and an earlier manifest's aliases, in a copy.
 C="$W/copy/cosmocc"
 mkdir -p "$W/copy"

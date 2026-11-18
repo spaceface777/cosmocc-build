@@ -1211,3 +1211,23 @@ README once the build is stable.
   with no bundle, and checks that an empty `SSL_CERT_FILE` makes it fail. Release 46 fails the
   first case on macOS and in the Linux container; CMake built with the fix (by the release 46
   toolchain, in the arm64 container) passes all three on Linux, and on macOS as an APE.
+
+## install.sh --bsdtar
+- On Ubuntu 22.04 (xz 5.2), `sh install.sh --archive cosmocc.tar.xz` stopped with
+  `xz: (stdin): Unsupported options`: the archive uses xz's ARM64 filter (xz 5.4). The fallback
+  to the release's `bsdtar` downloaded it by version, so it ran only when the installer had
+  downloaded the archive itself.
+- `--bsdtar FILE` unpacks with the given `bsdtar` and skips the system's `tar`, as
+  `COSMOCC_BSDTAR` does for `install.ps1`. `--archive` without it, where the system's `tar`
+  fails, names the option in its error.
+- `bsdtar` starts through `sh`: on a Linux host where Wine or Mono claims MZ files through
+  `binfmt_misc`, starting an APE directly runs it under them. The APE's shell prologue still
+  finds its own path with `command -v`, which needs the execute bit, so the installer runs a
+  copy in its staging directory (`chmod +x`), also of a downloaded one.
+- On macOS without developer tools an APE needs a loader on `PATH` or in `$TMPDIR`; neither
+  exists before the installation. macOS's `tar` unpacks the archive, so only `--bsdtar` there
+  would need one.
+- `dist/test.sh` puts a `tar` that fails as xz 5.2 does first on `PATH`: `--archive` alone
+  must fail and name `--bsdtar FILE`, and with `--bsdtar` (the archive's `bin/bsdtar`, without
+  its execute bit) the installation must pass `check`. Passes on macOS 27.2 (with the installed
+  loader on `PATH`).

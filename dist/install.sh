@@ -9,6 +9,8 @@
 #   --dir DIR          where to install (default: ~/.local/share/cosmocc)
 #   --version VERSION  a release such as 2026.11.16-39 (default: the latest)
 #   --archive FILE     install this cosmocc.tar.xz instead of downloading one
+#   --bsdtar FILE      unpack with this bsdtar (the release's asset) instead of the system's
+#                      tar, which needs xz 5.4 or later for the archive
 #   --no-home-loader   do not install the APE loader as ~/.ape-<version>
 #   --force            replace files at alias locations that the installer did not make
 # Environment, all optional: COSMOCC_URL (the package registry), COSMOCC_API (the GitLab API),
@@ -22,7 +24,7 @@ set -eu
 api=${COSMOCC_API:-https://gitlab.tue.nl/api/v4/projects/29704}
 url=${COSMOCC_URL:-$api/packages/generic/cosmocc}
 dir=${HOME:?}/.local/share/cosmocc
-version='' archive='' opts=''
+version='' archive='' bsdtar='' opts=''
 
 die() {
   echo "install.sh: $*" >&2
@@ -34,6 +36,7 @@ while [ $# -gt 0 ]; do
     --dir) dir=${2:?--dir needs a directory}; shift ;;
     --version) version=${2:?--version needs a version}; shift ;;
     --archive) archive=${2:?--archive needs a file}; shift ;;
+    --bsdtar) bsdtar=${2:?--bsdtar needs a file}; shift ;;
     --no-home-loader|--force) opts="$opts $1" ;;
     *) die "unknown option $1" ;;
   esac
@@ -98,15 +101,26 @@ if [ -z "$archive" ]; then
   fetch "$url/$version/cosmocc.tar.xz" "$archive"
 fi
 
-# The archive uses xz's ARM64 filter (xz 5.4 or later). Older unpackers can use the release's
-# bsdtar, an APE program.
-if ! tar -C "$new" -xJf "$archive" 2>"$new/tar.log"; then
-  [ -n "$version" ] || die "cannot unpack $archive: $(cat "$new/tar.log")"
-  echo "The system's tar cannot unpack the archive; downloading bsdtar"
+# The archive uses xz's ARM64 filter (xz 5.4 or later; Ubuntu 22.04 has 5.2). Older unpackers
+# can use the release's bsdtar, an APE program: given with --bsdtar, or downloaded. Start it
+# through sh: where Wine or Mono claims MZ files through binfmt_misc, starting an APE directly
+# runs it under them. Its shell prologue still finds itself with command -v, so it needs the
+# execute bit: use a copy.
+if [ -n "$bsdtar" ]; then
+  cp "$bsdtar" "$new/bsdtar" || die "cannot copy $bsdtar"
+elif ! tar -C "$new" -xJf "$archive" 2>"$new/tar.log"; then
   rm -rf "$new/cosmocc"
+  if [ -z "$version" ]; then
+    die "cannot unpack $archive: $(cat "$new/tar.log")
+install.sh: the system's tar or xz is probably too old (the archive needs xz 5.4 or later):
+install.sh: give the release's bsdtar with --bsdtar FILE"
+  fi
+  echo "The system's tar cannot unpack the archive; downloading bsdtar"
   fetch "$url/$version/bsdtar" "$new/bsdtar"
+fi
+if [ -f "$new/bsdtar" ]; then
   chmod +x "$new/bsdtar"
-  "$new/bsdtar" -C "$new" -xf "$archive" || die "cannot unpack $archive"
+  sh "$new/bsdtar" -C "$new" -xf "$archive" || die "cannot unpack $archive with bsdtar"
 fi
 root=$new/cosmocc
 [ -x "$root/bin/cosmocc-env.exe" ] || die "this release has no installer program (too old?)"

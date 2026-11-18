@@ -142,6 +142,9 @@ The installers download anonymously from the public project. `install.ps1` reads
 `COSMOCC_DIR`, `COSMOCC_VERSION` and the other variables that its first lines list. For a
 private mirror, set `COSMOCC_URL` and `COSMOCC_API`, and `COSMOCC_TOKEN` (a GitLab token).
 Linux with musl and other systems are not supported: the installer stops.
+The archive needs xz 5.4 or later (Ubuntu 22.04 has 5.2). Where the system's `tar` cannot unpack
+it, `install.sh` downloads the release's `bsdtar` asset and uses that. With `--archive`, give it
+yourself: `sh install.sh --archive cosmocc.tar.xz --bsdtar bsdtar`.
 
 The archive holds regular files only. The installer creates the command aliases that
 `share/cosmocc/aliases` lists: coreutils applets, `<arch>-unknown-cosmo-*` names, identical
