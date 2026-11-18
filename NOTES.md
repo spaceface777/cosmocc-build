@@ -1380,3 +1380,53 @@ README once the build is stable.
 - Test: `dist/test-wine.sh` runs that `git ls-remote` under Wine when its bundle has `bin/git`
   (the handoff's reproducer was curl on Windows); `package.sh` runs it on Linux. Check it on
   real Windows, from PowerShell after activation, before relying on this change.
+
+## BUILD_INFO: the release in each package
+- The bundle did not record which release it is: a consumer could only test for a feature
+  (the simulator looked for `bin/cosmocc-env.exe` and `bin/python`), not for "release 46 or
+  later". `share/cosmocc/installed` is the alias manifest's stamp, not the release.
+- Each package archive (`cosmocc.tar.xz`, `cosmocc-amd64.tar.xz`, `cosmocc-arm64.tar.xz`) now
+  has `cosmocc/BUILD_INFO`: a `# cosmocc <tag>` line, then the release description (`notes` in
+  `ci.sh`): the commit and pipeline that built it, and the tool versions. `ci.sh package`
+  writes it and gives it to `package.sh` (`BUILD_INFO`), which copies it into the tree just
+  before `tar`. The seed, tool and libc outputs, `symtabs.tar.xz` and `bsdtar` do not get it.
+  Not `README.md`: that is cosmocc's own, which the drivers' `--help` show. A local
+  `package.sh` writes none.
+- The tag was the release job's date and the parent pipeline's number, but the packages are
+  built hours earlier, possibly the day before. The tag is now the day the parent pipeline
+  started (`PARENT_PIPELINE_CREATED_AT`, passed to the child pipeline) and its number, the same
+  in every job. The release job takes the tag and the description from the packages'
+  `BUILD_INFO` (kept beside each archive as `.build-info` in the build cache), and checks that
+  the fat archive has it.
+- Only the package and release jobs are affected: seed and tool keys cover `lib.sh`, their
+  own script and their sources, and package keys cover `package.sh`, `dist/` and `tests/`.
+  As before, no package job runs when no package key changed, and no release job either.
+- Packages built again (a package key changed, e.g. a test) differ from the latest release's
+  only in `BUILD_INFO` if nothing else changed. So the release compares contents without it:
+  `package.sh` hashes the tree it archives, every path with its mode and each file's bytes,
+  without `BUILD_INFO` (`.content` beside the archive). The release job writes `CONTENT`:
+  those three hashes and the sha256 of `symtabs.tar.xz`, `bsdtar`, `ape-arm64.macho`,
+  `install.sh` and `install.ps1`. If the latest release's `CONTENT` is the same, it publishes
+  nothing; else it uploads `CONTENT` with the assets (not as a release link). Release 46 has
+  none, so the next release publishes. This replaces the comparison of `SHA256SUMS`, which
+  now always differ. What users unpack decides, not the compressed bytes: a new `tar` or `xz`
+  on the runner that changes only the archive's bytes makes no release.
+- The release job checks that hash against the archive: it unpacks `cosmocc.tar.xz` (with
+  `bsdtar -p`, so that the modes are the stored ones, not the umask's) and hashes the result
+  with `package.sh --content-hash`, which must equal the fat package's `.content`. The same
+  function (`content_hash` in `package.sh`) makes both hashes.
+- Packages of two pipelines: if pipeline A stores the amd64 package and its fat package job
+  then fails, pipeline B (the same commit, or one that changes no key) would build only the
+  missing packages, and the release would mix archives that name A and B. So the plan job
+  builds all three packages again if one is missing, and the release job refuses packages
+  whose `BUILD_INFO` differ. A package built on another branch with the same keys is published
+  from the default branch as it is: its `BUILD_INFO` names the branch's commit and pipeline,
+  which built it.
+- Tested without CI: the content hash ignores `BUILD_INFO` and changes with a file's bytes or
+  mode, a name, or an empty directory; CMake's tool output (4245 entries, with a 700 and a 664
+  file), archived with `package.sh`'s tar options and xz with the ARM64 filter, and unpacked by
+  release 46's `bsdtar -p`, as root and as a user with umask 077, gives the same hash (without
+  `-p`, as that user, it does not); with made-up CI variables, two pipelines with the same
+  contents give the same `CONTENT` and different tags (`2026.11.18-47`, `2026.11.19-48` for a
+  pipeline started at 23:59:59 UTC), and packages with different `BUILD_INFO` stop the release.
+  Not run in CI yet.

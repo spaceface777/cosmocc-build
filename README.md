@@ -47,11 +47,16 @@ outputs and imports the other target's runtime files for linking.
 In CI, a `plan` job computes every output's key (see **Caching**) and starts a child pipeline
 with only the jobs whose outputs are not stored yet (`ci.sh`). Each tool job needs its
 architecture's seed, and each runner starts `libc` first. Each native package waits for its
-host's tools and both targets' runtime outputs. The fat package waits for both builds. The
-release job tests the fat archive on arm64. On the default branch, it publishes all three
-archives, `symtabs.tar.xz`, one fat `bsdtar` extractor and `SHA256SUMS`. If the latest release
-has identical files, it publishes nothing. A `prune` job keeps the latest two releases. Release
-tags do not start another pipeline.
+host's tools and both targets' runtime outputs. The fat package waits for both builds. If one
+package is missing, all three are built again. The release job tests the fat archive on arm64.
+On the default branch, it publishes all three archives, `symtabs.tar.xz`, one fat `bsdtar`
+extractor and `SHA256SUMS`, under the tag that the packages name. If the latest release has the
+same contents (apart from `BUILD_INFO`), it publishes nothing. A `prune` job keeps the latest
+two releases. Release tags do not start another pipeline.
+
+Each archive has a `BUILD_INFO` file: the release that it is (`# cosmocc 2026.11.18-47`: the
+day its pipeline started and the pipeline's number), the commit and pipeline that built it, and
+the tool versions, as in the release description. A local `package.sh` writes none.
 
 Host requirements (Debian/Ubuntu): `ca-certificates curl xz-utils bzip2 unzip patch m4 make perl
 cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 4.0.2 release.

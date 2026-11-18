@@ -143,8 +143,36 @@ EOF
   rm -rf "$OUT/lib/python3.15" "$O/python-lib.zip"
 }
 
+# content_hash <directory>: a hash of <directory>/cosmocc without BUILD_INFO: every path, its
+# type and mode, and each file's bytes. The archive is deterministic, given this tree, the tar
+# and the xz. ci.sh release also hashes the unpacked archive, which must give the same.
+content_hash() {
+  python3 -I - "$1" <<'EOF'
+import hashlib, os, stat, sys
+root = sys.argv[1]
+h = hashlib.sha256()
+for d, dirs, files in os.walk(os.path.join(root, "cosmocc")):
+    dirs.sort()
+    for name in sorted(dirs + files):
+        path = os.path.join(d, name)
+        rel = os.path.relpath(path, root)
+        if rel == os.path.join("cosmocc", "BUILD_INFO"):
+            continue
+        st = os.lstat(path)
+        h.update(b"%s\0%o\0" % (rel.encode(), st.st_mode))
+        if stat.S_ISREG(st.st_mode):
+            with open(path, "rb") as f:
+                h.update(hashlib.file_digest(f, "sha256").digest())
+print(h.hexdigest())
+EOF
+}
+
 variant=fat
 case "${1:-}" in
+  --content-hash)
+    content_hash "$(cd "$2" && pwd)"
+    exit
+    ;;
   --smoke-test)
     OUT=$(cd "$2" && pwd)
     install_aliases
@@ -156,7 +184,8 @@ case "${1:-}" in
     ;;
   --native) variant=native ;;
   '') ;;
-  *) echo "usage: $0 [--native | --smoke-test <directory>]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--native | --smoke-test <directory> | --content-hash <directory>]" >&2
+     exit 2 ;;
 esac
 
 OUT=$O/cosmocc
@@ -324,6 +353,17 @@ python_library
 # The installer program, the activation scripts and the alias manifest. The archive holds
 # regular files only: the installer creates the aliases (dist/layout.sh).
 sh "$ROOT/dist/bundle.sh" "$OUT"
+
+# The package's contents, without BUILD_INFO (content_hash). ci.sh release compares them with the
+# latest release's, so that packages that differ only in BUILD_INFO publish nothing.
+content_hash "$O" >"$O/$archive.content"
+
+# BUILD_INFO (ci.sh package): the release that the package is, the commit and pipeline that
+# built it, and the tool versions. cosmocc's own README.md is the drivers' --help. A local
+# package.sh writes none.
+if [ -n "${BUILD_INFO:-}" ]; then
+  cp "$BUILD_INFO" "$OUT/BUILD_INFO"
+fi
 
 # xz: BCJ filters for both architectures' code (about 7% smaller); as many threads as fit in
 # half the memory, since -9e needs several hundred MB each

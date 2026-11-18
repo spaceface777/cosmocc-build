@@ -41,6 +41,7 @@ run:
   variables:
     PARENT_PIPELINE_IID: $CI_PIPELINE_IID
     PARENT_PIPELINE_ID: $CI_PIPELINE_ID
+    PARENT_PIPELINE_CREATED_AT: $CI_PIPELINE_CREATED_AT
   trigger:
     include:
       - local: .gitlab-ci.yml

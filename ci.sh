@@ -12,6 +12,10 @@
 #                                     jobs package-amd64, package-arm64 and package-fat
 #   release                           the tag of the release that has these packages' files
 #
+# Each package archive has a BUILD_INFO: the release's name, commit, pipeline and tool versions
+# (notes). Its pipeline is the one that built the packages. A release whose contents, without
+# BUILD_INFO, equal the latest release's publishes nothing.
+#
 #   ci.sh plan              write the child pipeline, o/child.yml
 #   ci.sh build <output>    build a seed or a tool and store it
 #   ci.sh package <output>  build a package from the stored seeds and tools, and store it
@@ -163,9 +167,17 @@ plan() {
       want $a/tools/$t .tool $a/seed
     done
   done
+  # All three packages or none: each names the pipeline that built it in its BUILD_INFO, and a
+  # release must not mix packages of two pipelines (one that stored some and then failed).
+  all=
   for v in amd64 arm64 fat; do
-    want pkg/$v .package $(inputs pkg/$v)
+    stored pkg/$v || all=1
   done
+  if [ -n "$all" ]; then
+    for v in amd64 arm64 fat; do
+      emit pkg/$v .package $(inputs pkg/$v)
+    done
+  fi
   # The default branch publishes each new set of packages once. Other branches smoke-test
   # each new fat package.
   if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
@@ -197,10 +209,22 @@ build() {  # build <arch>/seed | <arch>/tools/<tool>, for this runner's architec
   store "$1"
 }
 
+# release_version: the release's tag, the same in every job of a pipeline: the day the parent
+# pipeline started (UTC) and its number. This child pipeline has its own.
+release_version() {
+  d=${PARENT_PIPELINE_CREATED_AT%%T*}
+  echo "$(echo "$d" | tr - .)-$PARENT_PIPELINE_IID"
+}
+
 package() {  # package pkg/<amd64|arm64|fat>
   v=${1#pkg/}
   keys
   fetch $(inputs "$1")
+  # The archive's BUILD_INFO, and the hash of its other contents (package.sh), are kept beside
+  # it as dot files, which are not release assets
+  mkdir -p "$O/pkg/$v"
+  { echo "# cosmocc $(release_version)"; echo; notes; } >"$O/pkg/$v/.build-info"
+  export BUILD_INFO="$O/pkg/$v/.build-info"
   if [ "$v" = fat ]; then
     sh "$ROOT/package.sh"
     set -- cosmocc.tar.xz bsdtar symtabs.tar.xz
@@ -208,7 +232,7 @@ package() {  # package pkg/<amd64|arm64|fat>
     sh "$ROOT/package.sh" --native
     set -- "cosmocc-$v.tar.xz"
   fi
-  mkdir -p "$O/pkg/$v"
+  mv "$O/$1.content" "$O/pkg/$v/.content"
   for f; do
     mv "$O/$f" "$O/pkg/$v/"
   done
@@ -231,31 +255,63 @@ release() {
   (cd "$d" && sha256sum -- *) >"$O/SHA256SUMS"
   mv "$O/SHA256SUMS" "$d/"
 
+  # The packages name their release: the tag and the description come from their BUILD_INFO.
+  r=$O/pkg/fat/.build-info
+  for v in amd64 arm64; do
+    if ! cmp -s "$r" "$O/pkg/$v/.build-info"; then
+      echo "ci.sh: pkg/$v and pkg/fat name different releases:" >&2
+      head -1 "$O/pkg/$v/.build-info" "$r" >&2
+      exit 1
+    fi
+  done
+  V=$(sed -n '1s/^# cosmocc //p' "$r")
+  tail -n +3 "$r" >"$O/notes.md"
+
+  # CONTENT: what the release has, without BUILD_INFO: each archive's content hash
+  # (package.sh) and the other assets' sha256. If the latest release has the same, publish
+  # nothing: packages built again differ from it only in BUILD_INFO.
+  { for v in amd64 arm64 fat; do
+      a=cosmocc-$v.tar.xz
+      [ "$v" != fat ] || a=cosmocc.tar.xz
+      printf '%s  %s (without BUILD_INFO)\n' "$(cat "$O/pkg/$v/.content")" "$a"
+    done
+    (cd "$d" && sha256sum -- symtabs.tar.xz bsdtar ape-arm64.macho install.sh install.ps1)
+  } >"$O/CONTENT"
   if [ -n "${PUBLISH:-}" ]; then
     latest=$(api -L "$API/releases/permalink/latest" 2>/dev/null |
       sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
     if [ -n "$latest" ] &&
-       api -L "$PKG/cosmocc/$latest/SHA256SUMS" 2>/dev/null | cmp -s - "$d/SHA256SUMS"; then
-      log "release $latest has identical files"
+       api -L "$PKG/cosmocc/$latest/CONTENT" 2>/dev/null | cmp -s - "$O/CONTENT"; then
+      log "release $latest has the same contents"
       mark "$latest"
       return
     fi
   fi
 
-  sh "$d/bsdtar" -C "$O" -xf "$d/cosmocc.tar.xz"
+  # -p: the modes as stored, which the content hash covers
+  sh "$d/bsdtar" -C "$O" -pxf "$d/cosmocc.tar.xz"
+  if ! cmp -s "$O/cosmocc/BUILD_INFO" "$r"; then
+    echo "ci.sh: cosmocc.tar.xz has no BUILD_INFO for $V" >&2
+    exit 1
+  fi
+  # The comparison with the latest release trusts the hash of the tree that package.sh archived:
+  # the unpacked archive must give the same.
+  if [ "$(sh "$ROOT/package.sh" --content-hash "$O")" != "$(cat "$O/pkg/fat/.content")" ]; then
+    echo "ci.sh: cosmocc.tar.xz unpacks to other contents than package.sh hashed" >&2
+    exit 1
+  fi
   sh "$ROOT/package.sh" --smoke-test "$O/cosmocc"
   if [ -z "${PUBLISH:-}" ]; then
     return
   fi
 
-  # The version uses the parent pipeline's number: this child pipeline has its own.
-  V=$(date -u +%Y.%m.%d)-$PARENT_PIPELINE_IID
   set -- cosmocc.tar.xz cosmocc-amd64.tar.xz cosmocc-arm64.tar.xz symtabs.tar.xz bsdtar \
     ape-arm64.macho install.sh install.ps1 SHA256SUMS
   for f; do
     api -o /dev/null --upload-file "$d/$f" "$PKG/cosmocc/$V/$f"
   done
-  notes >"$O/notes.md"
+  # for the next release's comparison; stored with the assets, but not one of them
+  api -o /dev/null --upload-file "$O/CONTENT" "$PKG/cosmocc/$V/CONTENT"
   python3 -I - "$V" "$PKG/cosmocc/$V" "$O/notes.md" "$@" >"$O/release.json" <<'EOF'
 import json, os, sys
 tag, url, notes, assets = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
@@ -276,8 +332,9 @@ version() {  # version <source>: the version in its sources.txt URL
   echo "${2##*/}" | sed -E 's/(\.src)?\.(tar\.[a-z0-9]+|zip)$//; s/.*[^0-9.]//'
 }
 
-# notes: the release description, in GitLab Markdown. A commit hash as a link target and a link
-# relative to the repository (-/blob/<ref>/) both resolve in whichever project has the release.
+# notes: the release description, in GitLab Markdown, also in each package's BUILD_INFO. A commit
+# hash as a link target and a link relative to the repository (-/blob/<ref>/) both resolve in
+# whichever project has the release; in BUILD_INFO they are only text.
 notes() {
   title=$(printf '%s' "$CI_COMMIT_TITLE" | sed 's/[][\\]/\\&/g')
   pipeline=$PARENT_PIPELINE_ID
