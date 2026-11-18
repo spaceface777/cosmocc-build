@@ -168,15 +168,18 @@ EOF
   check "$o/orphan $a.com" "$a" 2
   ok "$a: section after .data"
 
-  # a compiler default that keeps GCC 14's rule, also for the bare gcc that builds the libc:
-  # whole unions zeroed by {0} (NOTES.md, "Unions initialized with {0}")
+  # compiler defaults that keep GCC 14's rules, also for the bare gcc and g++ that build the libc:
+  # whole unions zeroed by {0}, and nothing assumed of replaced global operators new and delete
+  # (NOTES.md, "Unions initialized with {0}", "Replaced operators new and delete")
   "$cc" -O2 -o "$o/unions $a.com" "$d/unions.c"
   check "$o/unions $a.com" "$a" 0
   "$bin/$a-linux-cosmo-gcc" -Q --help=common -x c /dev/null |
     grep -qE -- '-fzero-init-padding-bits=\[standard\|unions\|all\][[:space:]]+unions$'
   "$bin/$a-linux-cosmo-gcc" -fzero-init-padding-bits=standard -Q --help=common -x c /dev/null |
     grep -qE -- '-fzero-init-padding-bits=\[standard\|unions\|all\][[:space:]]+standard$'
-  ok "$a: {0} zeroes whole unions"
+  "$bin/$a-linux-cosmo-g++" -Q --help=optimizers -x c++ /dev/null |
+    grep -qE -- '-fassume-sane-operators-new-delete[[:space:]]+\[disabled\]$'
+  ok "$a: {0} zeroes whole unions, nothing assumed of operators new and delete"
 
   # questions
   [ "$("$cc" -dumpmachine)" = "$a-linux-cosmo" ]

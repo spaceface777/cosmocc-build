@@ -1468,3 +1468,24 @@ README once the build is stable.
   (`STRACE=1`) showed `connect(6, 140.82.112.4:443) → -1 EADDRNOTAVAIL` with no bind in the
   trace; a 60-line C program then failed 20 of 20 times on windows-2022 without a DNS lookup,
   and never with an explicit `bind()` first.
+
+## Replaced operators new and delete
+- GCC 15 added `-fassume-sane-operators-new-delete`, on by default: C++ code may be optimized on
+  the assumption that the replaceable global `operator new`/`delete` (and the array forms)
+  "don't read or write visible global state" (gcc/c-family/c.opt). gcc-15/changes.html: a program
+  whose replacements read or modify global state "might need to be compiled with
+  `-fno-assume-sane-operators-new-delete`". GCC 14 assumed nothing.
+- `patches/gcc/0007` makes the option off by default (`Init(0)`), GCC 14's behaviour. Not with
+  `--with-specs`: the option is C++-only, and on a C compile it warns ("valid for C++/ObjC++ but
+  not for C"), an error under `-Werror`. `-fassume-sane-operators-new-delete` still turns it on.
+  The cost is optimizations around `new` and `delete` calls in C++.
+- Test: `tests/driver.sh` checks that `g++ -Q --help=optimizers` shows it `[disabled]`.
+- Other GCC 15 and 16 changes that could change what existing code does were checked against
+  this build (gcc-15/porting_to.html, gcc-15/changes.html, gcc-16/porting_to.html,
+  gcc-16/changes.html): the default C dialect (`gnu23` in GCC 15) and C++ dialect (`gnu++20` in
+  GCC 16) do not apply, the drivers pass `-std=gnu17` and `-std=gnu++17` before the user's
+  options and the libc builds with its own `-std=gnu23`/`gnu++23`; libstdc++'s changes do not
+  apply (`--disable-libstdcxx`, cosmo's libc++); `-mfentry` by default (GCC 16) is only for
+  `x86_64-*-*gnu*` targets. Not handled: more vectorization at `-O2` (unknown trip counts in GCC
+  15, uncounted and early-break loops in GCC 16), which can expose undefined behaviour such as
+  reading past a buffer's end; AArch64's first scheduling pass is off at `-O2` (GCC 15).

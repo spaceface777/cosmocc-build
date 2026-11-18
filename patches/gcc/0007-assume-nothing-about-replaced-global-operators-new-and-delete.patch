@@ -1,0 +1,14 @@
+Subject: Assume nothing about replaced global operators new and delete, as before GCC 15
+
+diff --git a/gcc/c-family/c.opt b/gcc/c-family/c.opt
+--- a/gcc/c-family/c.opt
++++ b/gcc/c-family/c.opt
+@@ -1746,7 +1746,7 @@ C ObjC C++ ObjC++ Var(flag_no_asm, 0)
+ Recognize the \"asm\" keyword.
+ 
+ fassume-sane-operators-new-delete
+-C++ ObjC++ Optimization Var(flag_assume_sane_operators_new_delete) Init(1)
++C++ ObjC++ Optimization Var(flag_assume_sane_operators_new_delete) Init(0)
+ Assume C++ replaceable global operators new, new[], delete, delete[] don't read or write visible global state.
+ 
+ ; Define extra predefined macros for use in libgcc.
