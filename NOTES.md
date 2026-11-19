@@ -1676,6 +1676,11 @@ README once the build is stable.
   `malloc()`: 0003, from superconfigure, gave every C++ dynamic initializer priority 0, before
   the C library's own constructors (dlmalloc's `init_mparams` is a priority-49 constructor); it
   gives C's (all `-fportcosmo`'s) priority 0 now, as GCC does, and C++'s the default.
+- `patches/gcc/0008`: GCC 16's `-fext-dce`, on at `-O2` and `-Os`, miscompiled LLVM's
+  `ARMLoadStoreOptimizer.cpp` for aarch64 at `-Os` (a 32-bit spill reloaded as 64 bits), and the
+  CI-built arm64 clang crashed compiling picolibc for the pico 2 (`regcomp.c`, `hash.c`). Found
+  with the CI binary's debug ELF under gdb in an arm64 Linux container. The seed builds every
+  tool, so the pass is off unless asked for, as before GCC 15. Not reported upstream yet.
 
 ## Threads under Rosetta (x86-64 programs on Apple silicon)
 - Symptom: an x86-64 program that starts a thread, run on an arm64 Mac under Rosetta
