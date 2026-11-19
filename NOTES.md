@@ -1564,6 +1564,7 @@ README once the build is stable.
   packages ship (`TOOLS`; the driver build's install target links every tool in `bin/llvm`,
   clang-cl, lld-link, wasm-ld and llvm-otool too, and the job removes the others), clang's
   resource headers, and clang-format, which LLVM 22 doesn't build into the multicall program.
+  llvm-profdata is in it (0010): clang's PGO reads only the indexed profiles that it makes.
   `MinSizeRel` with `LLVM_ENABLE_ASSERTIONS` for now (`ASSERTIONS`, a constant: cache keys cover
   only the repository); not Debug, which would be several GB and run many times slower. The host
   and default triple are `$ARCH-unknown-linux-cosmo`. zlib (lld reads the x86-64 libc's compressed
@@ -1581,7 +1582,8 @@ README once the build is stable.
   rebased from 20.1.8 (see the patch for the API changes); 0004 the `cosmo` triple environment;
   0005 aarch64 TLS in x28; 0006 x86-64 TLS through `__get_tls_<reg>`; 0007 the clang toolchain;
   0008 GCC's compiler names (`x86_64-unknown-cosmo-cc`, ...) run clang in the multicall program;
-  0009 lld accepts a PC-relative relocation within one non-allocated section.
+  0009 lld accepts a PC-relative relocation within one non-allocated section; 0010 llvm-profdata
+  in the multicall program; 0011 compiler-rt's profile runtime for cosmo.
 - 0002's executable path (`GetProgramExecutableName()`) resolves symlinks, as the other
   platforms' do. clang re-runs the binary that its path
   names with "clang" as the first argument when it isn't `clang` itself (`PrependArg`): with
@@ -1607,6 +1609,10 @@ README once the build is stable.
   `--ftrace` entry nop as one `66 90`, so `CoalesceNops` has nothing to do for clang's code.
   What only the executable has (APE flags, the zip's central directory, no IFUNC relocations)
   stays a fixupobj run after the link.
+- 0007 links with `-z norelro`, as upstream's `cosmocc` script does: no loader applies a static
+  executable's PT_GNU_RELRO, and `-fprofile-generate`'s `__llvm_prf_*` sections, which the linker
+  scripts don't place, broke lld's relro region in `aarch64.lds` ("section: .tdata is not
+  contiguous with other relro sections").
 - 0007 (`clang/lib/Driver/ToolChains/Cosmo.cpp`): cosmocross's behaviour, plus `-mftrace` and
   `-mno-ftrace` (patch areas for `--ftrace` on or off for every architecture; by default off at
   `-Os`/`-Oz` and in the tiny and Linux-only modes). Header order: libc++, the bundle's
@@ -1645,6 +1651,31 @@ README once the build is stable.
   `-fportcosmo` and `/zip` pass, LTO included; the threaded tests spin at 100% CPU and ignore
   SIGTERM, as release 66's own GCC-built ones do there. The CI-built clang (pipeline 200256)
   found the two bugs above (0002's path, the libc's fixupobj). Not tested yet: Windows.
+- compiler-rt (`runtimes` in `tools/llvm.sh`), built by the clang just built: the profile
+  runtime for both cosmo targets against the seed's C library, in clang's resource directory
+  (`lib/clang/22/lib/<arch>-unknown-linux-cosmo/libclang_rt.profile.a`, where the toolchain
+  looks), and the builtins of the pico boards' three ABIs. Zephyr runs clang as
+  `--target=arm-none-eabi -mcpu=...`, and the bare-metal toolchain looks for the builtins under
+  that triple, the same for all three; `lib/clang-runtimes/multilib.yaml` picks a variant
+  (`thumbv8m.main_soft_nofp`, `thumbv8m.main_hard_fpv5_sp_d16`, `thumbv6m_soft_nofp`) from the
+  effective flags, and `-print-libgcc-file-name` names that variant's library. The target (and,
+  for cosmo, the sysroot) are in the CMake flags as well as `CMAKE_<LANG>_COMPILER_TARGET`: CMake
+  identifies the compiler with the flags alone, and only adds its own `--target` and `--sysroot`
+  once it knows that it's clang. The cosmo clang's default target includes the sysroot's
+  `normalize.inc` first, so without them the identification failed ("The C compiler
+  identification is unknown") and CMake gave up. Found with the arm64 llvm built in Docker; a
+  macOS-hosted clang, whose default target is macOS, hid it.
+- `-fprofile-generate` (tested 2026-11-19 with a C++ program on both targets, then
+  `llvm-profdata merge` and `-fprofile-use` with `-Werror=profile-instr-out-of-date`): the
+  runtime needed 0011 (`normalize.inc` undefines `__linux__`, so it built the fallback for
+  systems without `__start_`/`__stop_` symbols, which doesn't compile; no build ID notes) and
+  `-D_GNU_SOURCE` (the C library hides `madvise()` without it, and the runtime only asks for it
+  under `__linux__`). Then the programs wrote no `.profraw`: nothing referenced
+  `__llvm_profile_runtime`, so the archive member that registers the atexit writer stayed out;
+  0007 passes `-u` for it, as clang's Linux toolchain does. Then they crashed at start in a null
+  `malloc()`: 0003, from superconfigure, gave every C++ dynamic initializer priority 0, before
+  the C library's own constructors (dlmalloc's `init_mparams` is a priority-49 constructor); it
+  gives C's (all `-fportcosmo`'s) priority 0 now, as GCC does, and C++'s the default.
 
 ## Threads under Rosetta (x86-64 programs on Apple silicon)
 - Symptom: an x86-64 program that starts a thread, run on an arm64 Mac under Rosetta

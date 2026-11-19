@@ -6,7 +6,10 @@ for the Cosmopolitan constants that are still run-time variables. Adapted to LLV
 Options.td moved to clang/include/clang/Options/, LANGOPT takes a compatibility
 argument, VerifyIntegerConstantExpression takes an AllowFoldKind, DeclGroupRef has a
 constructor for one declaration, and LLVM_DEBUG needs a DEBUG_TYPE. Fixed: the
-rewrite marks the variables that it reads used, which code generation asserts.
+rewrite marks the variables that it reads used, which code generation asserts;
+and only C's initializers (all -fportcosmo's) run at priority 0, as GCC's do. The
+diff had every C++ dynamic initializer at 0, before the C library's constructors:
+the first global that allocated called a null malloc (the profile runtime's).
 
 diff --git a/clang/include/clang/AST/Stmt.h b/clang/include/clang/AST/Stmt.h
 index 1008e7d66..75c97b53a 100644
@@ -126,15 +129,19 @@ index 10aacd75a..11067b6e5 100644
  
  SwitchStmt *SwitchStmt::Create(const ASTContext &Ctx, Stmt *Init, VarDecl *Var,
 diff --git a/clang/lib/CodeGen/CGDeclCXX.cpp b/clang/lib/CodeGen/CGDeclCXX.cpp
-index 7ae99935c..3014661b0 100644
+index 7ae99935c..1989f08f1 100644
 --- a/clang/lib/CodeGen/CGDeclCXX.cpp
 +++ b/clang/lib/CodeGen/CGDeclCXX.cpp
-@@ -653,6 +653,9 @@ CodeGenModule::EmitCXXGlobalVarDeclInitFunc(const VarDecl *D,
+@@ -653,6 +653,13 @@ CodeGenModule::EmitCXXGlobalVarDeclInitFunc(const VarDecl *D,
           getTarget().getTriple().isOSBinFormatWasm())) {
        Fn->setComdat(C);
      }
-+  } else if (getLangOpts().PortCosmo) {
-+    // TODO (ahgamut): check if other branches affect init order
++  } else if (getLangOpts().PortCosmo && !getLangOpts().CPlusPlus) {
++    // C has no dynamic initializers but -fportcosmo's, which copy one of the
++    // C library's run-time constants (set before any constructor runs), so
++    // they run first, as GCC's -fportcosmo has them. C++'s keep their order
++    // and default priority: at 0, they ran before the C library's own
++    // constructors (malloc's, stdio's), and crashed allocating.
 +    AddGlobalCtor(Fn, 0);
    } else {
      I = DelayedCXXInitPosition.find(D); // Re-do lookup in case of re-hash.

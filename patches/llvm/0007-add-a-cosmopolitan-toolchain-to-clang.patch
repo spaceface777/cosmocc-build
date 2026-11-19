@@ -191,10 +191,10 @@ index 10a1a412e..c3612f886 100644
                     options::OPT_momit_leaf_frame_pointer, DefaultLeafFP);
 diff --git a/clang/lib/Driver/ToolChains/Cosmo.cpp b/clang/lib/Driver/ToolChains/Cosmo.cpp
 new file mode 100644
-index 000000000..40018ed88
+index 000000000..2ddd9d672
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,356 @@
 +//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -210,6 +210,7 @@ index 000000000..40018ed88
 +#include "clang/Driver/SanitizerArgs.h"
 +#include "clang/Options/Options.h"
 +#include "llvm/Option/ArgList.h"
++#include "llvm/ProfileData/InstrProf.h"
 +#include "llvm/Support/Path.h"
 +#include "llvm/Support/Process.h"
 +
@@ -452,6 +453,12 @@ index 000000000..40018ed88
 +  CmdArgs.push_back("-static");
 +  CmdArgs.push_back("-z");
 +  CmdArgs.push_back("noexecstack");
++  // no loader applies a static executable's PT_GNU_RELRO, and the linker
++  // scripts don't place sections they don't know (-fprofile-generate's
++  // __llvm_prf_*) where lld's relro region stays contiguous, as upstream's
++  // cosmocc script also links
++  CmdArgs.push_back("-z");
++  CmdArgs.push_back("norelro");
 +  if (Relocatable) {
 +    CmdArgs.push_back("-r");
 +  } else {
@@ -497,9 +504,14 @@ index 000000000..40018ed88
 +
 +  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs,
 +                   options::OPT_r)) {
-+    // the profiling runtime before the C library, whose stubs would win
-+    if (TC.needsProfileRT(Args))
++    // the profiling runtime before the C library, whose stubs would win,
++    // with the object that writes the profile at exit, which only this hook
++    // pulls in, as on Linux: the instrumented code doesn't refer to it
++    if (TC.needsProfileRT(Args)) {
++      CmdArgs.push_back(Args.MakeArgString(
++          Twine("-u", llvm::getInstrProfRuntimeHookVarName())));
 +      CmdArgs.push_back(TC.getCompilerRTArgString(Args, "profile"));
++    }
 +    if (D.CCCIsCXX() && TC.ShouldLinkCXXStdlib(Args))
 +      TC.AddCXXStdlibLibArgs(Args, CmdArgs);
 +    Args.ClaimAllArgs(options::OPT_stdlib_EQ);

@@ -1,0 +1,48 @@
+Subject: Build llvm-profdata into the multicall program
+
+clang's profile-guided optimization reads indexed profiles, which only
+llvm-profdata makes from the raw profiles that instrumented programs write.
+A driver build builds only the tools that generate a driver entry point.
+llvm-profdata keeps its options in its own subcommands (merge, show, overlap,
+order), so they share the multicall program's option registry with clang's and
+lld's without clashing. The driver's own main() sets up what InitLLVM did, and it
+links LLVMDebuginfod itself, as for llvm-objdump.
+
+diff --git a/llvm/tools/llvm-profdata/CMakeLists.txt b/llvm/tools/llvm-profdata/CMakeLists.txt
+index e5aa858f3..165be9a2e 100644
+--- a/llvm/tools/llvm-profdata/CMakeLists.txt
++++ b/llvm/tools/llvm-profdata/CMakeLists.txt
+@@ -10,6 +10,9 @@ add_llvm_tool(llvm-profdata
+ 
+   DEPENDS
+   intrinsics_gen
++  GENERATE_DRIVER
+   )
+ 
+-target_link_libraries(llvm-profdata PRIVATE LLVMDebuginfod)
++if(NOT LLVM_TOOL_LLVM_DRIVER_BUILD)
++  target_link_libraries(llvm-profdata PRIVATE LLVMDebuginfod)
++endif()
+diff --git a/llvm/tools/llvm-profdata/llvm-profdata.cpp b/llvm/tools/llvm-profdata/llvm-profdata.cpp
+index 74c4732ca..2df952c0c 100644
+--- a/llvm/tools/llvm-profdata/llvm-profdata.cpp
++++ b/llvm/tools/llvm-profdata/llvm-profdata.cpp
+@@ -35,7 +35,7 @@
+ #include "llvm/Support/FileSystem.h"
+ #include "llvm/Support/Format.h"
+ #include "llvm/Support/FormattedStream.h"
+-#include "llvm/Support/InitLLVM.h"
++#include "llvm/Support/LLVMDriver.h"
+ #include "llvm/Support/MD5.h"
+ #include "llvm/Support/MemoryBuffer.h"
+ #include "llvm/Support/Path.h"
+@@ -3471,8 +3471,7 @@ static int order_main() {
+   return 0;
+ }
+ 
+-int main(int argc, const char *argv[]) {
+-  InitLLVM X(argc, argv);
++int llvm_profdata_main(int argc, char **argv, const llvm::ToolContext &) {
+   StringRef ProgName(sys::path::filename(argv[0]));
+ 
+   if (argc < 2) {
