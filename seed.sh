@@ -107,7 +107,9 @@ build() {
   cp -a "$BOOT" "$TC0"
   rm -rf "$TC0"/*-linux-cosmo/lib  # so nothing can link 4.0.2's libc by accident
   libc_src
-  libc_mode "$TC0" "$TC0" optlinux
+  # 4.0.2's fixupobj rewrites x86-64 %fs TLS accesses to %gs. The new Linux
+  # libc sets up %fs, which the source tree's bootstrap fixupobj preserves.
+  libc_mode "$TC0" "$TC0" optlinux build/bootstrap/fixupobj
   install_cosmo "$TC0" $ARCH-optlinux
 
   # the mode is part of the compiler command, so that it also applies to the programs that GCC,
