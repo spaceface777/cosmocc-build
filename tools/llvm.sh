@@ -8,9 +8,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 USES="llvm zlib zstd"
 
-# LLVM's internal checks, while the move from GCC is new: they found -fportcosmo's unmarked
-# variables, which a build without them ignores. OFF once the simulator and firmware build with it.
-ASSERTIONS=ON
+# LLVM's internal checks: they found -fportcosmo's unmarked variables while the move from GCC was
+# new. Off, now that the C library, the tools and the pico firmware build with it.
+ASSERTIONS=OFF
 
 # no LTO: GCC's whole-program link of bin/llvm ran out of memory on the arm64 runner and out of
 # time (4h) on the amd64 one (NOTES.md, "Clang and lld instead of GCC and binutils")
@@ -112,7 +112,9 @@ build() {
   make ZSTD_NO_ASM=1 PREFIX="$D" install-static install-includes
 
   src llvm
-  cmake_ "$SRC/llvm/llvm" -DCMAKE_BUILD_TYPE=MinSizeRel -DLLVM_ENABLE_PROJECTS="clang;lld" \
+  # -O2, after the tool flags' -Os: the compilers' speed matters more than their size
+  cmake_ "$SRC/llvm/llvm" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \
+    -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DLLVM_ENABLE_PROJECTS="clang;lld" \
     -DLLVM_TARGETS_TO_BUILD="X86;AArch64;ARM" -DLLVM_TOOL_LLVM_DRIVER_BUILD=ON \
     -DLLVM_HOST_TRIPLE=$ARCH-unknown-linux-cosmo -DLLVM_DEFAULT_TARGET_TRIPLE=$ARCH-unknown-linux-cosmo \
     -DCLANG_DEFAULT_LINKER=lld \

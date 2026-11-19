@@ -1558,15 +1558,17 @@ README once the build is stable.
   multicall program (clang, lld, clang-format, the llvm binutils), for X86, AArch64 and ARM
   (the pico boards too), instead of GCC and binutils for each target. The seed GCC stays: it
   still builds the libc and every tool. Only ld.lld ships; ld.bfd-only problems don't matter.
-  Not done yet: the final LLVM build (decided 2026-11-19: assertions off, `-O2`, ThinLTO, built
-  by a cosmo clang, with PGO from a profile trained outside CI), Windows tests.
+  Not done yet: the final LLVM build (decided 2026-11-19: assertions off and `-O2`, which the llvm
+  job does now, then ThinLTO, built by a cosmo clang, with PGO from a profile trained outside
+  CI), Windows tests.
 - `tools/llvm.sh` builds `bin/llvm` (`LLVM_TOOL_LLVM_DRIVER_BUILD`) with the links that the
   packages ship (`TOOLS`; the driver build's install target links every tool in `bin/llvm`,
   clang-cl, lld-link, wasm-ld and llvm-otool too, and the job removes the others), clang's
   resource headers, and clang-format, which LLVM 22 doesn't build into the multicall program.
   llvm-profdata is in it (0010): clang's PGO reads only the indexed profiles that it makes.
-  `MinSizeRel` with `LLVM_ENABLE_ASSERTIONS` for now (`ASSERTIONS`, a constant: cache keys cover
-  only the repository); not Debug, which would be several GB and run many times slower. The host
+  `Release` at `-O2` (after the tool jobs' `-Os`) without assertions, since 2026-11-19; until then
+  `MinSizeRel` with `LLVM_ENABLE_ASSERTIONS`, which found 0003's unmarked variables (`ASSERTIONS`,
+  a constant: cache keys cover only the repository). The host
   and default triple are `$ARCH-unknown-linux-cosmo`. zlib (lld reads the x86-64 libc's compressed
   debug sections) and zstd are static dependencies, as in git's and ccache's jobs. Off: Darwin,
   Windows, offload and debuginfod tools, sancov (`UNUSED_TOOLS`); lld's COFF, Mach-O and wasm
