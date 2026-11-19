@@ -1558,8 +1558,17 @@ README once the build is stable.
   multicall program (clang, lld, clang-format, the llvm binutils), for X86, AArch64 and ARM
   (the pico boards too), instead of GCC and binutils for each target. The seed GCC stays: it
   still builds the libc and every tool. Only ld.lld ships; ld.bfd-only problems don't matter.
-  Not done yet: `tools/llvm.sh`, dropping `tools/gcc-*.sh`, packaging, compiler-rt, the fat
-  driver. Deferred: `-O2 -flto` against `-Os -flto` for the shipped LLVM, then maybe PGO.
+  Not done yet: dropping `tools/gcc-*.sh`, packaging, compiler-rt, the fat driver. Deferred:
+  `-O2 -flto` against `-Os -flto` for the shipped LLVM, then maybe PGO.
+- `tools/llvm.sh` builds `bin/llvm` (`LLVM_TOOL_LLVM_DRIVER_BUILD`) with the links that the
+  packages ship (`TOOLS`; the driver build's own install target installs only `bin/llvm`), clang's
+  resource headers, and clang-format, which LLVM 22 doesn't build into the multicall program.
+  `MinSizeRel` with `LLVM_ENABLE_ASSERTIONS` for now (`ASSERTIONS`, a constant: cache keys cover
+  only the repository); not Debug, which would be several GB and run many times slower. The host
+  and default triple are `$ARCH-unknown-linux-cosmo`. zlib (lld reads the x86-64 libc's compressed
+  debug sections) and zstd are static dependencies, as in git's and ccache's jobs. Off: Darwin,
+  Windows, offload and debuginfod tools, sancov (`UNUSED_TOOLS`); lld's COFF, Mach-O and wasm
+  flavours stay, as lld can't leave them out.
 - `patches/llvm` (22.1.8), in order: 0001 our Support port (clang-format); 0002 the rest of
   superconfigure's (`GetProgramExecutableName()` for the executable path, from which clang finds
   its resources and lld, `sysconf` cores, no `dladdr`); 0003 superconfigure's `-fportcosmo`
