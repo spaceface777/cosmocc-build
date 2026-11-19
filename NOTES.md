@@ -1583,7 +1583,8 @@ README once the build is stable.
   0005 aarch64 TLS in x28; 0006 x86-64 TLS through `__get_tls_<reg>`; 0007 the clang toolchain;
   0008 GCC's compiler names (`x86_64-unknown-cosmo-cc`, ...) run clang in the multicall program;
   0009 lld accepts a PC-relative relocation within one non-allocated section; 0010 llvm-profdata
-  in the multicall program; 0011 compiler-rt's profile runtime for cosmo.
+  in the multicall program; 0011 compiler-rt's profile runtime for cosmo; 0012 llvm-objcopy keeps
+  COMDAT groups whose signature was already local.
 - 0002's executable path (`GetProgramExecutableName()`) resolves symlinks, as the other
   platforms' do. clang re-runs the binary that its path
   names with "clang" as the first argument when it isn't `clang` itself (`PrependArg`): with
@@ -1681,6 +1682,15 @@ README once the build is stable.
   CI-built arm64 clang crashed compiling picolibc for the pico 2 (`regcomp.c`, `hash.c`). Found
   with the CI binary's debug ELF under gdb in an arm64 Linux container. The seed builds every
   tool, so the pass is off unless asked for, as before GCC 15. Not reported upstream yet.
+- 0012: GNU as names a group that no symbol names (`.section ...,"aG",@progbits,kernel32,comdat`,
+  cosmo's DLL imports in `ape/idata.internal.h`) by a local symbol, and llvm-objcopy dropped
+  `GRP_COMDAT` from every group with a local signature on any rewrite, assuming that
+  `--localize-symbol` made it local. The linkers then keep one copy of each DLL's import
+  descriptor per object: a fat hello linked against a copied libc (`objcopy
+  --decompress-debug-sections`, for a host lld without zlib) had 85 descriptors instead of 6,
+  apelink skewed the ILT and IAT once per copy, and pecheck and Wine failed. The bundle's
+  `objcopy` is llvm-objcopy, so a build system that rewrites objects would hit it too. llvm-objcopy
+  now drops the flag only if it made the signature local itself.
 
 ## Threads under Rosetta (x86-64 programs on Apple silicon)
 - Symptom: an x86-64 program that starts a thread, run on an arm64 Mac under Rosetta

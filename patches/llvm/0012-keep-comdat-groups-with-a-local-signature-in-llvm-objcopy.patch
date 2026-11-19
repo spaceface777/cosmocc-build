@@ -1,0 +1,76 @@
+Subject: Keep COMDAT groups whose signature was local in llvm-objcopy
+
+llvm-objcopy drops GRP_COMDAT from every group whose signature symbol is
+local when it writes the object, assuming that --localize-symbol or the
+like made it so. GNU as makes the signature of a group that no symbol names
+a local symbol: Cosmopolitan's DLL imports (ape/idata.internal.h) put each
+DLL's import descriptor in a group named after the DLL. Any rewrite of a
+C library object (objcopy is llvm-objcopy in the packages) then made those
+descriptors plain groups, which linkers keep one copy of per object: a fat
+APE had 85 kernel32 & co. descriptors and failed pecheck and Wine. Only drop
+the flag when this run made the signature local.
+
+diff --git a/llvm/lib/ObjCopy/ELF/ELFObject.cpp b/llvm/lib/ObjCopy/ELF/ELFObject.cpp
+index 641966a86..75522ffec 100644
+--- a/llvm/lib/ObjCopy/ELF/ELFObject.cpp
++++ b/llvm/lib/ObjCopy/ELF/ELFObject.cpp
+@@ -1082,7 +1082,11 @@ void GroupSection::finalize() {
+   // status is not part of the equation. If Sym is localized, the intention is
+   // likely to make the group fully localized. Drop GRP_COMDAT to suppress
+   // deduplication. See https://groups.google.com/g/generic-abi/c/2X6mR-s2zoc
+-  if ((FlagWord & GRP_COMDAT) && Sym && Sym->Binding == STB_LOCAL)
++  // A signature that was local in the input stays a COMDAT group: GNU as
++  // makes the signature of a group that no symbol names a local symbol (as in
++  // cosmopolitan's DLL imports), and a copy must still deduplicate.
++  if ((FlagWord & GRP_COMDAT) && Sym && Sym->Binding == STB_LOCAL &&
++      !SymWasLocal)
+     this->FlagWord &= ~GRP_COMDAT;
+ }
+ 
+diff --git a/llvm/lib/ObjCopy/ELF/ELFObject.h b/llvm/lib/ObjCopy/ELF/ELFObject.h
+index 2783ef27a..a081ba986 100644
+--- a/llvm/lib/ObjCopy/ELF/ELFObject.h
++++ b/llvm/lib/ObjCopy/ELF/ELFObject.h
+@@ -941,6 +941,7 @@ class GroupSection : public SectionBase {
+   MAKE_SEC_WRITER_FRIEND
+   const SymbolTableSection *SymTab = nullptr;
+   Symbol *Sym = nullptr;
++  bool SymWasLocal = false;
+   ELF::Elf32_Word FlagWord;
+   SmallVector<SectionBase *, 3> GroupMembers;
+ 
+@@ -955,7 +956,10 @@ public:
+   explicit GroupSection(ArrayRef<uint8_t> Data) : Contents(Data) {}
+ 
+   void setSymTab(const SymbolTableSection *SymTabSec) { SymTab = SymTabSec; }
+-  void setSymbol(Symbol *S) { Sym = S; }
++  void setSymbol(Symbol *S) {
++    Sym = S;
++    SymWasLocal = S->Binding == ELF::STB_LOCAL;
++  }
+   void setFlagWord(ELF::Elf32_Word W) { FlagWord = W; }
+   void addMember(SectionBase *Sec) { GroupMembers.push_back(Sec); }
+ 
+diff --git a/llvm/test/tools/llvm-objcopy/ELF/group.test b/llvm/test/tools/llvm-objcopy/ELF/group.test
+index 64c97b17d..4a8c51c0c 100644
+--- a/llvm/test/tools/llvm-objcopy/ELF/group.test
++++ b/llvm/test/tools/llvm-objcopy/ELF/group.test
+@@ -100,12 +100,14 @@ Symbols:
+ # GLOBAL-SIG: COMDAT group section [ 1] `.group' [foo] contains 1 sections:
+ 
+ ## If the signature is initially local and no operation has been performed to
+-## specifically localize it, it isn't clear whether we should drop GRP_COMDAT.
+-## The current convention is that compilers should not produce such input, so
+-## our choice does not matter.
++## specifically localize it, keep GRP_COMDAT: GNU as gives a group that no
++## symbol names a local signature symbol.
+ # RUN: yaml2obj --docnum=2 %s -o %t.localsig
+ # RUN: llvm-objcopy %t.localsig %t.localsig.out
+-# RUN: llvm-readelf -s --section-groups %t.localsig.out | FileCheck %s --check-prefix=LOCAL-SIG
++# RUN: llvm-readelf -s --section-groups %t.localsig.out | FileCheck %s --check-prefix=LOCAL-SIG-KEPT
++
++# LOCAL-SIG-KEPT:  LOCAL  DEFAULT [[#]] foo
++# LOCAL-SIG-KEPT:  COMDAT group section [ 1] `.group' [foo] contains 1 sections:
+ 
+ --- !ELF
+ FileHeader:
