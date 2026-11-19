@@ -1649,6 +1649,17 @@ README once the build is stable.
   page, and its headers' segment shared a page with the code; the APE loader refuses that
   ("ELF segments overlap each others virtual memory"), Linux doesn't. `patches/cosmopolitan/0029`
   aligns `.tdata` to `MAXPAGESIZE` in `aarch64.lds`; the toolchain links with `--no-rosegment`.
+- lld and the empty `.zip` output section: the linker scripts' `.zip 0 : { ... }` has symbol
+  assignments (`__zip_cdir_start`), so lld keeps it when it is empty, and lld gives an empty
+  output section the flags of the one before it. That is a non-allocated `.debug_*` section
+  when any input has debug info. In an aarch64 `-mtiny` link nothing has any (tiny crt.o and
+  libcosmo.a), so `.zip` followed `.bss`, became allocated at address 0 in the segment at
+  0x800000000, and lld failed with "output file too large: 18446744039349864728 bytes" (−32 GiB)
+  (`tests/driver.sh`, "link through a response file"). ld.bfd kept it non-allocated. x86-64
+  passed only because of what comes before `.zip` in `ape.lds`. `package.sh` (`lld_scripts`)
+  marks `.zip` `(INFO)` in every shipped script. It does this there, not in a cosmopolitan
+  patch, so that the seeds and tools, which GCC and ld.bfd build, keep their cache keys. Fold it
+  into a patch the next time the seeds are rebuilt anyway.
 - `patches/cosmopolitan/0028`: zipcopy pads a short PE image (see "Short PE images"), which
   cosmocross did itself; a compiler driver can only run programs.
 - The x86-64 libcosmo.a's debug sections are zlib-compressed (aarch64's aren't): the shipped
