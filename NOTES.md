@@ -1558,8 +1558,8 @@ README once the build is stable.
   multicall program (clang, lld, clang-format, the llvm binutils), for X86, AArch64 and ARM
   (the pico boards too), instead of GCC and binutils for each target. The seed GCC stays: it
   still builds the libc and every tool. Only ld.lld ships; ld.bfd-only problems don't matter.
-  Not done yet: dropping `tools/gcc-*.sh`, packaging, compiler-rt, the fat driver. Deferred:
-  `-O2` against `-Os` for the shipped LLVM, then maybe PGO.
+  Not done yet: the final LLVM build (decided 2026-11-19: assertions off, `-O2`, ThinLTO, built
+  by a cosmo clang, with PGO from a profile trained outside CI), Windows tests.
 - `tools/llvm.sh` builds `bin/llvm` (`LLVM_TOOL_LLVM_DRIVER_BUILD`) with the links that the
   packages ship (`TOOLS`; the driver build's install target links every tool in `bin/llvm`,
   clang-cl, lld-link, wasm-ld and llvm-otool too, and the job removes the others), clang's
@@ -1704,6 +1704,13 @@ README once the build is stable.
   each target, the aarch64 outputs in `.aarch64/`, then apelink and pecheck.
 - Packaging (`without_gcc` in `package.sh`) removes the seed's GCC and binutils, and links GCC's
   tool names (`<arch>-unknown-cosmo-cc`, `-ar`, `-objcopy`, ...) to the llvm tools.
+- BOLT on an APE (tested 2026-11-19 with BOLT 20 on MiniPC, perf with LBR): apelink and pecheck
+  accept BOLT's output, but it isn't usable. BOLT needs the real-mode functions of `.head` and
+  cosmo's `.init` fragment chains skipped, which rules out `-use-old-text`; its default layout
+  adds a 2 MiB-aligned segment that the PE header doesn't map, keeps the old code, and writes a
+  new `.eh_frame` there, which cosmo's unwinder doesn't see (C++ exceptions went uncaught on
+  Linux). Code layout comes from PGO with lld's call-graph ordering instead; Propeller, which
+  works in clang and lld and keeps `ape.lds`'s layout, is the option to evaluate (x86-64 only).
 
 ## Threads under Rosetta (x86-64 programs on Apple silicon)
 - Symptom: an x86-64 program that starts a thread, run on an arm64 Mac under Rosetta
