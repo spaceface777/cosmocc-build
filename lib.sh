@@ -208,7 +208,9 @@ tz_zoneinfo() {
 }
 
 # libc_mode <toolchain> <dest> <mode>: build one library mode ("" = default) with <toolchain>'s
-# compiler, and install it into <dest>/$ARCH-linux-cosmo/lib/<mode>
+# compiler and fixupobj, and install it into <dest>/$ARCH-linux-cosmo/lib/<mode>. Cosmo's build
+# would run its prebuilt build/bootstrap/fixupobj on every object, without our patches: lld then
+# crashes the x86-64 libc's ifunc calls (patches/cosmopolitan/0027)
 libc_mode() {
   m=$ARCH${3:+-$3}
   f="libc/crt/crt.o libc/crt/crtfastmath.o third_party/libcxx/libcxx.a"
@@ -219,7 +221,7 @@ libc_mode() {
   fi
 
   log "cosmopolitan libc, ${3:-default} mode ($ARCH)"
-  cosmo "$1" m=$m o/$m/cosmopolitan.a $(for x in $f; do echo o/$m/$x; done)
+  cosmo "$1" m=$m FIXUPOBJ="$1/bin/fixupobj" o/$m/cosmopolitan.a $(for x in $f; do echo o/$m/$x; done)
 
   L=$2/$ARCH-linux-cosmo/lib/$3
   mkdir -p "$L"

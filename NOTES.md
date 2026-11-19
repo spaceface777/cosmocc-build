@@ -1606,7 +1606,11 @@ README once the build is stable.
   `call __strlen` is `R_X86_64_PC32` (gas uses PC32 for local symbols): lld then gives the GOT
   entry a slot of its own, nothing fills the PLT's, and the first `strlen()` jumps to 0.
   `patches/cosmopolitan/0027` makes fixupobj relocate calls and jumps to an IFUNC as `PLT32`
-  (3 call sites in libcosmo.a); tested on a copy of release 66's x86-64 libcosmo.a.
+  (3 call sites in libcosmo.a); tested on a copy of release 66's x86-64 libcosmo.a. But cosmo's
+  own build runs its prebuilt `build/bootstrap/fixupobj` on every object, not ours: the CI-built
+  libc kept the PC32 calls, and every lld-linked x86-64 program crashed in its first `strlen()`
+  (`__maps_init`), `hello` included. `libc_mode` passes the toolchain's own fixupobj as
+  `FIXUPOBJ`; the seed's libc gets stage 0's, built from the patched source.
 - lld's segments on macOS arm64: lld put the read-only `.eh_frame` (after
   `DATA_SEGMENT_ALIGN`) in the read-only segment and started the writable one on the same
   page, and its headers' segment shared a page with the code; the APE loader refuses that

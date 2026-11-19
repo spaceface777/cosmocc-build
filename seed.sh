@@ -118,8 +118,11 @@ build() {
   build_binutils "$SEED" $ARCH-linux-cosmo
   log "stage1 gcc ($ARCH)"
   build_gcc "$SEED" $ARCH-linux-cosmo
-  # stage1's programs, which only Linux runs: tools/gcc-*.sh must replace each in a package
+  # stage1's programs, which only Linux runs and no package ships: package.sh removes them
   (cd "$SEED" && find . -type f -perm -u+x | sort) >"$SEED/.stage1"
+  # stage 0's fixupobj, built from our patched source, for the libc below (libc_mode);
+  # install_cosmo then replaces it with the seed's
+  cp -f "$TC0/bin/fixupobj" "$SEED/bin/fixupobj"
 
   libc_src
   gcc16_intrinsics
