@@ -1559,7 +1559,7 @@ README once the build is stable.
   (the pico boards too), instead of GCC and binutils for each target. The seed GCC stays: it
   still builds the libc and every tool. Only ld.lld ships; ld.bfd-only problems don't matter.
   Not done yet: dropping `tools/gcc-*.sh`, packaging, compiler-rt, the fat driver. Deferred:
-  `-O2 -flto` against `-Os -flto` for the shipped LLVM, then maybe PGO.
+  `-O2` against `-Os` for the shipped LLVM, then maybe PGO.
 - `tools/llvm.sh` builds `bin/llvm` (`LLVM_TOOL_LLVM_DRIVER_BUILD`) with the links that the
   packages ship (`TOOLS`; the driver build's own install target installs only `bin/llvm`), clang's
   resource headers, and clang-format, which LLVM 22 doesn't build into the multicall program.
@@ -1569,6 +1569,11 @@ README once the build is stable.
   debug sections) and zstd are static dependencies, as in git's and ccache's jobs. Off: Darwin,
   Windows, offload and debuginfod tools, sancov (`UNUSED_TOOLS`); lld's COFF, Mach-O and wasm
   flavours stay, as lld can't leave them out.
+- `tools/llvm.sh` builds without LTO (`LTO=`), unlike the other tools. With `-flto=auto`, the
+  first CI run (pipeline 200231) compiled all 2,905 sources in about an hour on both runners, then
+  spent 12-15 minutes in ld.bfd loading the LTO objects. GCC's whole-program stage was then
+  OOM-killed on arm64 within a minute, and was still running on amd64 when the job hit its 4h
+  limit, 2h38m later. LLVM's own `-ffunction-sections`/`--gc-sections` still drop unused code.
 - `patches/llvm` (22.1.8), in order: 0001 our Support port (clang-format); 0002 the rest of
   superconfigure's (`GetProgramExecutableName()` for the executable path, from which clang finds
   its resources and lld, `sysconf` cores, no `dladdr`); 0003 superconfigure's `-fportcosmo`
@@ -1609,7 +1614,7 @@ README once the build is stable.
 - `patches/cosmopolitan/0028`: zipcopy pads a short PE image (see "Short PE images"), which
   cosmocross did itself; a compiler driver can only run programs.
 - The x86-64 libcosmo.a's debug sections are zlib-compressed (aarch64's aren't): the shipped
-  lld needs zlib (`LLVM_ENABLE_ZLIB`, and zstd), which `tools/llvm.sh` turns off today.
+  lld needs zlib (`LLVM_ENABLE_ZLIB`, and zstd), which `tools/llvm.sh` turns on.
 - Tested with a native macOS build of the series (assertions on, which found 0003's unmarked
   variables) against release 66's headers and libraries (x86-64 libcosmo.a with 0027's change
   applied and its debug sections decompressed, aarch64.lds with 0029's): C (TLS, threads,

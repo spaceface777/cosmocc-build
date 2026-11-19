@@ -12,6 +12,10 @@ USES="llvm zlib zstd"
 # variables, which a build without them ignores. OFF once the simulator and firmware build with it.
 ASSERTIONS=ON
 
+# no LTO: GCC's whole-program link of bin/llvm ran out of memory on the arm64 runner and out of
+# time (4h) on the amd64 one (NOTES.md, "Clang and lld instead of GCC and binutils")
+LTO=
+
 # multicall tools that the packages don't ship (Darwin, Windows and debuginfod tools, ...);
 # lld's other flavours (lld-link, ld64.lld, wasm-ld) are lld itself
 UNUSED_TOOLS="DSYMUTIL LLVM_CGDATA LLVM_DEBUGINFOD LLVM_DEBUGINFOD_FIND LLVM_DWP LLVM_GSYMUTIL
