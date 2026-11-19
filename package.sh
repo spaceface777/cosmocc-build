@@ -89,7 +89,7 @@ tracing() (
   trap 'rm -rf "$t"' EXIT
   for p in "bin/cmake --version" "bin/ninja --version" "bin/make --version" "bin/git --version" \
     "bin/python --version" "bin/bash --version" "bin/clang-format --version" \
-    "bin/$ARCH-linux-cosmo-gcc --version" "bin/apelink -h" "bin/zipobj -h" "posix/bin/sh -c :" \
+    "bin/clang --version" "bin/apelink -h" "bin/zipobj -h" "posix/bin/sh -c :" \
     "bin/cosmocc-env.exe check"; do
     set -- $p
     name=$1
@@ -232,15 +232,64 @@ merge() {
   for t in "$O/$1/seed" "$O/$1"/tools/*; do
     cp -a "$t/." "$2/"
   done
-  # The seed's stage1 compilers run only on Linux (seed.sh): a tool must replace each one.
+  without_gcc "$2" "$O/$1/seed/.stage1"
+}
+
+# without_gcc <tree> <stage1 list>: the seed's GCC and binutils build the libc and the tools, but
+# the packages' compilers are LLVM's (tools/llvm.sh; NOTES.md, "Clang and lld instead of GCC and
+# binutils"). Remove GCC and binutils, with their pages, and give the per-architecture names to
+# clang and the llvm binutils, which find their tool and target by name.
+without_gcc() (
+  cd "$1"
   while read -r f; do
-    for t in "$O/$1"/tools/*; do
-      [ ! -e "$t/$f" ] || continue 2
+    rm -f "$f"
+  done <"$2"
+  rm -f .stage1 bin/*-linux-cosmo-* bin/cosmocross bin/tlscc ./*-linux-cosmo/lib/libgcov.a
+  rm -rf lib/gcc lib/bfd-plugins libexec/gcc ./*-linux-cosmo/bin ./*-linux-cosmo/lib/ldscripts
+  rm -f share/man/man1/*-linux-cosmo-* share/man/man7/fsf-funding.7 share/man/man7/gfdl.7 \
+    share/man/man7/gpl.7
+  for i in as bfd binutils ctf-spec ld ldint sframe-spec; do
+    rm -f "share/info/$i.info"
+  done
+  for a in x86_64 aarch64; do
+    rm -f "bin/$a-unknown-cosmo-as"
+    for n in cc:clang c++:clang++ ar:llvm-ar ranlib:llvm-ranlib nm:llvm-nm objcopy:llvm-objcopy \
+      objdump:llvm-objdump readelf:llvm-readelf strip:llvm-strip addr2line:llvm-addr2line \
+      c++filt:llvm-cxxfilt size:llvm-size ld:ld.lld; do
+      rm -f "bin/$a-unknown-cosmo-${n%%:*}"
+      ln -s "${n#*:}" "bin/$a-unknown-cosmo-${n%%:*}"
     done
-    echo "package: $f would ship from stage1, which runs only on Linux" >&2
-    exit 1
-  done <"$O/$1/seed/.stage1"
-  rm -f "$2/.stage1"
+  done
+  # upstream's cosmoar, cosmoranlib and cosmoaddr2line run binutils' <arch>-linux-cosmo-*
+  sed -i -E 's/-linux-cosmo-(ar|ranlib|addr2line)\b/-unknown-cosmo-\1/g' \
+    bin/cosmoar bin/cosmoranlib bin/cosmoaddr2line
+)
+
+# clang_intrinsics: cosmo vendors an older clang's intrinsics headers (third_party/intel/clang,
+# third_party/aarch64/clang), which its <immintrin.h> & co. include under __clang__. Give them
+# the shipped clang's, with cosmo's rewrite of their #include <x.h> into #include "x.h" for the
+# headers beside them; as seed.sh's gcc16_intrinsics does for GCC's.
+clang_intrinsics() {
+  python3 -I - "$OUT" <<'EOF'
+import glob, os, re, sys
+out = sys.argv[1]
+resource = glob.glob(os.path.join(out, "lib/clang/*/include"))
+if len(resource) != 1:
+    sys.exit("package: no single clang resource directory: %r" % resource)
+for arch in ("intel", "aarch64"):
+    vendored = os.path.join(out, "include/third_party", arch, "clang")
+    names = set(os.listdir(vendored))
+    for name in sorted(names):
+        new = os.path.join(resource[0], name)
+        if not os.path.isfile(new):
+            continue  # gone from clang (e.g. avx512er): keep the old one
+        text = open(new, encoding="utf-8").read()
+        text = re.sub(r'#(\s*)include <([^>]+)>',
+                      lambda m: '#%sinclude "%s"' % (m.group(1), m.group(2))
+                      if m.group(2) in names else m.group(0), text)
+        with open(os.path.join(vendored, name), "w", encoding="utf-8") as f:
+            f.write(text)
+EOF
 }
 
 # is_exe <file>: is it an ELF executable (not an object file or library)?
@@ -349,7 +398,7 @@ package_fat() {
 
 package_native() {
   merge "$ARCH" "$OUT"
-  # Both target compilers already run on the host. Add the opposite target's link inputs.
+  # clang builds for both targets. Add the opposite target's link inputs.
   target=$other-linux-cosmo
   other_build=$O/$other
   runtime=$other_build/seed/$target/lib
@@ -358,6 +407,7 @@ package_native() {
     cp -a "$f" "$OUT/$target/lib/"
   done
   cp -a "$other_build/tools/libc/$target/lib/." "$OUT/$target/lib/"
+  rm -f "$OUT/$target/lib/libgcov.a"
   cp -a "$other_build/seed/bin/ape-$other.elf" "$OUT/bin/"
 
   find "$OUT" -type f | sort | while read -r f; do
@@ -388,12 +438,8 @@ else
   package_fat
 fi
 
-# drop duplicates and tools that upstream cosmocc doesn't ship either, plus the cache keys
-rm -f "$OUT"/bin/*-gcc-[0-9]* "$OUT"/bin/*-cpp "$OUT"/bin/*-strings "$OUT"/bin/*-gprof "$OUT/.key"
-
-# Binutils contains the GCC LTO plugin. These static plugin archives have no runtime role.
-rm -f "$OUT/lib/bfd-plugins/libdep.a" "$OUT"/libexec/gcc/*/*/liblto_plugin.a
-
+rm -f "$OUT/.key"
+clang_intrinsics
 python_library
 
 # The installer program, the activation scripts and the alias manifest. The archive holds
@@ -451,23 +497,22 @@ sh "$ROOT/tests/python.sh" "$OUT"
 # Exercise LTO, PGO, and HTTPS with the packaged tools.
 log "smoke test"
 t=$(mktemp -d)
-for x in make ninja ccache cmake git bash bsdtar clang-format; do
+for x in make ninja ccache cmake git bash bsdtar clang-format clang; do
   "$OUT/bin/$x" --version | head -1
 done
 printf '#include <stdio.h>\nint main(void) { puts("hello from an APE"); }\n' >"$t/hello.c"
-"$OUT/bin/cosmocc" -Os -flto=auto -o "$t/hello" "$t/hello.c"
+"$OUT/bin/cosmocc" -Os -flto -o "$t/hello" "$t/hello.c"
 is_ape "$t/hello"
 "$t/hello"
+# PGO: the fat program links both targets' profile runtimes (compiler-rt), and this runner's
+# slice writes the profile that llvm-profdata indexes for clang
 (
   cd "$t"
-  "$OUT/bin/cosmocc" -O2 -fprofile-generate -c hello.c
-  "$OUT/bin/cosmocc" -fprofile-generate -o hello hello.o
-  ./hello
-  case "$ARCH" in
-    x86_64) test -s hello.gcda ;;
-    aarch64) test -s .aarch64/hello.gcda ;;
-  esac
-  "$OUT/bin/cosmocc" -O2 -fprofile-use -c hello.c
+  "$OUT/bin/cosmocc" -O2 -fprofile-generate -o hello-pgo hello.c
+  LLVM_PROFILE_FILE=hello.profraw ./hello-pgo
+  "$OUT/bin/llvm-profdata" merge -o hello.profdata hello.profraw
+  "$OUT/bin/$ARCH-unknown-cosmo-cc" -O2 -fprofile-use=hello.profdata \
+    -Werror=profile-instr-out-of-date -Werror=profile-instr-missing -c hello.c
 )
 "$OUT/bin/git" ls-remote https://github.com/git/git HEAD
 rm -rf "$t"

@@ -1,8 +1,7 @@
 #!/bin/sh
-# driver.sh <toolchain>: test the per-architecture drivers (<arch>-unknown-cosmo-cc, -c++) with
-# spaces in the source, build and include paths. Give it a toolchain whose own path has a space
-# to test that too (package.sh does). The fat cosmocc rejects such paths (NOTES.md); package.sh
-# tests it separately.
+# driver.sh <toolchain>: test the per-architecture compilers (<arch>-unknown-cosmo-cc, -c++, which
+# are clang) and the fat cosmocc with spaces in the source, build and include paths. Give it a
+# toolchain whose own path has a space to test that too (package.sh does).
 #
 # Runs the programs it builds for the host architecture. Checks every x86_64 output with
 # pecheck: each PE section's raw data must lie inside the file.
@@ -115,23 +114,23 @@ for a in x86_64 aarch64; do
   check "$o/cxx $a.com" "$a"
   ok "$a: C++ with LTO"
 
-  # LTO with several partitions, linked in parallel: lto-wrapper then writes a makefile that
-  # starts the compiler, whose path is the toolchain's, and runs make. Without a make on PATH,
-  # it links serially, so put the bundle's first.
+  # ThinLTO, with code generation in parallel in the linker: the TLS code and the thread pointer
+  # come from the compiler's code generation in lld (NOTES.md), with no rewriting of objects
   for n in 1 2 3; do
     printf '__attribute__((noinline)) int f%d(int x) { return x + %d; }\n' $n $n >"$d/part$n.c"
-    PATH="$bin:$PATH" "$cc" -O2 -flto -c -o "$o/part$n $a.o" "$d/part$n.c"
+    "$cc" -O2 -flto=thin -c -o "$o/part$n $a.o" "$d/part$n.c"
   done
   cat >"$d/parts.c" <<'EOF'
 #include <stdio.h>
+_Thread_local int t = 3;
 int f1(int), f2(int), f3(int);
-int main(int argc, char **argv) { printf("%d\n", f1(argc) + f2(argc) + f3(argc)); }
+int main(int argc, char **argv) { printf("%d\n", f1(argc) + f2(argc) + f3(t - 2)); }
 EOF
-  PATH="$bin:$PATH" "$cc" -O2 -flto -c -o "$o/parts $a.o" "$d/parts.c"
-  PATH="$bin:$PATH" "$cc" -O2 -flto=4 -flto-partition=max -o "$o/parts $a.com" \
+  "$cc" -O2 -flto=thin -c -o "$o/parts $a.o" "$d/parts.c"
+  "$cc" -O2 -flto=thin -Wl,--thinlto-jobs=4 -o "$o/parts $a.com" \
     "$o/parts $a.o" "$o/part1 $a.o" "$o/part2 $a.o" "$o/part3 $a.o"
   check "$o/parts $a.com" "$a" 9
-  ok "$a: LTO link with parallel partitions"
+  ok "$a: ThinLTO link with parallel code generation, and TLS"
 
   # section names with a space (from __FILE__, as Zephyr builds them) and other characters
   # that end an unquoted name in GAS; with LTO, code generation is in the LTRANS step
@@ -140,7 +139,7 @@ EOF
     "$cc" -O2 $lto -o "$o/sections$lto $a.com" "$o/sections$lto $a.o"
     check "$o/sections$lto $a.com" "$a" 3
   done
-  "$bin/$a-linux-cosmo-objdump" -h "$o/sections $a.o" >"$o/sections.txt"
+  "$bin/$a-unknown-cosmo-objdump" -h "$o/sections $a.o" >"$o/sections.txt"
   grep -qF ".x.$d/sections.c.1" "$o/sections.txt"
   grep -qF '.y. a,b;c#d"e\f' "$o/sections.txt"
   ok "$a: section names with blanks, commas, quotes and comment characters"
@@ -168,24 +167,30 @@ EOF
   check "$o/orphan $a.com" "$a" 2
   ok "$a: section after .data"
 
-  # compiler defaults that keep GCC 14's rules, also for the bare gcc and g++ that build the libc:
-  # whole unions zeroed by {0}, and nothing assumed of replaced global operators new and delete
-  # (NOTES.md, "Unions initialized with {0}", "Replaced operators new and delete")
+  # {0} zeroes the whole union, which the C library and the ports assume (NOTES.md, "Unions
+  # initialized with {0}"); clang does so
   "$cc" -O2 -o "$o/unions $a.com" "$d/unions.c"
   check "$o/unions $a.com" "$a" 0
-  "$bin/$a-linux-cosmo-gcc" -Q --help=common -x c /dev/null |
-    grep -qE -- '-fzero-init-padding-bits=\[standard\|unions\|all\][[:space:]]+unions$'
-  "$bin/$a-linux-cosmo-gcc" -fzero-init-padding-bits=standard -Q --help=common -x c /dev/null |
-    grep -qE -- '-fzero-init-padding-bits=\[standard\|unions\|all\][[:space:]]+standard$'
-  "$bin/$a-linux-cosmo-g++" -Q --help=optimizers -x c++ /dev/null |
-    grep -qE -- '-fassume-sane-operators-new-delete[[:space:]]+\[disabled\]$'
-  ok "$a: {0} zeroes whole unions, nothing assumed of operators new and delete"
+  ok "$a: {0} zeroes whole unions"
 
   # questions
-  [ "$("$cc" -dumpmachine)" = "$a-linux-cosmo" ]
-  [ "$("$cc" -dumpversion)" = "$("$bin/$a-linux-cosmo-gcc" -dumpversion)" ]
+  [ "$("$cc" -dumpmachine)" = "$a-unknown-linux-cosmo" ]
+  [ "$("$cc" -dumpversion)" = "$("$bin/clang" -dumpversion)" ]
   [ -f "$("$cc" -print-file-name=libcosmo.a)" ]
   "$cc" --version >/dev/null
   "$cc" -v 2>/dev/null
   ok "$a: -dumpmachine, -dumpversion, -print-file-name, --version, -v"
 done
+
+# the fat cosmocc and cosmoc++, from the same paths: objects beside .aarch64/ ones, then one APE
+"$bin/cosmocc" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
+  -MD -MF "$o/fat main.d" -c -o "$o/fat main.o" "$d/main.c"
+[ -s "$o/.aarch64/fat main.o" ] && [ -s "$o/.aarch64/fat main.d" ]
+"$bin/cosmocc" -o "$o/fat.com" "$o/fat main.o"
+[ -s "$o/fat.com.dbg" ] && [ -s "$o/fat.aarch64.elf" ]
+"$bin/pecheck" "$o/fat.com"
+[ "$("$o/fat.com")" = 42 ]
+"$bin/cosmoc++" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
+  -Os -o "$o/fat cxx.com" "$d/main.cc"
+[ "$("$o/fat cxx.com")" = 42 ]
+ok "fat: cosmocc objects, link and run, cosmoc++"

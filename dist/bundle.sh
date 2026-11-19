@@ -5,12 +5,20 @@ set -eu
 DIST=$(cd "$(dirname "$0")" && pwd)
 T=$(cd "$1" && pwd)
 
-# The installer program, built with the tree's own compiler while its aliases still exist.
+# The programs below are built with the tree's own compilers while its aliases still exist, -Os
+# with the normal libc and --ftrace's patchable function entries, as the tools (lib.sh).
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
-# With the normal libc and patchable function entries, as the tools (lib.sh, TOOLFLAGS).
-"$T/bin/cosmocc" -Os -Wall -Xx86_64-fpatchable-function-entry=18,16 \
-  -Xaarch64-fpatchable-function-entry=7,6 -o "$t/cosmocc-env.exe" "$DIST/cosmocc-env.c"
+
+# The fat compiler driver, bin/cosmocc: clang builds it for each target, apelink joins them.
+for a in x86_64 aarch64; do
+  "$T/bin/$a-unknown-cosmo-cc" -Os -mftrace -Wall -Werror -o "$t/cosmocc.$a" "$DIST/fatcosmocc.c"
+done
+"$T/bin/apelink" -V linux+mac+windows -l "$T/bin/ape-x86_64.elf" -l "$T/bin/ape-aarch64.elf" \
+  -M "$T/bin/ape-m1.c" -o "$T/bin/cosmocc" "$t/cosmocc.x86_64" "$t/cosmocc.aarch64"
+
+# The installer program.
+"$T/bin/cosmocc" -Os -mftrace -Wall -o "$t/cosmocc-env.exe" "$DIST/cosmocc-env.c"
 cp "$t/cosmocc-env.exe" "$T/bin/cosmocc-env.exe"
 
 # The Apple Silicon loader is prebuilt (CI has no Mac): it must come from the shipped source.

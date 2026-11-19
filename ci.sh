@@ -27,7 +27,7 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 
 # Each runner takes 4 jobs at a time, in this order. libc first: it is the native packages'
 # only cross-architecture input, so it must never wait in the queue. The rest are LPT-scheduled.
-TOOLS="libc gcc-aarch64 gcc-x86_64 cmake llvm git python coreutils bsdtar ccache findutils bash
+TOOLS="libc llvm cmake git python coreutils bsdtar ccache findutils bash
   diffutils grep sed patch gzip gawk file xz make ninja dash"
 KEEP_RELEASES=2  # prune deletes older releases and their packages
 CACHE_DAYS=3     # prune keeps unused build-cache entries this long (branches, reverts)
@@ -345,12 +345,12 @@ Built from commit [$CI_COMMIT_SHORT_SHA: $title]($CI_COMMIT_SHA) by pipeline [#$
 | tool | version |
 |---|---|
 | Cosmopolitan libc | [\`$(echo "$cosmo" | cut -c1-9)\`](https://github.com/jart/cosmopolitan/commit/$cosmo) |
-| GCC / binutils | $(version gcc) / $(version binutils) |
-| CMake / Ninja | $(version cmake) / $(version ninja) |
+| LLVM | $(version llvm) |
+| CMake | $(version cmake) |
+| Ninja | $(version ninja) |
 | GNU Make | $(version make) |
 | Git | $(version git) |
 | Python | $(version python) |
-| clang-format | $(version llvm) |
 EOF
 }
 

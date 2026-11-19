@@ -1620,8 +1620,8 @@ README once the build is stable.
   `include/`, then clang's resource headers. Clang's first broke C++: its `stddef.h` and the C
   library's both define `max_align_t`, differently. The bundle's intrinsics headers select
   cosmo's vendored copy of clang's under `__clang__` (`third_party/{intel,aarch64}/clang/`),
-  from an older clang: packaging should replace it with 22.1.8's, as `gcc16_intrinsics` does
-  for GCC. `-E` now gets `normalize.inc` too.
+  from an older clang: packaging replaces it with 22.1.8's (`package.sh`, `clang_intrinsics`), as
+  `gcc16_intrinsics` does for GCC. `-E` now gets `normalize.inc` too.
 - lld and the IFUNCs of `__target_clones__` (x86-64 libc): fixupobj's init fragment stores
   each resolver's result through `f@GOTPCREL`. ld.bfd gives that the PLT's `.igot.plt` slot.
   lld does too (`gotInIgot`) unless the IFUNC also has a direct reference, and the wrappers'
@@ -1702,6 +1702,8 @@ README once the build is stable.
 - The fat driver (`dist/fatcosmocc.c`, built by `dist/bundle.sh` for both targets and joined by
   apelink) replaces upstream's `cosmocc` script: it runs `<arch>-unknown-cosmo-cc` (clang) for
   each target, the aarch64 outputs in `.aarch64/`, then apelink and pecheck.
+- Packaging (`without_gcc` in `package.sh`) removes the seed's GCC and binutils, and links GCC's
+  tool names (`<arch>-unknown-cosmo-cc`, `-ar`, `-objcopy`, ...) to the llvm tools.
 
 ## Threads under Rosetta (x86-64 programs on Apple silicon)
 - Symptom: an x86-64 program that starts a thread, run on an arm64 Mac under Rosetta
