@@ -1,0 +1,87 @@
+Subject: Add the cosmo environment to LLVM's triples
+
+<arch>-unknown-linux-cosmo: Cosmopolitan Libc, whose static executables follow
+Linux's System V ABI but also run on macOS, Windows and the BSDs. Triple::isOSCosmo().
+<arch>-unknown-cosmo, the prefix of cosmocc's compiler names, normalizes to it.
+It isn't glibc (no TLS stack guard slot), and x18 is reserved, as on macOS and Windows.
+
+diff --git a/llvm/include/llvm/TargetParser/Triple.h b/llvm/include/llvm/TargetParser/Triple.h
+index 9c83abeeb..146c404cc 100644
+--- a/llvm/include/llvm/TargetParser/Triple.h
++++ b/llvm/include/llvm/TargetParser/Triple.h
+@@ -315,6 +315,7 @@ public:
+     OpenCL,
+     OpenHOS,
+     Mlibc,
++    Cosmo, // Cosmopolitan Libc: Actually Portable Executables
+ 
+     PAuthTest,
+     MTIA,
+@@ -774,7 +775,8 @@ public:
+   bool isOSGlibc() const {
+     return (getOS() == Triple::Linux || getOS() == Triple::KFreeBSD ||
+             getOS() == Triple::Hurd) &&
+-           !isAndroid() && !isMusl() && getEnvironment() != Triple::PAuthTest;
++           !isAndroid() && !isMusl() && !isOSCosmo() &&
++           getEnvironment() != Triple::PAuthTest;
+   }
+ 
+   /// Tests whether the OS is AIX.
+@@ -845,6 +847,10 @@ public:
+   /// Tests whether the target is Android
+   bool isAndroid() const { return getEnvironment() == Triple::Android; }
+ 
++  /// Tests whether the target is Cosmopolitan Libc, whose programs run on
++  /// several operating systems and must not assume Linux's thread pointer.
++  bool isOSCosmo() const { return getEnvironment() == Triple::Cosmo; }
++
+   bool isAndroidVersionLT(unsigned Major) const {
+     assert(isAndroid() && "Not an Android triple!");
+ 
+diff --git a/llvm/lib/TargetParser/AArch64TargetParser.cpp b/llvm/lib/TargetParser/AArch64TargetParser.cpp
+index 2c0211b3a..3767fba25 100644
+--- a/llvm/lib/TargetParser/AArch64TargetParser.cpp
++++ b/llvm/lib/TargetParser/AArch64TargetParser.cpp
+@@ -147,7 +147,7 @@ void AArch64::fillValidCPUArchList(SmallVectorImpl<StringRef> &Values) {
+ 
+ bool AArch64::isX18ReservedByDefault(const Triple &TT) {
+   return TT.isAndroid() || TT.isOSDarwin() || TT.isOSFuchsia() ||
+-         TT.isOSWindows() || TT.isOHOSFamily();
++         TT.isOSWindows() || TT.isOHOSFamily() || TT.isOSCosmo();
+ }
+ 
+ // Allows partial match, ex. "v8a" matches "armv8a".
+diff --git a/llvm/lib/TargetParser/Triple.cpp b/llvm/lib/TargetParser/Triple.cpp
+index a4f9dd42c..9f5570460 100644
+--- a/llvm/lib/TargetParser/Triple.cpp
++++ b/llvm/lib/TargetParser/Triple.cpp
+@@ -414,6 +414,8 @@ StringRef Triple::getEnvironmentTypeName(EnvironmentType Kind) {
+     return "llvm";
+   case Mlibc:
+     return "mlibc";
++  case Cosmo:
++    return "cosmo";
+   }
+ 
+   llvm_unreachable("Invalid EnvironmentType!");
+@@ -812,6 +814,7 @@ static Triple::EnvironmentType parseEnvironment(StringRef EnvironmentName) {
+       .StartsWith("pauthtest", Triple::PAuthTest)
+       .StartsWith("llvm", Triple::LLVM)
+       .StartsWith("mlibc", Triple::Mlibc)
++      .StartsWith("cosmo", Triple::Cosmo)
+       .StartsWith("mtia", Triple::MTIA)
+       .Default(Triple::UnknownEnvironment);
+ }
+@@ -1377,6 +1380,12 @@ std::string Triple::normalize(StringRef Str, CanonicalForm Form) {
+     }
+   }
+ 
++  // Cosmopolitan Libc's executables follow Linux's System V ABI. Its compilers
++  // are named <arch>-unknown-cosmo-cc: give such a triple Linux as its OS.
++  if (Environment == Triple::Cosmo && OS == UnknownOS && Components.size() >= 4 &&
++      (Components[2].empty() || Components[2] == "unknown"))
++    Components[2] = "linux";
++
+   // Normalize DXIL triple if it does not include DXIL version number.
+   // Determine DXIL version number using the minor version number of Shader
+   // Model version specified in target triple, if any. Prior to decoupling DXIL
