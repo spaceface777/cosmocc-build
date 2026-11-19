@@ -1,0 +1,658 @@
+Subject: Add a Cosmopolitan toolchain to clang
+
+clang --target=<arch>-unknown-linux-cosmo, or <arch>-unknown-cosmo-cc as a link to it,
+does what cosmocc's per-architecture driver (patches/cosmopolitan/cosmocross.c) did:
+the bundle's headers before clang's, -include libc/integral/normalize.inc, the library
+modes (-mtiny, -mdbg, -msysv, -moptlinux, -mtinylinux) and -mcosmo, --ftrace patch
+areas (-mftrace, -mno-ftrace), frame records, no red zone and indirect TLS references
+outside the Linux-only modes, signed char, -fportcosmo by default, no PIC, no ifunc (no
+loader applies IRELATIVE), and a link with ld.lld and the bundle's linker script,
+followed by fixupobj, and for -o foo.com objcopy and zipcopy.
+
+diff --git a/clang/include/clang/Basic/TargetInfo.h b/clang/include/clang/Basic/TargetInfo.h
+index 83467b8e9..5d7df32de 100644
+--- a/clang/include/clang/Basic/TargetInfo.h
++++ b/clang/include/clang/Basic/TargetInfo.h
+@@ -1577,7 +1577,8 @@ public:
+     if (getTriple().getArch() == llvm::Triple::ArchType::avr)
+       return true;
+     return getTriple().isOSBinFormatELF() &&
+-           ((getTriple().isOSLinux() && !getTriple().isMusl()) ||
++           ((getTriple().isOSLinux() && !getTriple().isMusl() &&
++             !getTriple().isOSCosmo()) ||
+             getTriple().isOSFreeBSD());
+   }
+ 
+diff --git a/clang/include/clang/Options/Options.td b/clang/include/clang/Options/Options.td
+index dda3d9001..d750675d5 100644
+--- a/clang/include/clang/Options/Options.td
++++ b/clang/include/clang/Options/Options.td
+@@ -5299,6 +5299,23 @@ def mno_global_merge : Flag<["-"], "mno-global-merge">, Group<m_Group>,
+ def mno_pascal_strings : Flag<["-"], "mno-pascal-strings">,
+   Alias<fno_pascal_strings>;
+ def mno_red_zone : Flag<["-"], "mno-red-zone">, Group<m_Group>;
++def mtiny : Flag<["-"], "mtiny">, Group<m_Group>,
++  HelpText<"Link Cosmopolitan Libc's small library mode">;
++def mdbg : Flag<["-"], "mdbg">, Group<m_Group>,
++  HelpText<"Link Cosmopolitan Libc's debugging library mode">;
++def msysv : Flag<["-"], "msysv">, Group<m_Group>,
++  HelpText<"Link Cosmopolitan Libc's System V library mode">;
++def moptlinux : Flag<["-"], "moptlinux">, Group<m_Group>,
++  HelpText<"Link Cosmopolitan Libc's fast Linux-only library mode">;
++def mtinylinux : Flag<["-"], "mtinylinux">, Group<m_Group>,
++  HelpText<"Link Cosmopolitan Libc's small Linux-only library mode">;
++def mftrace : Flag<["-"], "mftrace">, Group<m_Group>,
++  HelpText<"Patchable function entries for Cosmopolitan's --ftrace, also at -Os and -Oz "
++           "and in the small and Linux-only library modes">;
++def mno_ftrace : Flag<["-"], "mno-ftrace">, Group<m_Group>,
++  HelpText<"No patchable function entries for Cosmopolitan's --ftrace">;
++def mcosmo : Flag<["-"], "mcosmo">, Group<m_Group>,
++  HelpText<"Define _COSMO_SOURCE, for Cosmopolitan Libc's own interfaces">;
+ def mno_tls_direct_seg_refs : Flag<["-"], "mno-tls-direct-seg-refs">, Group<m_Group>,
+   Visibility<[ClangOption, CC1Option]>,
+   HelpText<"Disable direct TLS access through segment registers">,
+diff --git a/clang/lib/Basic/Targets/OSTargets.h b/clang/lib/Basic/Targets/OSTargets.h
+index 04608649a..0bb881918 100644
+--- a/clang/lib/Basic/Targets/OSTargets.h
++++ b/clang/lib/Basic/Targets/OSTargets.h
+@@ -354,6 +354,11 @@ protected:
+     // Linux defines; list based off of gcc output
+     DefineStd(Builder, "unix", Opts);
+     DefineStd(Builder, "linux", Opts);
++    if (Triple.isOSCosmo()) {
++      // libc/integral/normalize.inc gives __COSMOPOLITAN__ its version
++      Builder.defineMacro("__COSMOPOLITAN__");
++      Builder.defineMacro("__COSMOCC__");
++    }
+     if (Triple.isAndroid()) {
+       Builder.defineMacro("__ANDROID__", "1");
+       this->PlatformName = "android";
+diff --git a/clang/lib/Driver/CMakeLists.txt b/clang/lib/Driver/CMakeLists.txt
+index 0026ba899..3ac3006ff 100644
+--- a/clang/lib/Driver/CMakeLists.txt
++++ b/clang/lib/Driver/CMakeLists.txt
+@@ -58,6 +58,7 @@ add_clang_library(clangDriver
+   ToolChains/FreeBSD.cpp
+   ToolChains/Fuchsia.cpp
+   ToolChains/Gnu.cpp
++  ToolChains/Cosmo.cpp
+   ToolChains/Haiku.cpp
+   ToolChains/HIPUtility.cpp
+   ToolChains/HIPAMD.cpp
+diff --git a/clang/lib/Driver/Driver.cpp b/clang/lib/Driver/Driver.cpp
+index eb3f9cbea..8aac944f9 100644
+--- a/clang/lib/Driver/Driver.cpp
++++ b/clang/lib/Driver/Driver.cpp
+@@ -26,6 +26,7 @@
+ #include "ToolChains/HIPAMD.h"
+ #include "ToolChains/HIPSPV.h"
+ #include "ToolChains/HLSL.h"
++#include "ToolChains/Cosmo.h"
+ #include "ToolChains/Haiku.h"
+ #include "ToolChains/Hexagon.h"
+ #include "ToolChains/Hurd.h"
+@@ -6821,6 +6822,8 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
+                                       const llvm::Triple &Target) const {
+ 
+   auto &TC = ToolChains[Target.str()];
++  if (!TC && Target.isOSCosmo())
++    TC = std::make_unique<toolchains::Cosmo>(*this, Target, Args);
+   if (!TC) {
+     switch (Target.getOS()) {
+     case llvm::Triple::AIX:
+diff --git a/clang/lib/Driver/ToolChains/Clang.cpp b/clang/lib/Driver/ToolChains/Clang.cpp
+index 33792cfb8..dbc71f64a 100644
+--- a/clang/lib/Driver/ToolChains/Clang.cpp
++++ b/clang/lib/Driver/ToolChains/Clang.cpp
+@@ -1190,6 +1190,9 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
+ 
+ // FIXME: Move to target hook.
+ static bool isSignedCharDefault(const llvm::Triple &Triple) {
++  // Cosmopolitan Libc's char is signed on every architecture.
++  if (Triple.isOSCosmo())
++    return true;
+   switch (Triple.getArch()) {
+   default:
+     return true;
+@@ -2142,13 +2145,19 @@ void Clang::AddX86TargetArgs(const ArgList &Args,
+   const Driver &D = getToolChain().getDriver();
+   addX86AlignBranchArgs(D, Args, CmdArgs, /*IsLTO=*/false);
+ 
+-  if (!Args.hasFlag(options::OPT_mred_zone, options::OPT_mno_red_zone, true) ||
++  // Cosmopolitan code runs where %fs isn't the thread pointer: it calls the C
++  // library for it, which needs no red zone. Its Linux-only builds can turn
++  // both back on.
++  bool Cosmo = getToolChain().getTriple().isOSCosmo() &&
++               !Args.hasArg(options::OPT_moptlinux, options::OPT_mtinylinux);
++  if (!Args.hasFlag(options::OPT_mred_zone, options::OPT_mno_red_zone,
++                    !Cosmo) ||
+       Args.hasArg(options::OPT_mkernel) ||
+       Args.hasArg(options::OPT_fapple_kext))
+     CmdArgs.push_back("-disable-red-zone");
+ 
+   if (!Args.hasFlag(options::OPT_mtls_direct_seg_refs,
+-                    options::OPT_mno_tls_direct_seg_refs, true))
++                    options::OPT_mno_tls_direct_seg_refs, !Cosmo))
+     CmdArgs.push_back("-mno-tls-direct-seg-refs");
+ 
+   // Default to avoid implicit floating-point for kernel/kext code, but allow
+@@ -5005,10 +5014,15 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
+     }
+   }
+ 
++  // On by default for Cosmopolitan Libc, whose constants such as EINVAL or
++  // AF_INET6 can be run-time variables.
++  bool PortCosmo = getToolChain().getTriple().isOSCosmo();
+   for (const Arg *A : Args.filtered(options::OPT_fportcosmo)) {
+-    CmdArgs.push_back("-fportcosmo");
++    PortCosmo = true;
+     A->claim();
+   }
++  if (PortCosmo)
++    CmdArgs.push_back("-fportcosmo");
+ 
+   // Unconditionally claim the printf option now to avoid unused diagnostic.
+   if (const Arg *PF = Args.getLastArg(options::OPT_mprintf_kind_EQ))
+diff --git a/clang/lib/Driver/ToolChains/CommonArgs.cpp b/clang/lib/Driver/ToolChains/CommonArgs.cpp
+index 10a1a412e..c3612f886 100644
+--- a/clang/lib/Driver/ToolChains/CommonArgs.cpp
++++ b/clang/lib/Driver/ToolChains/CommonArgs.cpp
+@@ -152,6 +152,9 @@ static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
+ }
+ 
+ static bool useLeafFramePointerForTargetByDefault(const llvm::Triple &Triple) {
++  // Cosmopolitan's --ftrace and backtraces walk the frame records.
++  if (Triple.isOSCosmo())
++    return true;
+   if (Triple.isAArch64() || Triple.isPS() || Triple.isVE() ||
+       (Triple.isAndroid() && !Triple.isARM()))
+     return false;
+@@ -163,6 +166,8 @@ static bool useLeafFramePointerForTargetByDefault(const llvm::Triple &Triple) {
+ }
+ 
+ static bool mustUseNonLeafFramePointerForTarget(const llvm::Triple &Triple) {
++  if (Triple.isOSCosmo())
++    return true;
+   switch (Triple.getArch()) {
+   default:
+     return false;
+@@ -269,6 +274,12 @@ getFramePointerKind(const llvm::opt::ArgList &Args,
+   bool DefaultLeafFP =
+       useLeafFramePointerForTargetByDefault(Triple) ||
+       (EnableFP && framePointerImpliesLeafFramePointer(Args, Triple));
++  // Cosmopolitan keeps frame records: -fomit-frame-pointer leaves them out of
++  // leaf functions only.
++  if (Triple.isOSCosmo() && Args.hasFlag(options::OPT_fomit_frame_pointer,
++                                         options::OPT_fno_omit_frame_pointer,
++                                         false))
++    DefaultLeafFP = false;
+   bool EnableLeafFP =
+       Args.hasFlag(options::OPT_mno_omit_leaf_frame_pointer,
+                    options::OPT_momit_leaf_frame_pointer, DefaultLeafFP);
+diff --git a/clang/lib/Driver/ToolChains/Cosmo.cpp b/clang/lib/Driver/ToolChains/Cosmo.cpp
+new file mode 100644
+index 000000000..40018ed88
+--- /dev/null
++++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
+@@ -0,0 +1,344 @@
++//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
++//
++// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++//
++//===----------------------------------------------------------------------===//
++
++#include "Cosmo.h"
++#include "clang/Driver/CommonArgs.h"
++#include "clang/Driver/Compilation.h"
++#include "clang/Driver/Driver.h"
++#include "clang/Driver/SanitizerArgs.h"
++#include "clang/Options/Options.h"
++#include "llvm/Option/ArgList.h"
++#include "llvm/Support/Path.h"
++#include "llvm/Support/Process.h"
++
++using namespace clang::driver;
++using namespace clang::driver::tools;
++using namespace clang::driver::toolchains;
++using namespace clang;
++using namespace llvm::opt;
++
++
++static bool isX86(const ToolChain &TC) {
++  return TC.getArch() == llvm::Triple::x86_64;
++}
++
++// $COSMOS: the prefix where superconfigure-style builds install their
++// libraries, as cosmocc's driver has it.
++static std::optional<std::string> getCosmos() {
++  std::optional<std::string> Cosmos = llvm::sys::Process::GetEnv("COSMOS");
++  if (Cosmos && Cosmos->empty())
++    return std::nullopt;
++  return Cosmos;
++}
++
++// The optimization level is -Os or -Oz: cosmocc's driver then leaves out the
++// patchable function entries of --ftrace.
++static bool optimizesForSize(const ArgList &Args) {
++  const Arg *A = Args.getLastArg(options::OPT_O_Group);
++  if (!A || !A->getOption().matches(options::OPT_O))
++    return false;
++  StringRef V = A->getValue();
++  return V == "s" || V == "z";
++}
++
++Cosmo::Cosmo(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)
++    : Generic_ELF(D, Triple, Args) {
++  getProgramPaths().push_back(getDriver().Dir);
++  getFilePaths().push_back(getModeLibDir(Args));
++  if (!getMode(Args).empty())
++    getFilePaths().push_back(getLibDir());
++
++  if (Triple.getArch() != llvm::Triple::x86_64 &&
++      Triple.getArch() != llvm::Triple::aarch64)
++    D.Diag(diag::err_target_unsupported_arch)
++        << Triple.getArchName() << Triple.str();
++
++  // Neither shared libraries nor a red zone, which Cosmopolitan's TLS calls
++  // would overwrite, except in the Linux-only library modes.
++  for (OptSpecifier Opt : {options::OPT_shared, options::OPT_mred_zone}) {
++    if (Opt.getID() == options::OPT_mred_zone && isLinuxOnly(Args))
++      continue;
++    if (const Arg *A = Args.getLastArg(Opt))
++      D.Diag(diag::err_drv_unsupported_opt_for_target)
++          << A->getAsString(Args) << Triple.str();
++  }
++}
++
++std::string Cosmo::getCosmoRoot() const {
++  const Driver &D = getDriver();
++  if (!D.SysRoot.empty())
++    return D.SysRoot;
++  return std::string(llvm::sys::path::parent_path(D.Dir));
++}
++
++std::string Cosmo::getLibDir() const {
++  SmallString<128> P(getCosmoRoot());
++  llvm::sys::path::append(P, getTriple().getArchName() + "-linux-cosmo", "lib");
++  return std::string(P);
++}
++
++StringRef Cosmo::getMode(const ArgList &Args) {
++  const Arg *A =
++      Args.getLastArg(options::OPT_mtiny, options::OPT_mdbg, options::OPT_msysv,
++                      options::OPT_moptlinux, options::OPT_mtinylinux);
++  if (!A)
++    return "";
++  return StringRef(A->getSpelling()).drop_front(2); // -mtiny -> tiny
++}
++
++std::string Cosmo::getModeLibDir(const ArgList &Args) const {
++  SmallString<128> P(getLibDir());
++  StringRef Mode = getMode(Args);
++  if (!Mode.empty())
++    llvm::sys::path::append(P, Mode);
++  return std::string(P);
++}
++
++bool Cosmo::isLinuxOnly(const ArgList &Args) {
++  StringRef Mode = getMode(Args);
++  return Mode == "optlinux" || Mode == "tinylinux";
++}
++
++SanitizerMask Cosmo::getSupportedSanitizers() const {
++  // The C library has its own runtimes for these.
++  return ToolChain::getSupportedSanitizers() | SanitizerKind::Address |
++         SanitizerKind::Undefined;
++}
++
++DerivedArgList *Cosmo::TranslateArgs(const DerivedArgList &Args,
++                                     StringRef BoundArch,
++                                     Action::OffloadKind DeviceOffloadKind) const {
++  // Executables are static and never position independent
++  // (https://github.com/jart/cosmopolitan/issues/1126): drop what asks for
++  // that, as cosmocc's driver does, so that build systems that add it work.
++  DerivedArgList *DAL = new DerivedArgList(Args.getBaseArgs());
++  for (Arg *A : Args) {
++    if (A->getOption().matches(options::OPT_fPIC) ||
++        A->getOption().matches(options::OPT_fpic) ||
++        A->getOption().matches(options::OPT_fPIE) ||
++        A->getOption().matches(options::OPT_fpie) ||
++        A->getOption().matches(options::OPT_pie) ||
++        A->getOption().matches(options::OPT_m64) ||
++        A->getOption().matches(options::OPT_static_libstdcxx) ||
++        A->getOption().matches(options::OPT_static_libgcc)) {
++      A->claim();
++      continue;
++    }
++    DAL->append(A);
++  }
++  return DAL;
++}
++
++void Cosmo::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
++                                      ArgStringList &CC1Args) const {
++  if (DriverArgs.hasArg(options::OPT_nostdinc))
++    return;
++
++  // The C library's headers come first: they are a whole C library, with its
++  // own stddef.h & co. (and clang's intrinsics, in third_party/*/clang/), as
++  // they are for cosmocc's GCC. clang's own headers fill in the rest.
++  if (!DriverArgs.hasArg(options::OPT_nostdlibinc)) {
++    SmallString<128> P(getCosmoRoot());
++    llvm::sys::path::append(P, "include");
++    addSystemInclude(DriverArgs, CC1Args, P);
++  }
++
++  if (!DriverArgs.hasArg(options::OPT_nobuiltininc)) {
++    SmallString<128> P(getDriver().ResourceDir);
++    llvm::sys::path::append(P, "include");
++    addSystemInclude(DriverArgs, CC1Args, P);
++  }
++}
++
++void Cosmo::addLibCxxIncludePaths(const ArgList &DriverArgs,
++                                  ArgStringList &CC1Args) const {
++  SmallString<128> P(getCosmoRoot());
++  llvm::sys::path::append(P, "include", "third_party", "libcxx");
++  addSystemInclude(DriverArgs, CC1Args, P);
++}
++
++void Cosmo::AddCXXStdlibLibArgs(const ArgList &Args,
++                                ArgStringList &CmdArgs) const {
++  // libc++, libc++abi and libunwind, in one archive
++  CmdArgs.push_back("-lcxx");
++}
++
++void Cosmo::addClangTargetOptions(const ArgList &DriverArgs,
++                                  ArgStringList &CC1Args,
++                                  Action::OffloadKind) const {
++  // The C library's own adjustments of the compiler's predefined macros
++  if (!DriverArgs.hasArg(options::OPT_nostdinc, options::OPT_nostdlibinc)) {
++    CC1Args.push_back("-include");
++    CC1Args.push_back("libc/integral/normalize.inc");
++  }
++
++  if (DriverArgs.hasArg(options::OPT_mcosmo))
++    CC1Args.push_back("-D_COSMO_SOURCE");
++
++  if (std::optional<std::string> Cosmos = getCosmos()) {
++    SmallString<128> P(*Cosmos);
++    llvm::sys::path::append(P, "include");
++    CC1Args.push_back("-I");
++    CC1Args.push_back(DriverArgs.MakeArgString(P));
++  }
++
++  // K&R C still builds, as with cosmocc's GCC
++  CC1Args.push_back("-Wno-implicit-int");
++
++  // --ftrace patches the entries of functions: by default except at -Os and
++  // -Oz and in the small and Linux-only library modes; -mftrace and
++  // -mno-ftrace decide for every architecture, -fpatchable-function-entry=
++  // for the one that it's given to
++  StringRef Mode = getMode(DriverArgs);
++  bool SizeOpt = optimizesForSize(DriverArgs);
++  bool Ftrace = DriverArgs.hasFlag(
++      options::OPT_mftrace, options::OPT_mno_ftrace,
++      !SizeOpt && Mode != "tiny" && !isLinuxOnly(DriverArgs));
++  if (Ftrace &&
++      !DriverArgs.hasArg(options::OPT_fpatchable_function_entry_EQ)) {
++    bool X86 = isX86(*this);
++    CC1Args.push_back(X86 ? "-fpatchable-function-entry=18"
++                          : "-fpatchable-function-entry=7");
++    CC1Args.push_back(X86 ? "-fpatchable-function-entry-offset=16"
++                          : "-fpatchable-function-entry-offset=6");
++  }
++
++  // the small library mode keeps every frame for its backtraces
++  if (!SizeOpt && Mode == "tiny")
++    CC1Args.push_back("-mdisable-tail-calls");
++}
++
++Tool *Cosmo::buildLinker() const { return new tools::cosmo::Linker(*this); }
++
++void cosmo::Linker::ConstructJob(Compilation &C, const JobAction &JA,
++                                 const InputInfo &Output,
++                                 const InputInfoList &Inputs,
++                                 const ArgList &Args,
++                                 const char *LinkingOutput) const {
++  const auto &TC = static_cast<const toolchains::Cosmo &>(getToolChain());
++  const Driver &D = TC.getDriver();
++  const bool X86 = isX86(TC);
++  const bool Relocatable = Args.hasArg(options::OPT_r);
++  ArgStringList CmdArgs;
++
++  // Silence warnings for "clang -g foo.o -o foo" & co.
++  Args.ClaimAllArgs(options::OPT_g_Group);
++  Args.ClaimAllArgs(options::OPT_emit_llvm);
++  Args.ClaimAllArgs(options::OPT_w);
++  Args.ClaimAllArgs(options::OPT_static);
++  Args.ClaimAllArgs(options::OPT_rdynamic);
++  // -s strips after fixupobj, which needs the symbol table
++  Args.ClaimAllArgs(options::OPT_s);
++
++  assert(Output.isFilename() && "a link always has an output file");
++  StringRef Out = Output.getFilename();
++  // -o foo.com: the APE is foo.com, the ELF that the linker writes foo.com.dbg
++  const bool Ape =
++      !Relocatable && (Out.ends_with(".com") || Out.ends_with(".exe"));
++  const char *LinkOut =
++      Ape ? Args.MakeArgString(Out + ".dbg") : Output.getFilename();
++
++  std::string ModeLib = TC.getModeLibDir(Args);
++  auto ModeFile = [&](StringRef Name) {
++    SmallString<128> P(ModeLib);
++    llvm::sys::path::append(P, Name);
++    return Args.MakeArgString(P);
++  };
++
++  CmdArgs.push_back("-m");
++  CmdArgs.push_back(X86 ? "elf_x86_64" : "aarch64linux");
++  CmdArgs.push_back("-static");
++  CmdArgs.push_back("-z");
++  CmdArgs.push_back("noexecstack");
++  if (Relocatable) {
++    CmdArgs.push_back("-r");
++  } else {
++    CmdArgs.push_back("-z");
++    CmdArgs.push_back(X86 ? "common-page-size=4096" : "common-page-size=16384");
++    CmdArgs.push_back("-z");
++    CmdArgs.push_back("max-page-size=16384");
++    // the headers, code and read-only data in one segment, as ld.bfd makes
++    // them: the APE loader refuses segments that share a page on macOS
++    CmdArgs.push_back("--no-rosegment");
++    CmdArgs.push_back("-T");
++    CmdArgs.push_back(ModeFile(X86 ? "ape.lds" : "aarch64.lds"));
++  }
++  CmdArgs.push_back("-o");
++  CmdArgs.push_back(LinkOut);
++
++  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles,
++                   options::OPT_r)) {
++    if (X86)
++      CmdArgs.push_back(ModeFile("ape-no-modify-self.o"));
++    bool FastMath = Args.hasFlag(options::OPT_ffast_math,
++                                 options::OPT_fno_fast_math, false) ||
++                    Args.hasFlag(options::OPT_funsafe_math_optimizations,
++                                 options::OPT_fno_unsafe_math_optimizations,
++                                 false);
++    CmdArgs.push_back(ModeFile(FastMath ? "crtfastmath.o" : "crt.o"));
++  }
++
++  if (std::optional<std::string> Cosmos = getCosmos()) {
++    SmallString<128> P(*Cosmos);
++    llvm::sys::path::append(P, "lib");
++    CmdArgs.push_back(Args.MakeArgString("-L" + P));
++  }
++  Args.addAllArgs(CmdArgs, {options::OPT_L, options::OPT_T_Group,
++                            options::OPT_t, options::OPT_u_Group});
++  TC.AddFilePathLibArgs(Args, CmdArgs);
++
++  if (D.isUsingLTO())
++    addLTOOptions(TC, Args, CmdArgs, Output, Inputs,
++                  D.getLTOMode() == LTOK_Thin);
++
++  AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
++
++  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs,
++                   options::OPT_r)) {
++    // the profiling runtime before the C library, whose stubs would win
++    if (TC.needsProfileRT(Args))
++      CmdArgs.push_back(TC.getCompilerRTArgString(Args, "profile"));
++    if (D.CCCIsCXX() && TC.ShouldLinkCXXStdlib(Args))
++      TC.AddCXXStdlibLibArgs(Args, CmdArgs);
++    Args.ClaimAllArgs(options::OPT_stdlib_EQ);
++    CmdArgs.push_back("-lcosmo");
++  }
++
++  const char *Exec = Args.MakeArgString(TC.GetLinkerPath());
++  C.addCommand(std::make_unique<Command>(JA, *this,
++                                         ResponseFileSupport::AtFileCurCP(),
++                                         Exec, CmdArgs, Inputs, Output));
++  if (Relocatable)
++    return;
++
++  // What only the whole executable has: the APE header's flags, the zip's
++  // central directory, no IRELATIVE relocations
++  auto Run = [&](const char *Program, ArgStringList Arguments) {
++    C.addCommand(std::make_unique<Command>(
++        JA, *this, ResponseFileSupport::None(),
++        Args.MakeArgString(TC.GetProgramPath(Program)), Arguments, Inputs,
++        Output));
++  };
++  Run("fixupobj", {LinkOut});
++
++  if (Ape) {
++    // the x86-64 APE is the ELF's image (arm64: the stripped ELF), followed
++    // by its zip; zipcopy pads a PE image that ends before its last section
++    ArgStringList Objcopy = {"-S"};
++    if (X86) {
++      Objcopy.push_back("-O");
++      Objcopy.push_back("binary");
++    }
++    Objcopy.push_back(LinkOut);
++    Objcopy.push_back(Output.getFilename());
++    Run("llvm-objcopy", Objcopy);
++    Run("zipcopy", {LinkOut, Output.getFilename()});
++  } else if (Args.hasArg(options::OPT_s)) {
++    Run("llvm-strip", {Output.getFilename()});
++  }
++}
+diff --git a/clang/lib/Driver/ToolChains/Cosmo.h b/clang/lib/Driver/ToolChains/Cosmo.h
+new file mode 100644
+index 000000000..7153cad3c
+--- /dev/null
++++ b/clang/lib/Driver/ToolChains/Cosmo.h
+@@ -0,0 +1,111 @@
++//===--- Cosmo.h - Cosmopolitan Libc ToolChain ------------------*- C++ -*-===//
++//
++// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++//
++//===----------------------------------------------------------------------===//
++//
++// <arch>-unknown-linux-cosmo: static executables of Cosmopolitan Libc, which
++// run on Linux, macOS, Windows and the BSDs. The toolchain is a cosmocc
++// directory: bin/ (clang, ld.lld, fixupobj, zipcopy, ...), include/ (the C
++// library's and libc++'s headers) and <arch>-linux-cosmo/lib/[<mode>/] (the
++// libraries, crt.o, the APE objects and the linker scripts).
++//
++//===----------------------------------------------------------------------===//
++
++#ifndef LLVM_CLANG_LIB_DRIVER_TOOLCHAINS_COSMO_H
++#define LLVM_CLANG_LIB_DRIVER_TOOLCHAINS_COSMO_H
++
++#include "Gnu.h"
++#include "clang/Driver/Tool.h"
++#include "clang/Driver/ToolChain.h"
++
++namespace clang {
++namespace driver {
++namespace tools {
++namespace cosmo {
++
++/// Links with lld and the C library's linker script, then runs fixupobj on the
++/// executable. An output named *.com or *.exe is an x86-64 Actually Portable
++/// Executable (or an arm64 ELF that keeps its zip), with the ELF beside it as
++/// *.com.dbg, as cosmocc makes them.
++class LLVM_LIBRARY_VISIBILITY Linker final : public Tool {
++public:
++  Linker(const ToolChain &TC) : Tool("cosmo::Linker", "ld.lld", TC) {}
++
++  bool hasIntegratedCPP() const override { return false; }
++  bool isLinkJob() const override { return true; }
++
++  void ConstructJob(Compilation &C, const JobAction &JA,
++                    const InputInfo &Output, const InputInfoList &Inputs,
++                    const llvm::opt::ArgList &TCArgs,
++                    const char *LinkingOutput) const override;
++};
++
++} // end namespace cosmo
++} // end namespace tools
++
++namespace toolchains {
++
++class LLVM_LIBRARY_VISIBILITY Cosmo : public Generic_ELF {
++public:
++  Cosmo(const Driver &D, const llvm::Triple &Triple,
++        const llvm::opt::ArgList &Args);
++
++  /// The cosmocc directory: --sysroot, else the parent of clang's bin/.
++  std::string getCosmoRoot() const;
++  /// <root>/<arch>-linux-cosmo/lib
++  std::string getLibDir() const;
++  /// The library mode that -mtiny, -mdbg, ... choose, or "" for the default.
++  static llvm::StringRef getMode(const llvm::opt::ArgList &Args);
++  /// The library directory of the chosen mode.
++  std::string getModeLibDir(const llvm::opt::ArgList &Args) const;
++  /// -moptlinux and -mtinylinux: Linux only, with %fs and a red zone.
++  static bool isLinuxOnly(const llvm::opt::ArgList &Args);
++
++  bool HasNativeLLVMSupport() const override { return true; }
++  bool isPICDefault() const override { return false; }
++  bool isPIEDefault(const llvm::opt::ArgList &Args) const override {
++    return false;
++  }
++  bool isPICDefaultForced() const override { return false; }
++  bool IsMathErrnoDefault() const override { return true; }
++  bool GetDefaultStandaloneDebug() const override { return true; }
++
++  const char *getDefaultLinker() const override { return "ld.lld"; }
++  RuntimeLibType GetDefaultRuntimeLibType() const override {
++    return ToolChain::RLT_CompilerRT;
++  }
++  CXXStdlibType GetDefaultCXXStdlibType() const override {
++    return ToolChain::CST_Libcxx;
++  }
++  UnwindLibType GetDefaultUnwindLibType() const override {
++    return ToolChain::UNW_None;
++  }
++  SanitizerMask getSupportedSanitizers() const override;
++
++  llvm::opt::DerivedArgList *
++  TranslateArgs(const llvm::opt::DerivedArgList &Args, llvm::StringRef BoundArch,
++                Action::OffloadKind DeviceOffloadKind) const override;
++
++  void
++  AddClangSystemIncludeArgs(const llvm::opt::ArgList &DriverArgs,
++                            llvm::opt::ArgStringList &CC1Args) const override;
++  void addLibCxxIncludePaths(const llvm::opt::ArgList &DriverArgs,
++                             llvm::opt::ArgStringList &CC1Args) const override;
++  void AddCXXStdlibLibArgs(const llvm::opt::ArgList &Args,
++                           llvm::opt::ArgStringList &CmdArgs) const override;
++  void addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
++                             llvm::opt::ArgStringList &CC1Args,
++                             Action::OffloadKind DeviceOffloadKind) const override;
++
++protected:
++  Tool *buildLinker() const override;
++};
++
++} // end namespace toolchains
++} // end namespace driver
++} // end namespace clang
++
++#endif // LLVM_CLANG_LIB_DRIVER_TOOLCHAINS_COSMO_H
