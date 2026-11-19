@@ -1579,7 +1579,9 @@ README once the build is stable.
   superconfigure's (`GetProgramExecutableName()` for the executable path, from which clang finds
   its resources and lld, `sysconf` cores, no `dladdr`); 0003 superconfigure's `-fportcosmo`
   rebased from 20.1.8 (see the patch for the API changes); 0004 the `cosmo` triple environment;
-  0005 aarch64 TLS in x28; 0006 x86-64 TLS through `__get_tls_<reg>`; 0007 the clang toolchain.
+  0005 aarch64 TLS in x28; 0006 x86-64 TLS through `__get_tls_<reg>`; 0007 the clang toolchain;
+  0008 GCC's compiler names (`x86_64-unknown-cosmo-cc`, ...) run clang in the multicall program;
+  0009 lld accepts a PC-relative relocation within one non-allocated section.
 - 0002's executable path (`GetProgramExecutableName()`) resolves symlinks, as the other
   platforms' do. clang re-runs the binary that its path
   names with "clang" as the first argument when it isn't `clang` itself (`PrependArg`): with
@@ -1587,6 +1589,12 @@ README once the build is stable.
   through the `bin/clang` link failed ("unknown argument: '-cc1'"). Found 2026-11-19 with the CI
   bundle; the earlier tests ran a native macOS build, whose path macOS resolves. (Code for the
   cosmo target never sees `__linux__`, with either compiler: `normalize.inc` undefines it.)
+- 0009: lld warned "has non-ABS relocation R_X86_64_PC32 against symbol 'zip+lfile:.cosmo'" on
+  every link against the libc. zipobj relocates a zip central directory record's offset to its
+  local file header PC-relatively (`.zip.cdir` to `.zip.file`, both in the linker scripts' `.zip`,
+  which isn't loaded), and fixupobj's `RelinkZipFiles` makes it a file offset. lld resolves it
+  as GNU ld does, as if the section were at address 0: the distance in the file, as intended. It
+  stays silent now when the symbol is in the same output section.
 - The triple: `<arch>-unknown-linux-cosmo`; `<arch>-unknown-cosmo` (the compiler names'
   prefix) normalizes to it. Not glibc, so the x86 stack protector is no `%fs:0x28` read; the C
   library has no `__stack_chk_*` at all, so `-fstack-protector` fails to link instead. x18 and
