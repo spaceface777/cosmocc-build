@@ -1580,6 +1580,13 @@ README once the build is stable.
   its resources and lld, `sysconf` cores, no `dladdr`); 0003 superconfigure's `-fportcosmo`
   rebased from 20.1.8 (see the patch for the API changes); 0004 the `cosmo` triple environment;
   0005 aarch64 TLS in x28; 0006 x86-64 TLS through `__get_tls_<reg>`; 0007 the clang toolchain.
+- 0002's executable path (`GetProgramExecutableName()`) resolves symlinks, as the other
+  platforms' do. clang re-runs the binary that its path
+  names with "clang" as the first argument when it isn't `clang` itself (`PrependArg`): with
+  `bin/clang` unresolved, the multicall program took `clang` as an input file, and every compile
+  through the `bin/clang` link failed ("unknown argument: '-cc1'"). Found 2026-11-19 with the CI
+  bundle; the earlier tests ran a native macOS build, whose path macOS resolves. (Code for the
+  cosmo target never sees `__linux__`, with either compiler: `normalize.inc` undefines it.)
 - The triple: `<arch>-unknown-linux-cosmo`; `<arch>-unknown-cosmo` (the compiler names'
   prefix) normalizes to it. Not glibc, so the x86 stack protector is no `%fs:0x28` read; the C
   library has no `__stack_chk_*` at all, so `-fstack-protector` fails to link instead. x18 and
@@ -1628,8 +1635,8 @@ README once the build is stable.
   directory with a space, without LTO, ThinLTO and full LTO: all pass on arm64 macOS
   (`bin/ape`) and as x86-64 `.com` APEs on Linux (MiniPC). macOS x86-64 (Rosetta): TLS,
   `-fportcosmo` and `/zip` pass, LTO included; the threaded tests spin at 100% CPU and ignore
-  SIGTERM, as release 66's own GCC-built ones do there. Not tested: Windows, a seed-built
-  (cosmo-hosted) clang, the patches 0027 to 0029 inside a libc build.
+  SIGTERM, as release 66's own GCC-built ones do there. The CI-built clang (pipeline 200256)
+  found the two bugs above (0002's path, the libc's fixupobj). Not tested yet: Windows.
 
 ## Threads under Rosetta (x86-64 programs on Apple silicon)
 - Symptom: an x86-64 program that starts a thread, run on an arm64 Mac under Rosetta

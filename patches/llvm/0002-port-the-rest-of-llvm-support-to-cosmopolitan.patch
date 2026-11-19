@@ -3,9 +3,11 @@ Subject: Port the rest of LLVM Support that clang and lld use to Cosmopolitan
 From superconfigure (compiler/llvm/minimal.diff): the executable path from
 GetProgramExecutableName(), which clang uses to find its resources and tools,
 the processor count from sysconf(), no dladdr() in stack traces, and test_dir().
+The executable path has its symlinks resolved, as on the other platforms:
+clang re-runs bin/llvm, not the bin/clang link, with "clang" first.
 
 diff --git a/llvm/lib/Support/Unix/Path.inc b/llvm/lib/Support/Unix/Path.inc
-index 9cdd41ea7..f42c51688 100644
+index 9cdd41ea7..508d68da4 100644
 --- a/llvm/lib/Support/Unix/Path.inc
 +++ b/llvm/lib/Support/Unix/Path.inc
 @@ -53,6 +53,8 @@ extern char **environ;
@@ -26,24 +28,26 @@ index 9cdd41ea7..f42c51688 100644
  static int test_dir(char ret[PATH_MAX], const char *dir, const char *bin) {
    struct stat sb;
    char fullpath[PATH_MAX];
-@@ -326,7 +328,7 @@ std::string getMainExecutable(const char *argv0, void *MainAddr) {
-       return std::string(real_path);
-     break; // Found entry, but realpath failed.
-   }
--#elif defined(HAVE_DLOPEN)
-+#elif defined(HAVE_DLOPEN) && !defined(__COSMOPOLITAN__)
-   // Use dladdr to get executable path if available.
-   Dl_info DLInfo;
-   int err = dladdr(MainAddr, &DLInfo);
-@@ -338,6 +340,8 @@ std::string getMainExecutable(const char *argv0, void *MainAddr) {
-   char link_path[PATH_MAX];
-   if (realpath(DLInfo.dli_fname, link_path))
-     return link_path;
-+#elif defined(__COSMOPOLITAN__)
-+  return GetProgramExecutableName();
- #else
- #error GetMainExecutable is not implemented on this host yet.
- #endif
+@@ -194,7 +196,18 @@ static char *getprogpath(char ret[PATH_MAX], const char *bin) {
+ std::string getMainExecutable(const char *argv0, void *MainAddr) {
+   auto BypassSandbox = sandbox::scopedDisable();
+ 
+-#if defined(__APPLE__)
++#if defined(__COSMOPOLITAN__)
++  // The C library knows the program's path on every system, also when the
++  // APE loader runs it. Resolve symlinks as the other platforms do: the
++  // multicall driver's tools are links to it, and clang re-runs that binary
++  // with the tool's name as its first argument.
++  if (const char *exe_path = GetProgramExecutableName()) {
++    char real_path[PATH_MAX];
++    if (realpath(exe_path, real_path))
++      return std::string(real_path);
++    return exe_path;
++  }
++#elif defined(__APPLE__)
+   // On OS X the executable path is saved to the stack by dyld. Reading it
+   // from there is much faster than calling dladdr, especially for large
+   // binaries with symbols.
 diff --git a/llvm/lib/Support/Unix/Signals.inc b/llvm/lib/Support/Unix/Signals.inc
 index 56ad4fc50..54cf6b2ff 100644
 --- a/llvm/lib/Support/Unix/Signals.inc
