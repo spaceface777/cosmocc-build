@@ -1691,6 +1691,14 @@ README once the build is stable.
   apelink skewed the ILT and IAT once per copy, and pecheck and Wine failed. The bundle's
   `objcopy` is llvm-objcopy, so a build system that rewrites objects would hit it too. llvm-objcopy
   now drops the flag only if it made the signature local itself.
+- `patches/cosmopolitan/0033`: the libc supports Linux, macOS and Windows only (x86-64), Linux and
+  macOS (arm64; it had no Windows before either): bare metal (BIOS) and the BSDs are gone from the
+  default support vector, from System Five mode, and from the APE loaders, and apelink gets the
+  same vector (`-V`). The x86-64 `ape.lds` chose the PE subsystem from `DEFINED(EfiMain)`: lld,
+  unlike ld.bfd, extracts the archive member that defines a symbol the script names, so every
+  lld-linked program became an EFI application (subsystem 10) and apelink refused it without
+  Metal in its vector (Windows refuses to run one). Without Metal, the script no longer names
+  `EfiMain`: the PE entry is `WinMain`, and the subsystem the console's (or the GUI's).
 
 ## Threads under Rosetta (x86-64 programs on Apple silicon)
 - Symptom: an x86-64 program that starts a thread, run on an arm64 Mac under Rosetta

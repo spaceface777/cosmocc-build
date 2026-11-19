@@ -304,8 +304,8 @@ fat_or_copy() {
   elif [ -f "$x" ]; then
     echo "apelink $1"
     name=${1#./}
-    set -- -l "$O/x86_64/seed/bin/ape-x86_64.elf" -l "$O/aarch64/seed/bin/ape-aarch64.elf" \
-      -M "$O/aarch64/seed/bin/ape-m1.c"
+    set -- -V linux+mac+windows -l "$O/x86_64/seed/bin/ape-x86_64.elf" \
+      -l "$O/aarch64/seed/bin/ape-aarch64.elf" -M "$O/aarch64/seed/bin/ape-m1.c"
     # with the symbol tables, which symtabs.tar.xz also gets
     "$APELINK" "$@" -o "$OUT/$name" "$x" "$a"
     save_symtabs "$OUT/$name" "$name"
@@ -362,9 +362,11 @@ package_native() {
 
   find "$OUT" -type f | sort | while read -r f; do
     if is_slice "$f"; then
-      set -- -l "$OUT/bin/ape-$ARCH.elf"
+      # the systems that the libc supports (patches/cosmopolitan/0033): no Windows on arm64
       if [ "$ARCH" = aarch64 ]; then
-        set -- "$@" -M "$OUT/bin/ape-m1.c"
+        set -- -V linux+mac -l "$OUT/bin/ape-$ARCH.elf" -M "$OUT/bin/ape-m1.c"
+      else
+        set -- -V linux+mac+windows -l "$OUT/bin/ape-$ARCH.elf"
       fi
       echo "apelink ${f#"$OUT"/}"
       "$APELINK" "$@" -o "$f.ape-tmp" "$f"
