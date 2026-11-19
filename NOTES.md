@@ -1711,6 +1711,14 @@ README once the build is stable.
   new `.eh_frame` there, which cosmo's unwinder doesn't see (C++ exceptions went uncaught on
   Linux). Code layout comes from PGO with lld's call-graph ordering instead; Propeller, which
   works in clang and lld and keeps `ape.lds`'s layout, is the option to evaluate (x86-64 only).
+- `patches/cosmopolitan/0034`: threads get an 8 MiB stack by default instead of 80 KiB (160 KiB
+  in `MODE=dbg`). ld.lld crashed (SIGSEGV or SIGILL) on every ThinLTO link for ARM, which is how
+  Zephyr builds `CONFIG_LTO` with clang: its first backend thread overflowed its stack on entry
+  to `ARMAsmPrinter::emitAttributes()`, whose frame is about 490 KB. Full LTO, which generates
+  code on the main thread, worked. LLVM requests 8 MiB itself only on Darwin and AIX; ported code
+  in general assumes glibc's 8 MiB, so the default changed rather than LLVM. Linux maps a stack to
+  grow on demand and macOS lazily; Windows commits it, which charges each thread 8 MiB of commit.
+  Tested by relinking the arm64 llvm against a libc with the change: ThinLTO links pass.
 
 ## Threads under Rosetta (x86-64 programs on Apple silicon)
 - Symptom: an x86-64 program that starts a thread, run on an arm64 Mac under Rosetta

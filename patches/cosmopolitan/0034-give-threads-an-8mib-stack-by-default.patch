@@ -1,0 +1,31 @@
+Subject: Give threads an 8 MiB stack by default
+
+Threads got 80 KiB (160 KiB in MODE=dbg), far less than the 8 MiB of glibc
+and of the main thread, which ported code assumes: ld.lld crashed in its
+first ThinLTO backend thread, in ARMAsmPrinter::emitAttributes(), on every
+Zephyr CONFIG_LTO link. LLVM requests 8 MiB itself only on Darwin and AIX.
+Linux maps a thread stack to grow on demand (slackmap, up to RLIMIT_STACK)
+and macOS allocates it lazily; Windows commits it, which charges each thread
+8 MiB against the commit limit (pages are still only touched on use).
+
+--- a/libc/runtime/stack.h	2026-11-19 15:56:26
++++ b/libc/runtime/stack.h	2026-11-19 15:56:26
+@@ -5,12 +5,13 @@
+ 
+ /**
+  * Returns preferred size and alignment of thread stack.
++ *
++ * This is the 8 MiB that glibc's threads usually get (RLIMIT_STACK) and
++ * that LLVM requests on macOS, whose threads get 512 KiB. Ported code
++ * expects it: LLVM's ThinLTO backend threads overflowed 80 KiB. On Linux
++ * and macOS the memory is only used as the stack grows.
+  */
+-#ifndef MODE_DBG
+-#define GetStackSize() 81920
+-#else
+-#define GetStackSize() 163840
+-#endif
++#define GetStackSize() 8388608
+ 
+ /**
+  * Returns preferred stack guard size.
