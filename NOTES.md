@@ -1735,6 +1735,46 @@ README once the build is stable.
   real orphans still warn, and `--orphan-handling=error` (`CONFIG_LINKER_ORPHAN_SECTION_ERROR`)
   works with lld now.
 
+## picolibc for the pico boards
+- `tools/picolibc.sh` (its own job, so that the llvm job's key doesn't cover it) builds picolibc
+  1.8.12, the latest release (the Zephyr SDK ships 1.8.10; Zephyr's module pins upstream's main
+  between 1.8.10 and 1.8.11), with the llvm job's clang, for each variant of its
+  `lib/clang-runtimes/multilib.yaml`, with the flags that select it, into
+  `lib/clang-runtimes/<variant>/{include,lib}`, where clang's bare-metal toolchain finds the
+  headers, `crt0.o` and `-lc` (as the Zephyr SDK's clang ships it, which is Arm's embedded
+  toolchain layout). `NEEDS="llvm"`: ci.sh fetches the llvm output first and adds its job to
+  `needs`; the job's key covers the llvm key (passed to `job`, not through lib.sh, whose change
+  would rebuild everything). meson and ninja come from Debian, as cmake does.
+- Options: the Zephyr SDK GCC's picolibc (its `picolibc.h`): semihosting, no verbose asserts,
+  fast `strcmp`, `double` printf by default (Zephyr picks the variant at link time), TLS with
+  the local-exec model. `-Oz`, as Zephyr compiles. 1.8.12 has no nano-malloc option. The SDK's
+  clang ships a picolibc built with the full malloc and verbose asserts, which is 3.8-4.5 KB
+  larger in the samples than the module's.
+- C only: no libc++, libc++abi or libunwind, which the SDK's clang ships (with and without
+  exceptions); firmware built by this toolchain is C (decided 2026-11-19).
+- Native objects only. Built fat (`-flto=thin -ffat-lto-objects`), the library's bitcode would
+  join a firmware's LTO when its link has `-ffat-lto-objects` (clang passes lld
+  `--fat-lto-objects`). That made every such LTO link fail with "picolibc.ld:413: symbol not
+  found: __end": lld extracts the archive members that define libcalls in bitcode after it has
+  followed the linker script's PROVIDE chains, and one of them pulled in `sbrk()`, whose
+  `__heap_start` picolibc.ld provides as `__end`, another PROVIDE that nothing referenced yet
+  (`--trace-symbol=__end` hid it, by adding the symbol early). 0014 follows the chains again
+  after the libcalls; it stays, as any LTO link against such a library needs it. Then Zephyr's
+  pre-link failed with `undefined symbol: __device_dts_ord_64`: the eager libcall extraction
+  pulls in members (and what they need) that nothing calls, through them Zephyr's POSIX
+  `getentropy()`, which references an entropy device that the board doesn't enable. Without
+  the library's bitcode, `CONFIG_LTO` builds and saves about 3 KB in cdc_acm (56 KB, against
+  59.1 KB without LTO), so the bitcode isn't worth its cost (decided 2026-11-19): `libc.a` is
+  3.7 MB fat, against about 1.2 MB native.
+- Firmware (pico2, `-Oz`, measured 2026-11-19 without ccache): with our prebuilt
+  picolibc, hello_world is 19,616 B of flash and cdc_acm 59,132 B; with Zephyr's picolibc
+  module, 18,744 and 58,260; the Zephyr SDK's GCC 17,848 and 56,848 (prebuilt) and its clang 19
+  23,000 and 65,024 (prebuilt). RAM is within 100 B of each other. Our prebuilt library is
+  about 870 B larger than the module (GCC's is 488 B smaller than its module): not traced yet.
+- Timing: each variant builds in 100-145 s on an M-series Mac. A Cortex-M0+ build that took an
+  hour, and a Cortex-M33 one of half an hour, were the Mac swapping (Docker's VM and the
+  desktop apps), not the compiler.
+
 ## APE programs' memory on Apple Silicon
 - The APE loader for arm64 macOS (`ape-m1.c`) copied a program's segments into anonymous memory
   rather than mapping the file: an APE clang has a physical footprint of about 112 MB of private

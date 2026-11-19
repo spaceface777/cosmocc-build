@@ -18,6 +18,7 @@ that run on Linux, macOS and Windows, on x86_64 and arm64.
 | bsdtar     | libarchive 3.8.11 | also a release asset, to unpack the tarball where the system's unpacker is too old |
 | POSIX userland | | GNU coreutils 9.4, dash 0.5.12, sed 4.9, grep 3.11, gawk 5.3.2, diffutils 3.10, findutils 4.10.0, patch 2.8, gzip 1.13, xz 5.8.4, file 5.46 |
 | clang-format | 22.1.8      | also installed as `clang-format-22` |
+| picolibc   | 1.8.12           | the pico boards' C library, built by the shipped clang for the same three variants, in `lib/clang-runtimes/<variant>`; C only, no libc++ |
 
 Tool builds use the seed's GCC 16 (C/C++, with ahgamut's `-fportcosmo`), which no package ships,
 and `-Os -flto=auto -fno-fat-lto-objects` (LLVM without LTO) with patchable function entries
@@ -39,6 +40,7 @@ The executables carry their symbol tables, which name the functions in backtrace
 ./seed.sh           # bootstrap: cosmocc 4.0.2 -> GCC 16 (stage1) + libc (default + tiny modes)
 ./tools/llvm.sh     # clang, lld and compiler-rt (seed GCC)
 ./tools/libc.sh     # build sysv, dbg, optlinux, and tinylinux
+./tools/picolibc.sh # picolibc for the pico boards (with tools/llvm.sh's clang)
 ./tools/<name>.sh   # build one tool job (see tools/)
 ./package.sh        # join both architectures into o/cosmocc.tar.xz (and o/bsdtar)
 ./package.sh --native  # package the host architecture as cosmocc-amd64.tar.xz or cosmocc-arm64.tar.xz
@@ -64,7 +66,8 @@ day its pipeline started and the pipeline's number), the commit and pipeline tha
 the tool versions, as in the release description. A local `package.sh` writes none.
 
 Host requirements (Debian/Ubuntu): `ca-certificates curl xz-utils bzip2 unzip patch m4 make perl
-cmake python3`. No host compiler is needed: the bootstrap is the pinned cosmocc 4.0.2 release.
+cmake python3 meson ninja-build` (meson and ninja for picolibc). No host compiler is needed: the
+bootstrap is the pinned cosmocc 4.0.2 release.
 
 ## Layout
 

@@ -16,7 +16,7 @@ default:
   before_script:
     - apt-get update
     - apt-get install -y --no-install-recommends ca-certificates curl xz-utils bzip2 unzip patch
-      m4 make perl cmake python3
+      m4 make perl cmake python3 meson ninja-build
 
 stages: [plan, run, seed, build, package, release]
 

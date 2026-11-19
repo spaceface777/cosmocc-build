@@ -28,7 +28,7 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 # Each runner takes 4 jobs at a time, in this order. libc first: it is the native packages'
 # only cross-architecture input, so it must never wait in the queue. The rest are LPT-scheduled.
 TOOLS="libc llvm cmake git python coreutils bsdtar ccache findutils bash
-  diffutils grep sed patch gzip gawk file xz make ninja dash"
+  diffutils grep sed patch gzip gawk file xz make ninja dash picolibc"
 KEEP_RELEASES=2  # prune deletes older releases and their packages
 CACHE_DAYS=3     # prune keeps unused build-cache entries this long (branches, reverts)
 
@@ -60,6 +60,10 @@ runner() {  # runner <output>: the tag of the runner that runs <output>'s job
     x86_64/*|pkg/amd64|pkg/fat) echo image-build ;;
     *) echo image-build-arm64 ;;
   esac
+}
+
+needs() {  # needs <tool>: the other tools whose outputs <tool>'s job builds with (its NEEDS)
+  sed -n 's/^NEEDS="\(.*\)".*/\1/p' "$ROOT/tools/$1.sh"
 }
 
 inputs() {  # inputs pkg/<amd64|arm64|fat>: the outputs that the package is made from
@@ -164,7 +168,7 @@ plan() {
   for a in x86_64 aarch64; do
     want $a/seed .seed
     for t in $TOOLS; do
-      want $a/tools/$t .tool $a/seed
+      want $a/tools/$t .tool $a/seed $(for n in $(needs $t); do echo $a/tools/$n; done)
     done
   done
   # All three packages or none: each names the pipeline that built it in its BUILD_INFO, and a
@@ -201,7 +205,7 @@ build() {  # build <arch>/seed | <arch>/tools/<tool>, for this runner's architec
   case $1 in
     "$ARCH"/seed) sh "$ROOT/seed.sh" ;;
     "$ARCH"/tools/*)
-      fetch "$ARCH/seed"
+      fetch "$ARCH/seed" $(for n in $(needs "${1##*/}"); do echo "$ARCH/tools/$n"; done)
       sh "$ROOT/tools/${1##*/}.sh"
       ;;
     *) echo "ci.sh: cannot build $1 on $ARCH" >&2; exit 1 ;;
