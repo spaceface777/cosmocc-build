@@ -1702,6 +1702,12 @@ README once the build is stable.
   lld-linked program became an EFI application (subsystem 10) and apelink refused it without
   Metal in its vector (Windows refuses to run one). Without Metal, the script no longer names
   `EfiMain`: the PE entry is `WinMain`, and the subsystem the console's (or the GUI's).
+  The arm64 native package's `-V linux+mac` then hit an apelink bug (pipeline 200395): with
+  neither Windows nor bare metal, apelink began the file with an unquoted `jartsr=`, which no
+  loader (nor binfmt_misc) recognizes, so `bin/x86_64-unknown-cosmo-cc` (bin/llvm) failed with
+  "ape error: didn't embed ELF magic". `patches/cosmopolitan/0036` writes the quoted `jartsr='`
+  with the DOS stub, as for bare metal. Tested with the CI seed's apelink and loader, patched, on
+  arm64 Linux and macOS.
 - The fat driver (`dist/fatcosmocc.c`, built by `dist/bundle.sh` for both targets and joined by
   apelink) replaces upstream's `cosmocc` script: it runs `<arch>-unknown-cosmo-cc` (clang) for
   each target, the aarch64 outputs in `.aarch64/`, then apelink and pecheck.
