@@ -53,8 +53,18 @@ build() {
     -DCLANG_TOOL_OFFLOAD_ARCH_BUILD=OFF \
     $(for t in $UNUSED_TOOLS; do echo "-DLLVM_TOOL_${t}_BUILD=OFF"; done)
   make install-llvm-driver install-clang-resource-headers install-clang-format
+
+  # install-llvm-driver links every tool in bin/llvm (clang-cl, lld-link, wasm-ld, ...): keep
+  # only the packages' tools
+  tools=" $(echo $TOOLS) "
+  for f in "$P"/bin/*; do
+    [ -L "$f" ] || continue
+    case $(readlink "$f") in
+      llvm | */llvm) [ "${tools#* ${f##*/} }" != "$tools" ] || rm "$f" ;;
+    esac
+  done
   for t in $TOOLS; do
-    ln -s llvm "$P/bin/$t"
+    [ -e "$P/bin/$t" ] || ln -s llvm "$P/bin/$t"
   done
 
   v=$(sed -n 's/.*set(LLVM_VERSION_MAJOR \([0-9]*\)).*/\1/p' "$SRC/llvm/cmake/Modules/LLVMVersion.cmake")

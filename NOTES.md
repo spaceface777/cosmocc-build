@@ -1561,7 +1561,8 @@ README once the build is stable.
   Not done yet: dropping `tools/gcc-*.sh`, packaging, compiler-rt, the fat driver. Deferred:
   `-O2` against `-Os` for the shipped LLVM, then maybe PGO.
 - `tools/llvm.sh` builds `bin/llvm` (`LLVM_TOOL_LLVM_DRIVER_BUILD`) with the links that the
-  packages ship (`TOOLS`; the driver build's own install target installs only `bin/llvm`), clang's
+  packages ship (`TOOLS`; the driver build's install target links every tool in `bin/llvm`,
+  clang-cl, lld-link, wasm-ld and llvm-otool too, and the job removes the others), clang's
   resource headers, and clang-format, which LLVM 22 doesn't build into the multicall program.
   `MinSizeRel` with `LLVM_ENABLE_ASSERTIONS` for now (`ASSERTIONS`, a constant: cache keys cover
   only the repository); not Debug, which would be several GB and run many times slower. The host
