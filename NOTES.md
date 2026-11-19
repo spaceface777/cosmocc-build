@@ -1584,7 +1584,8 @@ README once the build is stable.
   0008 GCC's compiler names (`x86_64-unknown-cosmo-cc`, ...) run clang in the multicall program;
   0009 lld accepts a PC-relative relocation within one non-allocated section; 0010 llvm-profdata
   in the multicall program; 0011 compiler-rt's profile runtime for cosmo; 0012 llvm-objcopy keeps
-  COMDAT groups whose signature was already local.
+  COMDAT groups whose signature was already local; 0013 lld doesn't report its symbol table as
+  an orphan section.
 - 0002's executable path (`GetProgramExecutableName()`) resolves symlinks, as the other
   platforms' do. clang re-runs the binary that its path
   names with "clang" as the first argument when it isn't `clang` itself (`PrependArg`): with
@@ -1719,6 +1720,12 @@ README once the build is stable.
   in general assumes glibc's 8 MiB, so the default changed rather than LLVM. Linux maps a stack to
   grow on demand and macOS lazily; Windows commits it, which charges each thread 8 MiB of commit.
   Tested by relinking the arm64 llvm against a libc with the change: ThinLTO links pass.
+- 0013: Zephyr links with `--orphan-handling=warn`, and lld warned that its own `.symtab`,
+  `.strtab` and `.shstrtab` ("<internal>") were "being placed" on every link stage, as Zephyr's
+  linker script doesn't name them; the Zephyr SDK's clang 19 does the same. GNU ld creates them
+  outside the script and never reports them. lld now skips them, as it does `.relro_padding`;
+  real orphans still warn, and `--orphan-handling=error` (`CONFIG_LINKER_ORPHAN_SECTION_ERROR`)
+  works with lld now.
 
 ## Threads under Rosetta (x86-64 programs on Apple silicon)
 - Symptom: an x86-64 program that starts a thread, run on an arm64 Mac under Rosetta
