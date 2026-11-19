@@ -1,0 +1,25 @@
+Subject: Run clang for GCC's compiler names in the multicall program
+
+<arch>-unknown-cosmo-cc and -c++ (and gcc, g++), as links to bin/llvm, matched no tool:
+clang, which takes its target and mode from such names, now runs for them.
+
+diff --git a/llvm/tools/llvm-driver/llvm-driver.cpp b/llvm/tools/llvm-driver/llvm-driver.cpp
+index 14ce162fa..059c050f1 100644
+--- a/llvm/tools/llvm-driver/llvm-driver.cpp
++++ b/llvm/tools/llvm-driver/llvm-driver.cpp
+@@ -73,6 +73,15 @@ static int findTool(int Argc, char **Argv, const char *Argv0) {
+     return entry##_main(Argc, Argv, MakeDriverArgs());
+ #include "LLVMDriverTools.def"
+ 
++  // GCC's names for a C or C++ compiler, as in <triple>-cc and <triple>-c++:
++  // clang, which takes its target and mode from such a name.
++  if (Is("cc") || Is("c++") || Is("gcc") || Is("g++")) {
++#define LLVM_DRIVER_TOOL(tool, entry)                                          \
++  if (StringRef(tool) == "clang")                                              \
++    return entry##_main(Argc, Argv, MakeDriverArgs());
++#include "LLVMDriverTools.def"
++  }
++
+   if (Is("llvm") || Argv0 == Argv[0])
+     return findTool(Argc - 1, Argv + 1, Argv0);
+ 
