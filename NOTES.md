@@ -1587,7 +1587,7 @@ README once the build is stable.
   0009 lld accepts a PC-relative relocation within one non-allocated section; 0010 llvm-profdata
   in the multicall program; 0011 compiler-rt's profile runtime for cosmo; 0012 llvm-objcopy keeps
   COMDAT groups whose signature was already local; 0013 lld doesn't report its symbol table as
-  an orphan section.
+  an orphan section; 0014 lld follows PROVIDE chains after extracting libcall definitions.
 - 0002's executable path (`GetProgramExecutableName()`) resolves symlinks, as the other
   platforms' do. clang re-runs the binary that its path
   names with "clang" as the first argument when it isn't `clang` itself (`PrependArg`): with

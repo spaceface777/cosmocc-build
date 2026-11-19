@@ -1,0 +1,26 @@
+Subject: Follow PROVIDE chains after extracting libcall definitions in lld
+
+lld adds the symbols that a PROVIDE's expression names, recursively, once
+the archive members for ENTRY and -u are extracted, and then extracts the
+members that define libcalls in bitcode, for LTO. Those can need more
+PROVIDEs: with picolibc built with -ffat-lto-objects, an LTO link of any
+program extracted sbrk() that way, whose __heap_start picolibc.ld provides
+as __end, itself a PROVIDE; nothing had referenced __end yet, and the link
+failed with "picolibc.ld:413: symbol not found: __end". Follow the chains
+again after the libcalls.
+
+diff --git a/lld/ELF/Driver.cpp b/lld/ELF/Driver.cpp
+index ee5a10171..89c876e67 100644
+--- a/lld/ELF/Driver.cpp
++++ b/lld/ELF/Driver.cpp
+@@ -3223,6 +3223,10 @@ template <class ELFT> void LinkerDriver::link(opt::InputArgList &args) {
+     llvm::Triple TT(ctx.bitcodeFiles.front()->obj->getTargetTriple());
+     for (auto *s : lto::LTO::getRuntimeLibcallSymbols(TT))
+       handleLibcall(ctx, s);
++    // The extracted libcall definitions may refer to PROVIDE symbols whose RHS
++    // names other PROVIDE symbols (picolibc's sbrk() uses __heap_start, which
++    // picolibc.ld provides as __end): follow those chains too.
++    ctx.script->addScriptReferencedSymbolsToSymTable();
+   }
+ 
+   // Archive members defining __wrap symbols may be extracted.
