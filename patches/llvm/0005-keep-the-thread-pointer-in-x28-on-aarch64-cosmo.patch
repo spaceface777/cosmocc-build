@@ -1,0 +1,53 @@
+Subject: Keep the thread pointer in x28 on aarch64 cosmo
+
+TPIDR_EL0 belongs to the host operating system. Cosmopolitan reserves x28 for its
+thread pointer: read it with mov instead of mrs, which fixupobj rewrote in objects
+before, and reserve x28. Code from LTO links never passed through fixupobj.
+
+diff --git a/llvm/lib/Target/AArch64/AArch64ExpandPseudoInsts.cpp b/llvm/lib/Target/AArch64/AArch64ExpandPseudoInsts.cpp
+index 473aaa942..3e8e66286 100644
+--- a/llvm/lib/Target/AArch64/AArch64ExpandPseudoInsts.cpp
++++ b/llvm/lib/Target/AArch64/AArch64ExpandPseudoInsts.cpp
+@@ -1553,6 +1553,15 @@ bool AArch64ExpandPseudo::expandMI(MachineBasicBlock &MBB,
+     Register DstReg = MI.getOperand(0).getReg();
+     auto SysReg = AArch64SysReg::TPIDR_EL0;
+     MachineFunction *MF = MBB.getParent();
++    if (MF->getSubtarget<AArch64Subtarget>().isTargetCosmo()) {
++      // mov DstReg, x28: Cosmopolitan's thread pointer
++      BuildMI(MBB, MBBI, MI.getDebugLoc(), TII->get(AArch64::ORRXrs), DstReg)
++          .addReg(AArch64::XZR)
++          .addReg(AArch64::X28)
++          .addImm(0);
++      MI.eraseFromParent();
++      return true;
++    }
+     if (MF->getSubtarget<AArch64Subtarget>().useEL3ForTP())
+       SysReg = AArch64SysReg::TPIDR_EL3;
+     else if (MF->getSubtarget<AArch64Subtarget>().useEL2ForTP())
+diff --git a/llvm/lib/Target/AArch64/AArch64Subtarget.cpp b/llvm/lib/Target/AArch64/AArch64Subtarget.cpp
+index 92a7412e8..d18a6bdf4 100644
+--- a/llvm/lib/Target/AArch64/AArch64Subtarget.cpp
++++ b/llvm/lib/Target/AArch64/AArch64Subtarget.cpp
+@@ -372,6 +372,10 @@ AArch64Subtarget::AArch64Subtarget(const Triple &TT, StringRef CPU,
+       TLInfo(TM, *this) {
+   if (AArch64::isX18ReservedByDefault(TT))
+     ReserveXRegister.set(18);
++  // Cosmopolitan keeps the thread pointer in x28: TPIDR_EL0 belongs to the
++  // host operating system, which can be macOS or Windows.
++  if (TT.isOSCosmo())
++    ReserveXRegister.set(28);
+ 
+   CallLoweringInfo.reset(new AArch64CallLowering(*getTargetLowering()));
+   InlineAsmLoweringInfo.reset(new InlineAsmLowering(getTargetLowering()));
+diff --git a/llvm/lib/Target/AArch64/AArch64Subtarget.h b/llvm/lib/Target/AArch64/AArch64Subtarget.h
+index bd8a2d523..deb8aeb06 100644
+--- a/llvm/lib/Target/AArch64/AArch64Subtarget.h
++++ b/llvm/lib/Target/AArch64/AArch64Subtarget.h
+@@ -305,6 +305,7 @@ public:
+   bool isTargetDarwin() const { return TargetTriple.isOSDarwin(); }
+   bool isTargetIOS() const { return TargetTriple.isiOS(); }
+   bool isTargetLinux() const { return TargetTriple.isOSLinux(); }
++  bool isTargetCosmo() const { return TargetTriple.isOSCosmo(); }
+   bool isTargetWindows() const { return TargetTriple.isOSWindows(); }
+   bool isTargetAndroid() const { return TargetTriple.isAndroid(); }
+   bool isTargetFuchsia() const { return TargetTriple.isOSFuchsia(); }
