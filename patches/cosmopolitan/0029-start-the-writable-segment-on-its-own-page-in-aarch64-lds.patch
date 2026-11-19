@@ -1,0 +1,18 @@
+Subject: Start the writable segment on a page of its own in aarch64.lds
+
+ld.lld keeps .eh_frame, which follows DATA_SEGMENT_ALIGN, in the read-only
+segment, and starts the writable one right after it, on the same page. The APE
+loader refuses such overlapping segments on macOS. ld.bfd is unaffected.
+
+--- a/ape/aarch64.lds	2026-11-19 01:34:38
++++ b/ape/aarch64.lds	2026-11-19 01:34:38
+@@ -149,6 +149,9 @@
+     *(.exception_ranges*)
+   }
+ 
++  /* the read-only sections before this, such as .eh_frame, end ld.lld's
++     read-only segment: start the writable one on a page of its own */
++  . = ALIGN(CONSTANT(MAXPAGESIZE));
+   .tdata : {
+     _tdata_start = .;
+     __tdata_start = .;

@@ -1552,3 +1552,62 @@ README once the build is stable.
   two runs over trees whose directories have different times give the same zip, and the entries
   match release 64's but for the date. The next packaging publishes once more, as `bin/python`
   changes; after that, packaging without changes publishes nothing.
+
+## Clang and lld instead of GCC and binutils (branch llvm-toolchain, in progress)
+- Decision (2026-11-19): the packages ship one LLVM, as a `LLVM_TOOL_LLVM_DRIVER_BUILD`
+  multicall program (clang, lld, clang-format, the llvm binutils), for X86, AArch64 and ARM
+  (the pico boards too), instead of GCC and binutils for each target. The seed GCC stays: it
+  still builds the libc and every tool. Only ld.lld ships; ld.bfd-only problems don't matter.
+  Not done yet: `tools/llvm.sh`, dropping `tools/gcc-*.sh`, packaging, compiler-rt, the fat
+  driver. Deferred: `-O2 -flto` against `-Os -flto` for the shipped LLVM, then maybe PGO.
+- `patches/llvm` (22.1.8), in order: 0001 our Support port (clang-format); 0002 the rest of
+  superconfigure's (`GetProgramExecutableName()` for the executable path, from which clang finds
+  its resources and lld, `sysconf` cores, no `dladdr`); 0003 superconfigure's `-fportcosmo`
+  rebased from 20.1.8 (see the patch for the API changes); 0004 the `cosmo` triple environment;
+  0005 aarch64 TLS in x28; 0006 x86-64 TLS through `__get_tls_<reg>`; 0007 the clang toolchain.
+- The triple: `<arch>-unknown-linux-cosmo`; `<arch>-unknown-cosmo` (the compiler names'
+  prefix) normalizes to it. Not glibc, so the x86 stack protector is no `%fs:0x28` read; the C
+  library has no `__stack_chk_*` at all, so `-fstack-protector` fails to link instead. x18 and
+  x28 are reserved. `ifunc`/`target_clones` are rejected: no loader applies IRELATIVE, and
+  fixupobj's init fragments are for GCC's objects.
+- Why in the compiler, not fixupobj and tlscc: an LTO link generates its code inside the
+  linker, after those rewrite objects (`fixupobj` also rejects bitcode, "not an elf64 binary").
+  Measured before: clang's LTO output kept 2 and 9 raw `%fs:0` reads (the C and C++ tests),
+  which crash on macOS x86-64; after 0006, none in any mode. LLVM already emits the 2-byte
+  `--ftrace` entry nop as one `66 90`, so `CoalesceNops` has nothing to do for clang's code.
+  What only the executable has (APE flags, the zip's central directory, no IFUNC relocations)
+  stays a fixupobj run after the link.
+- 0007 (`clang/lib/Driver/ToolChains/Cosmo.cpp`): cosmocross's behaviour, plus `-mftrace` and
+  `-mno-ftrace` (patch areas for `--ftrace` on or off for every architecture; by default off at
+  `-Os`/`-Oz` and in the tiny and Linux-only modes). Header order: libc++, the bundle's
+  `include/`, then clang's resource headers. Clang's first broke C++: its `stddef.h` and the C
+  library's both define `max_align_t`, differently. The bundle's intrinsics headers select
+  cosmo's vendored copy of clang's under `__clang__` (`third_party/{intel,aarch64}/clang/`),
+  from an older clang: packaging should replace it with 22.1.8's, as `gcc16_intrinsics` does
+  for GCC. `-E` now gets `normalize.inc` too.
+- lld and the IFUNCs of `__target_clones__` (x86-64 libc): fixupobj's init fragment stores
+  each resolver's result through `f@GOTPCREL`. ld.bfd gives that the PLT's `.igot.plt` slot.
+  lld does too (`gotInIgot`) unless the IFUNC also has a direct reference, and the wrappers'
+  `call __strlen` is `R_X86_64_PC32` (gas uses PC32 for local symbols): lld then gives the GOT
+  entry a slot of its own, nothing fills the PLT's, and the first `strlen()` jumps to 0.
+  `patches/cosmopolitan/0027` makes fixupobj relocate calls and jumps to an IFUNC as `PLT32`
+  (3 call sites in libcosmo.a); tested on a copy of release 66's x86-64 libcosmo.a.
+- lld's segments on macOS arm64: lld put the read-only `.eh_frame` (after
+  `DATA_SEGMENT_ALIGN`) in the read-only segment and started the writable one on the same
+  page, and its headers' segment shared a page with the code; the APE loader refuses that
+  ("ELF segments overlap each others virtual memory"), Linux doesn't. `patches/cosmopolitan/0029`
+  aligns `.tdata` to `MAXPAGESIZE` in `aarch64.lds`; the toolchain links with `--no-rosegment`.
+- `patches/cosmopolitan/0028`: zipcopy pads a short PE image (see "Short PE images"), which
+  cosmocross did itself; a compiler driver can only run programs.
+- The x86-64 libcosmo.a's debug sections are zlib-compressed (aarch64's aren't): the shipped
+  lld needs zlib (`LLVM_ENABLE_ZLIB`, and zstd), which `tools/llvm.sh` turns off today.
+- Tested with a native macOS build of the series (assertions on, which found 0003's unmarked
+  variables) against release 66's headers and libraries (x86-64 libcosmo.a with 0027's change
+  applied and its debug sections decompressed, aarch64.lds with 0029's): C (TLS, threads,
+  errno, `{0}` unions, run-time constants), C++ (libc++, exceptions, `thread_local`,
+  `std::thread`), `/zip` with time zones, `switch` on `AF_INET6` with no flags, from a source
+  directory with a space, without LTO, ThinLTO and full LTO: all pass on arm64 macOS
+  (`bin/ape`) and as x86-64 `.com` APEs on Linux (MiniPC). macOS x86-64 (Rosetta): TLS,
+  `-fportcosmo` and `/zip` pass, LTO included; the threaded tests spin at 100% CPU and ignore
+  SIGTERM, as release 66's own GCC-built ones do there. Not tested: Windows, a seed-built
+  (cosmo-hosted) clang, the patches 0027 to 0029 inside a libc build.
