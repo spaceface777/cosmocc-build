@@ -1656,10 +1656,10 @@ README once the build is stable.
   libcosmo.a), so `.zip` followed `.bss`, became allocated at address 0 in the segment at
   0x800000000, and lld failed with "output file too large: 18446744039349864728 bytes" (−32 GiB)
   (`tests/driver.sh`, "link through a response file"). ld.bfd kept it non-allocated. x86-64
-  passed only because of what comes before `.zip` in `ape.lds`. `package.sh` (`lld_scripts`)
-  marks `.zip` `(INFO)` in every shipped script. It does this there, not in a cosmopolitan
-  patch, so that the seeds and tools, which GCC and ld.bfd build, keep their cache keys. Fold it
-  into a patch the next time the seeds are rebuilt anyway.
+  passed only because of what comes before `.zip` in `ape.lds`. `patches/cosmopolitan/0037`
+  marks `.zip` `(INFO)` in both scripts. ld.bfd's output is byte-identical with it (the seed's
+  GCC, default and tiny modes). Until the seeds were rebuilt anyway, `package.sh` made the same
+  change to the shipped scripts, so that only the package keys changed.
 - `patches/cosmopolitan/0028`: zipcopy pads a short PE image (see "Short PE images"), which
   cosmocross did itself; a compiler driver can only run programs.
 - The x86-64 libcosmo.a's debug sections are zlib-compressed (aarch64's aren't): the shipped

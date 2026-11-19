@@ -292,22 +292,6 @@ for arch in ("intel", "aarch64"):
 EOF
 }
 
-# lld_scripts: mark the linker scripts' .zip output section INFO (not loaded). Its symbol
-# assignments keep it when it is empty, and lld gives an empty output section the previous one's
-# flags: after .bss, when no input has debug sections (the tiny libc, -g0), it became an
-# allocated section at address 0, below the image's 0x800000000 ("output file too large:
-# 18446744039349864728 bytes"). ld.bfd kept it non-allocated (NOTES.md, "Clang and lld instead
-# of GCC and binutils").
-lld_scripts() {
-  find "$OUT"/*-linux-cosmo/lib -name '*.lds' | sort | while read -r f; do
-    sed -i 's/^\( *\.zip 0\) : {$/\1 (INFO) : {/' "$f"
-    if ! grep -q '^ *\.zip 0 (INFO) : {$' "$f"; then
-      echo "package: no .zip section to mark INFO in $f" >&2
-      exit 1
-    fi
-  done
-}
-
 # is_exe <file>: is it an ELF executable (not an object file or library)?
 is_exe() {
   [ "$(head -c4 "$1")" = "$(printf '\177ELF')" ] &&
@@ -455,7 +439,6 @@ else
 fi
 
 rm -f "$OUT/.key"
-lld_scripts
 clang_intrinsics
 python_library
 
