@@ -1,0 +1,191 @@
+Subject: Map executable segments from the file on Apple Silicon, with an ad-hoc signature
+
+With SIP, macOS maps a file's pages executable only if the file has a code
+signature, so the loader copied every executable segment into anonymous
+memory: each process paid the whole segment in private memory and the time
+to read it (clang: 112 MiB and 20 ms per compile; 1 GB for 8 parallel
+compiles). Map the segment from the file instead, after giving the range an
+ad-hoc signature from memory with F_ADDSIGS (SHA-256 page hashes in a
+CodeDirectory), unless the file still has one attached from an earlier run.
+The file isn't modified. The pages are then shared and read on demand, as a
+native program's are. The first executable mapping of a new file has the
+system scan the file once (2 s for a 160 MB clang); macOS caches the result
+by the signature, i.e. by the code's contents. Quarantined files, which
+Gatekeeper refuses after seconds of assessment, and any failure fall back to
+copying. SIP_DISABLED, which mapped without a signature, is no longer needed.
+
+--- a/ape/ape-m1.c	2026-11-19 19:31:44
++++ b/ape/ape-m1.c	2026-11-19 19:31:44
+@@ -22,6 +22,7 @@
+ #ifndef __aarch64__
+ #error "ape/ape-m1.c is for apple silicon; you want: make o//ape/ape.macho"
+ #endif
++#include <CommonCrypto/CommonDigest.h>
+ #include <assert.h>
+ #include <dispatch/dispatch.h>
+ #include <dlfcn.h>
+@@ -38,6 +39,7 @@
+ #include <sys/mman.h>
+ #include <sys/random.h>
+ #include <sys/sysctl.h>
++#include <sys/xattr.h>
+ #include <sys/types.h>
+ #include <sys/uio.h>
+ #include <time.h>
+@@ -579,6 +581,110 @@
+ 
+ static long sys_sysctlnametomib(const char *name, int *mibp, size_t *sizep) {
+   return sysret(sysctlnametomib(name, mibp, sizep));
++}
++
++/* code signing, for mapping executable segments straight from the file */
++#define CS_PAGE         12 /* log2 of the hashed page size */
++#define CS_CD_SIZE      88 /* CodeDirectory version 0x20400, without ident/hashes */
++#define CS_IDENT        "ape"
++
++static void Put32(unsigned char *p, unsigned x) {
++  p[0] = x >> 24, p[1] = x >> 16, p[2] = x >> 8, p[3] = x;
++}
++
++static void Put64(unsigned char *p, unsigned long x) {
++  Put32(p, x >> 32), Put32(p + 4, x);
++}
++
++/* maps the executable segment [off,off+size) of fd at addr from the
++   file, so that its pages are read on demand and shared between all
++   processes running the program, instead of copying it into private
++   anonymous memory, which costs every process the whole segment and
++   the time to read it. with SIP, macOS only maps executable pages of
++   a file that has a code signature, so if the file has none attached
++   yet (by an earlier run of the program, while the kernel caches the
++   file) we give the segment an ad-hoc one: sha256 hashes of its pages
++   in a CodeDirectory, which F_ADDSIGS attaches from memory. the file
++   isn't modified. the first executable mapping of a new file has the
++   system scan the whole file once (seconds for a big one); later runs
++   reuse the scan. a quarantined file would be assessed by Gatekeeper
++   instead, which refuses ad-hoc code after seconds: it is copied, as
++   is everything when anything here fails. returns 0 on success. */
++static int MapSigned(int fd, void *addr, unsigned long size, int prot,
++                     unsigned long off) {
++  long rc;
++  unsigned char *blob, *cd, *buf, *hash;
++  unsigned long i, n, got, limit, pages, cdlen, bloblen, chunk;
++  if (getenv("APE_NO_MAP")) return -1;
++  if (fgetxattr(fd, "com.apple.quarantine", 0, 0, 0, 0) >= 0) return -1;
++  if ((long)mmap(addr, size, prot, MAP_FIXED | MAP_PRIVATE, fd, off) != -1)
++    return 0; /* signature still attached from an earlier run */
++  if (errno != EPERM) return -1;
++  limit = size;
++  pages = (limit + (1ul << CS_PAGE) - 1) >> CS_PAGE;
++  cdlen = CS_CD_SIZE + sizeof(CS_IDENT) + pages * CC_SHA256_DIGEST_LENGTH;
++  bloblen = 12 + 2 * 8 + cdlen + 12;
++  blob = mmap(0, bloblen, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS,
++              -1, 0);
++  if (blob == MAP_FAILED) return -1;
++  chunk = 1ul << 20;
++  buf = mmap(0, chunk, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1,
++             0);
++  if (buf == MAP_FAILED) {
++    munmap(blob, bloblen);
++    return -1;
++  }
++  /* SuperBlob: the CodeDirectory, and an empty requirement set */
++  Put32(blob, 0xfade0cc0);
++  Put32(blob + 4, bloblen);
++  Put32(blob + 8, 2);
++  Put32(blob + 12, 0), Put32(blob + 16, 12 + 16);          /* code directory */
++  Put32(blob + 20, 2), Put32(blob + 24, 12 + 16 + cdlen);  /* requirements */
++  cd = blob + 12 + 16;
++  Put32(cd + 0, 0xfade0c02);                         /* magic */
++  Put32(cd + 4, cdlen);                              /* length */
++  Put32(cd + 8, 0x20400);                            /* version */
++  Put32(cd + 12, 0x2);                               /* flags: adhoc */
++  Put32(cd + 16, CS_CD_SIZE + sizeof(CS_IDENT));     /* hashOffset */
++  Put32(cd + 20, CS_CD_SIZE);                        /* identOffset */
++  Put32(cd + 24, 0);                                 /* nSpecialSlots */
++  Put32(cd + 28, pages);                             /* nCodeSlots */
++  Put32(cd + 32, limit);                             /* codeLimit */
++  cd[36] = CC_SHA256_DIGEST_LENGTH;                  /* hashSize */
++  cd[37] = 2;                                        /* hashType: sha256 */
++  cd[38] = 0;                                        /* platform */
++  cd[39] = CS_PAGE;                                  /* pageSize */
++  Put32(cd + 40, 0), Put32(cd + 44, 0);              /* spare2, scatter */
++  Put32(cd + 48, 0), Put32(cd + 52, 0);              /* team, spare3 */
++  Put64(cd + 56, 0);                                 /* codeLimit64 */
++  Put64(cd + 64, 0), Put64(cd + 72, limit);          /* execSeg base, limit */
++  Put64(cd + 80, 0);                                 /* execSeg flags */
++  memcpy(cd + CS_CD_SIZE, CS_IDENT, sizeof(CS_IDENT));
++  hash = cd + CS_CD_SIZE + sizeof(CS_IDENT);
++  Put32(blob + 12 + 16 + cdlen, 0xfade0c01);
++  Put32(blob + 12 + 16 + cdlen + 4, 12);
++  Put32(blob + 12 + 16 + cdlen + 8, 0);
++  for (got = 0; got < limit; got += n) {
++    n = limit - got < chunk ? limit - got : chunk;
++    if (pread(fd, buf, n, off + got) != (long)n) {
++      munmap(buf, chunk), munmap(blob, bloblen);
++      return -1;
++    }
++    for (i = 0; i < n; i += 1ul << CS_PAGE) {
++      unsigned long m = n - i < (1ul << CS_PAGE) ? n - i : (1ul << CS_PAGE);
++      CC_SHA256(buf + i, m, hash);
++      hash += CC_SHA256_DIGEST_LENGTH;
++    }
++  }
++  munmap(buf, chunk);
++  fsignatures_t fs = {.fs_file_start = off, .fs_blob_start = blob,
++                      .fs_blob_size = bloblen};
++  rc = fcntl(fd, F_ADDSIGS, &fs);
++  munmap(blob, bloblen);
++  if (rc == -1) return -1;
++  if ((long)mmap(addr, size, prot, MAP_FIXED | MAP_PRIVATE, fd, off) == -1)
++    return -1;
++  return 0;
+ }
+ 
+ __attribute__((__noreturn__)) static void Spawn(const char *exe, int fd,
+@@ -706,35 +812,17 @@
+       addr = (void *)(dynbase + (p[i].p_vaddr & -pagesz));
+       size = (p[i].p_vaddr & (pagesz - 1)) + p[i].p_filesz;
+       if (prot1 & PROT_EXEC) {
+-#ifdef SIP_DISABLED
+-        /* if sip is disabled then we can load the executable segments
+-           off the binary into memory without needing to copy anything
+-           which provides considerably better performance for building */
+-        rc = sys_mmap(addr, size, prot1, flags, fd, p[i].p_offset & -pagesz);
+-        if (rc < 0) {
+-          if (rc == -EPERM) {
+-            Pexit(exe, rc,
+-                  "map(exec) failed because SIP (System Integrity Protection) "
+-                  "is enabled, but APE Loader was compiled with SIP_DISABLED");
+-          } else {
+-            Pexit(exe, rc, "map(exec) failed");
+-          }
++        if (MapSigned(fd, addr, size, prot1, p[i].p_offset & -pagesz) < 0) {
++          /* copy the segment into anonymous memory, which needs no code
++             signature, and which a quarantined file needs too */
++          rc = sys_mmap(addr, size, (prot1 = PROT_READ | PROT_WRITE),
++                        MAP_PRIVATE | MAP_FIXED | MAP_ANONYMOUS, -1, 0);
++          if (rc < 0)
++            Pexit(exe, rc, "prog mmap anon");
++          rc = pread(fd, addr, p[i].p_filesz, p[i].p_offset & -pagesz);
++          if (rc != p[i].p_filesz)
++            Pexit(exe, -errno, "prog pread");
+         }
+-#else
+-        /* the issue is that if sip is enabled then, attempting to map
+-           it with exec permission will cause xnu to phone home a hash
+-           of the entire file to apple intelligence as a one time cost
+-           which is literally minutes for executables holding big data
+-           since there's no public apple api for detecting sip we read
+-           as the default strategy which is slow but it works for both */
+-        rc = sys_mmap(addr, size, (prot1 = PROT_READ | PROT_WRITE),
+-                      MAP_PRIVATE | MAP_FIXED | MAP_ANONYMOUS, -1, 0);
+-        if (rc < 0)
+-          Pexit(exe, rc, "prog mmap anon");
+-        rc = pread(fd, addr, p[i].p_filesz, p[i].p_offset & -pagesz);
+-        if (rc != p[i].p_filesz)
+-          Pexit(exe, -errno, "prog pread");
+-#endif
+       } else {
+         rc = sys_mmap(addr, size, prot1, flags, fd, p[i].p_offset & -pagesz);
+         if (rc < 0)
