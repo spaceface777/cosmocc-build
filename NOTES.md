@@ -1611,3 +1611,34 @@ README once the build is stable.
   `-fportcosmo` and `/zip` pass, LTO included; the threaded tests spin at 100% CPU and ignore
   SIGTERM, as release 66's own GCC-built ones do there. Not tested: Windows, a seed-built
   (cosmo-hosted) clang, the patches 0027 to 0029 inside a libc build.
+
+## Threads under Rosetta (x86-64 programs on Apple silicon)
+- Symptom: an x86-64 program that starts a thread, run on an arm64 Mac under Rosetta
+  (`arch -x86_64 bin/ape-x86_64.macho prog.com`), never returns from `pthread_create()`: one
+  core at 100%, SIGTERM ignored, only SIGKILL ends it. Release 66's own GCC-built programs do
+  it, so it is the C library's, not the compiler's. Reproducer: `pthread_create()` of an empty
+  function. Real Intel Macs are fine: the simulator's whole suite, with native_sim's pthreads,
+  passes on `macos-15-intel` and `macos-26-intel` (47 of 47, run 44375419708).
+- `--strace` stops after the new stack's `mprotect`; `--ftrace` after `__clone` →
+  `sys_bsdthread_register`; `sample` shows the main thread inside that system call
+  (`clone.c:201`) and Rosetta's exception server thread busy the whole time.
+- Cause: `CloneXnu()` registers its thread entry with XNU's `bsdthread_register` and zeros for
+  every other argument. Under Rosetta, that system call faults (SIGSEGV) unless its fourth
+  argument points to a `pthread_registration_data`, which Apple's libpthread always passes;
+  with one, it returns EINVAL (Rosetta has registered its own entry already). `pthread_create()`
+  blocks all signals around `clone()`, and a fault while SIGSEGV is blocked makes Rosetta's
+  exception server retry for ever: hence the spin and the ignored SIGTERM. Raw tests: the
+  call alone kills the process with SIGSEGV; with all signals blocked first, it spins; with the
+  registration data, a thread from `bsdthread_create(PTHREAD_START_CUSTOM)` still crashes the
+  process, as Rosetta starts threads its own way.
+- So cosmo can't create threads under Rosetta with XNU's raw interface. Apple silicon runs a
+  fat APE's arm64 slice natively; only `arch -x86_64`, an x86-64-only APE, or the x86-64
+  loader reach this. Upstream has no issue about threads under Rosetta; worth reporting.
+- `patches/cosmopolitan/0030`: `CloneXnu()` asks `sysctl.proc_translated` once (through
+  `sysctl()`'s name-to-OID lookup, `{0, 3}`: `sysctlbyname()` needs the arm64 loader's
+  `__syslib`), and under Rosetta returns ENOTSUP without calling `bsdthread_register`.
+  `pthread_create()` already unwinds a failed clone. Intel Macs answer 0, or ENOENT before
+  macOS 11, and keep the old path. Tested with the patched `clone.c` compiled by release 66's
+  GCC and linked before `libcosmo.a`: under Rosetta, `pthread_create()` returns 95 ("Not
+  supported") at once; on Linux x86-64 (MiniPC) the thread runs and joins. Not tested on an
+  Intel Mac: the simulator's `macos-*-intel` jobs will, with a release that has the patch.
