@@ -191,10 +191,10 @@ index 10a1a412e..c3612f886 100644
                     options::OPT_momit_leaf_frame_pointer, DefaultLeafFP);
 diff --git a/clang/lib/Driver/ToolChains/Cosmo.cpp b/clang/lib/Driver/ToolChains/Cosmo.cpp
 new file mode 100644
-index 000000000..2ddd9d672
+index 000000000..681eee0d5
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -0,0 +1,356 @@
+@@ -0,0 +1,352 @@
 +//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -405,10 +405,6 @@ index 000000000..2ddd9d672
 +    CC1Args.push_back(X86 ? "-fpatchable-function-entry-offset=16"
 +                          : "-fpatchable-function-entry-offset=6");
 +  }
-+
-+  // the small library mode keeps every frame for its backtraces
-+  if (!SizeOpt && Mode == "tiny")
-+    CC1Args.push_back("-mdisable-tail-calls");
 +}
 +
 +Tool *Cosmo::buildLinker() const { return new tools::cosmo::Linker(*this); }

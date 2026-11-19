@@ -1625,6 +1625,14 @@ README once the build is stable.
   cosmo's vendored copy of clang's under `__clang__` (`third_party/{intel,aarch64}/clang/`),
   from an older clang: packaging replaces it with 22.1.8's (`package.sh`, `clang_intrinsics`), as
   `gcc16_intrinsics` does for GCC. `-E` now gets `normalize.inc` too.
+  Tail calls stay on in every mode (decided 2026-11-19). Cosmo's `BACKTRACES` flags
+  (`-fno-optimize-sibling-calls -mno-omit-leaf-frame-pointer`) keep every frame for backtraces
+  and `--ftrace`; upstream's fat `cosmocc` applies them in the normal mode except at `-Os`, but
+  its `cosmocross`, which the per-architecture compilers ran, tests `${MODE%tiny}` the wrong way
+  round and applied them only in the tiny mode, and `cosmocross.c` and 0007 had copied that. The
+  frame records are complete anyway (`-mframe-pointer=all`, leaf functions too); only a
+  tail-calling function's frame goes missing, as at `-O2` anywhere, and tail calls save stack
+  and code. `-fno-optimize-sibling-calls` gets them back where a backtrace needs every frame.
 - lld and the IFUNCs of `__target_clones__` (x86-64 libc): fixupobj's init fragment stores
   each resolver's result through `f@GOTPCREL`. ld.bfd gives that the PLT's `.igot.plt` slot.
   lld does too (`gotInIgot`) unless the IFUNC also has a direct reference, and the wrappers'
