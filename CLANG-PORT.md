@@ -392,3 +392,32 @@ for this work: every job under `taskset -c 1-3`).
 - `llvm-profdata merge -weighted-input=5,<run>` twice and `=1,<run>` once of the same run: block
   counts 1,000,000 and 100,000, and 1,100,000 summed (the seed's llvm-profdata through
   `ape-x86_64.elf`, one thread): the pipeline's weights work as repetitions would.
+
+## The PGO pipeline's first runs (2026-11-20/21)
+- Pipeline 200610 (child 200611): libcs 9 and 8 min, the instrumented LLVMs 80 min (amd64) and
+  55 min (arm64; `bin/llvm` has `/tmp/llvm-pgo-counts/default_%m.profraw` built in and 77,685
+  `__profc_` counters); every suite part failed at once (`$B` didn't exist yet in a fresh job,
+  `ffdefbe`), the tool parts worked. Cancelled.
+- Pipeline 200621 (child 200622), with the libcs and instrumented LLVMs from the cache: all 26
+  jobs passed. Workloads 2-9 min per suite part, 7-30 min per tool part; merges 1 min; the
+  optimized LLVMs 54 min (arm64) and 75 min (amd64).
+
+  | | arm64 | amd64 |
+  |---|---:|---:|
+  | profile functions | 176,902 | 177,230 |
+  | file-local functions from another path | 0 of 55,889 | 0 of 55,842 |
+  | IR PGO hash mismatches in the build | 2 | 2 |
+  | profile `.profdata.xz` sha256 | `84fc07e6...` | `6cbcad0f...` |
+  | `llvm-pgo` tarball sha256 | `8424bcd5...` | `c5be433a...` |
+
+  Version `22.1.8-20261120-96`; every upload matched the registry's SHA-256 and an anonymous
+  download's. The two mismatches are `main` in clang-tblgen and clang-format: the profile's one
+  `main` record is the multicall driver's, the only `main` the training runs.
+- The new arm64 profile against the first: 44,868 functions ran against 44,871, file-local ones
+  9,450 against 9,449, so the weighted parts train what the repetitions did; its file-local names
+  are now the build's (`/builds/.../o/src/llvm/`).
+- Tests: arm64 natively on macOS (the `llvm-pgo` ELF apelinked, in a copy of `tc-pgo`): every
+  suite part, then ctest 47/47 (969 s). amd64 on the MiniPC (dev toolchain, `bin/llvm`
+  byte-identical to the upload): every suite part, then ctest 46/47, `applet.conveyor.timeout`
+  failing in lld with "Invalid memory address": the mremap() race of NOTES.md (`0044`). Rerun:
+  20 of 20 and 47/47 twice.
