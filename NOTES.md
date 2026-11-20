@@ -1914,8 +1914,9 @@ README once the build is stable.
     toolchain replaced that driver), `0004` (tlscc, which no package ships) and `0006` (upstream's
     `cosmocc` script, which `dist/fatcosmocc.c` replaces). `0001` and `0008` (libc++ under GCC)
     stay: GCC 14 still compiles the libc's `libcxx.a`.
-  - Not tested yet (2026-11-20): all of it. First in the arm64 container: the libc job, then every
-    tool but LLVM.
+  - Tested 2026-11-20 on arm64 only, in a container as CI runs it: the libc job, then every tool
+    but llvm and picolibc, build and work (`CLANG-PORT.md`: per-tool status, checks, open items).
+    The fixes it took follow. Not tested yet: amd64, llvm and picolibc with the seed, packaging.
 - `seed_toolchain` takes the libc job's headers, libraries and programs, but not its `bin/`
   wrapper scripts and their links (upstream's `cosmocc`, `cosmocross`, `<arch>-unknown-cosmo-cc ->
   cosmocross`). Copied over the release, they replaced its installer's aliases to clang with
