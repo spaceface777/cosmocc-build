@@ -1,0 +1,32 @@
+Subject: Define the minimums of wchar_t and wint_t for clang
+
+GCC predefines __WCHAR_MIN__ and __WINT_MIN__, which <stdint.h> uses for WCHAR_MIN and WINT_MIN;
+clang predefines only their maximums and __WCHAR_UNSIGNED__ and __WINT_UNSIGNED__, so any use of
+WCHAR_MIN or WINT_MIN failed to compile with clang (Zephyr's cbprintf, for one).
+
+--- a/libc/integral/normalize.inc
++++ b/libc/integral/normalize.inc
+@@ -117,6 +117,23 @@
+ #define __INT_FAST32_WIDTH__ 32
+ #define __UINT_FAST32_TYPE__ unsigned int
+ 
++/* GCC predefines the minimums of wchar_t and wint_t, which <stdint.h> uses for WCHAR_MIN and
++   WINT_MIN; clang predefines only their maximums and whether they are unsigned */
++#ifndef __WCHAR_MIN__
++#ifdef __WCHAR_UNSIGNED__
++#define __WCHAR_MIN__ 0U
++#else
++#define __WCHAR_MIN__ (-__WCHAR_MAX__ - 1)
++#endif
++#endif
++#ifndef __WINT_MIN__
++#ifdef __WINT_UNSIGNED__
++#define __WINT_MIN__ 0U
++#else
++#define __WINT_MIN__ (-__WINT_MAX__ - 1)
++#endif
++#endif
++
+ #if !(__ASSEMBLER__ + __LINKER__ + 0)
+ #ifdef __STDC__
+ #include "libc/integral/c.inc"
