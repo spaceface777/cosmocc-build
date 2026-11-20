@@ -28,7 +28,7 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 # Each runner takes 4 jobs at a time, in this order (LPT-scheduled), once its libc job is done.
 TOOLS="llvm cmake git python coreutils bsdtar ccache findutils bash
   diffutils grep sed patch gzip gawk file xz make ninja dash picolibc"
-KEEP_RELEASES=2  # prune deletes older releases and their packages
+KEEP_RELEASES=2  # prune deletes older releases and their packages, except the seed release
 CACHE_DAYS=3     # prune keeps unused build-cache entries this long (branches, reverts)
 
 API=$CI_API_V4_URL/projects/$CI_PROJECT_ID
@@ -162,6 +162,7 @@ want() {  # want <output> <template> <output>...: emit <output>'s job unless <ou
 
 plan() {
   keys
+  seed_release >/dev/null  # a pin that prune couldn't keep stops the pipeline here
   : >"$O/child.yml"
   JOBS=
   for a in x86_64 aarch64; do
@@ -367,14 +368,29 @@ pages() {  # pages <url>: every page of a GitLab list, as a stream of JSON array
   done
 }
 
-# prune: keep the latest $KEEP_RELEASES releases and their cosmocc package versions. Keep each
-# build-cache entry that the current keys use or that is younger than $CACHE_DAYS days.
+# seed_release: the release that sources.txt's seed-<arch> lines pin (the tool jobs' compiler);
+# both name the same one
+seed_release() {
+  r=$(sed -n 's|^seed-[a-z0-9_]* .*/packages/generic/cosmocc/\([^/]*\)/.*|\1|p' "$ROOT/sources.txt" |
+    sort -u)
+  if [ -z "$r" ] || [ "$(echo "$r" | wc -l)" -ne 1 ]; then
+    echo "ci.sh: sources.txt must pin one seed release, not: $r" >&2
+    exit 1
+  fi
+  echo "$r"
+}
+
+# prune: keep the latest $KEEP_RELEASES releases, the seed release, and their cosmocc package
+# versions. Keep each build-cache entry that the current keys use or that is younger than
+# $CACHE_DAYS days.
 prune() {
   keys
+  seed=$(seed_release)
   find "$O" -name .key -exec cat {} + | sort -u >"$O/current"
   pages "$API/releases?per_page=100" | jq -r '.[].tag_name' >"$O/tags"
-  head -n "$KEEP_RELEASES" "$O/tags" >"$O/keep"
+  { head -n "$KEEP_RELEASES" "$O/tags"; echo "$seed"; } >"$O/keep"
   tail -n +"$((KEEP_RELEASES + 1))" "$O/tags" | while read -r t; do
+    [ "$t" != "$seed" ] || continue
     log "delete release $t"
     api -o /dev/null -X DELETE "$API/releases/$t"
   done

@@ -57,7 +57,7 @@ package is missing, all three are built again. The release job tests the fat arc
 On the default branch, it publishes all three archives, `symtabs.tar.xz`, one fat `bsdtar`
 extractor and `SHA256SUMS`, under the tag that the packages name. If the latest release has the
 same contents (apart from `BUILD_INFO`), it publishes nothing. A `prune` job keeps the latest
-two releases. Release tags do not start another pipeline.
+two releases and the seed release. Release tags do not start another pipeline.
 
 Each archive has a `BUILD_INFO` file: the release that it is (`# cosmocc 2026.11.18-47`: the
 day its pipeline started and the pipeline's number), the commit and pipeline that built it, and

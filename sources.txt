@@ -1,8 +1,9 @@
 # Pinned sources: <name> <url> <sha256>. src() unpacks each into $O/src/<name> and applies
 # the series patches/<name>/*.patch. Bumping a line only invalidates the jobs whose USES list it.
 
-# seed: the tool jobs' compiler, a native package of an earlier release of ours (both lines name
-# the same one, NOTES.md "The pinned seed release")
+# seed: the tool jobs' compiler, a native package of an earlier release of ours (its version is
+# the release that ci.sh prune always keeps; both lines name the same one, NOTES.md "The pinned
+# seed release")
 seed-x86_64  https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distribution-builder-test/packages/generic/cosmocc/2026.11.19-90/cosmocc-amd64.tar.xz b752f2ba13bc8158b577474bef2767bfb6ee6a609e2847202e3e916716ea3876
 seed-aarch64 https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distribution-builder-test/packages/generic/cosmocc/2026.11.19-90/cosmocc-arm64.tar.xz b213099713225619cd03ce063ca0d8275cbe3ea635c22caf7108fb2d2bfd0f91
 

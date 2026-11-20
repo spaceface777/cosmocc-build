@@ -1903,6 +1903,11 @@ README once the build is stable.
     fallback for an APE's script), and puts the libc job's libc, headers and tools in place of
     its own, with clang's intrinsics headers (`clang_intrinsics`, also in package.sh). The tool
     keys cover the seed's `sources.txt` line and the libc's key.
+  - `ci.sh prune` always keeps the seed release (and checks, already in `plan`, that both lines
+    pin one release): releases are the project's history, and the releases that were seeds are
+    its checkpoints. Bumping the seed is rare: when a driver change (patches/llvm/0007: sysroot
+    layout, header order, link flags) no longer fits the pinned clang, or to build with a faster
+    compiler (ThinLTO, PGO, Propeller) once a release has one.
   - Recovery without any seed: any host C++ compiler builds our patched LLVM natively (as the
     first macOS tests did), and cosmocc 4.0.2 builds the libc; that clang then builds an APE seed.
   - Also gone: `patches/cosmopolitan/cosmocross.c` and `tests/compare-driver.sh` (clang's
