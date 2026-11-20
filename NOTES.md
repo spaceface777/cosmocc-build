@@ -1860,6 +1860,12 @@ README once the build is stable.
   copied on such file systems; so is one signed by the 0035 loader, until the kernel drops it.
   Tested with the prebuilt loader: rewritten in place on OpenZFS, killed before and runs now; on
   APFS no xattr, as before; a fresh `bin/llvm` copy on OpenZFS still maps (2.6 MB footprint).
+- Installing a new loader means replacing every copy that a lookup can reach first: the
+  installer's `bin/ape` (shells, through `PATH`), and for programs that cosmo programs start
+  (make, ninja, cmake: `execve()`'s fallback) `/usr/local/bin/ape`, then `$TMPDIR/.ape-1.10`, then
+  `~/.ape-1.10`. On this Mac `$TMPDIR/.ape-1.10` was one the APE prologue had compiled from an
+  APE's embedded `ape-m1.c` (`cc -w -O`, 38 KB, ad-hoc identifier `.ape-1.10.<pid>`), so the
+  builds' compilers ran through that copy, not `~/.ape-1.10`; any 1.10 loader is taken as is.
 
 ## Threads under Rosetta (x86-64 programs on Apple silicon)
 - Symptom: an x86-64 program that starts a thread, run on an arm64 Mac under Rosetta
@@ -1989,9 +1995,10 @@ README once the build is stable.
   three toolchains generating identical code: clean single-file compiles 15% faster
   (ScalarEvolution.cpp at -O2), the simulator's clean build 12-13%, the router's 18 objects
   9-12% (native macOS, where the spread is a few percent; the Docker numbers agree, noisier).
-  Links don't change: lld is a small part of them (below). The seed release's LLVM is
-  a few percent slower than our ThinLTO build. CLANG-PORT.md, "PGO LLVM: tests and
-  benchmarks", has the method and the tables.
+  With Python's spawns fixed (0041), the LTO links gain 3-5% too; 12% over all steps of the
+  native benchmark. The front end is 20-23% faster; the weakest spot is debug information for
+  C (Zephyr's `-g`, 38% of a router object's compile), which isn't faster than with the seed's
+  LLVM. CLANG-PORT.md, "PGO LLVM: tests and benchmarks", has the method and the tables.
 - Context-sensitive PGO (a second instrumented round, after inlining) can come later, if it
   measurably beats IR PGO on that workload. BOLT doesn't work on APEs ("BOLT on an APE");
   Propeller is x86-64 only for us (it needs LBR; Apple's cores have no branch records).

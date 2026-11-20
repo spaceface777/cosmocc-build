@@ -262,3 +262,66 @@ medians seed 54.98, thinlto 54.53, pgo 47.60 s (-12.7%); tu 10.01, 9.37, 7.88 s 
 - Correctness: within each toolchain the router's 36 objects (native_sim without LTO, pico 2)
   were identical in every round, and all toolchains' disassemblies were identical, in Docker and
   on the Mac.
+
+### Second native run: after the libc fixes, and the relinked PGO LLVM (2026-11-20)
+
+`pgo2`: the PGO LLVM relinked in its warm build tree against the libc with 0041-0043
+(`../tmp/clang-port/relink-llvm.sh`): only `libcosmo.a` replaced, headers untouched, the seed's
+own llvm in the sysroot again (a python job with `PGO_LLVM` had swapped it), CMake's `link.txt`
+run by hand (`make` wanted to recompile 1,256 files after that job refreshed the sysroot's
+headers). The link took 492 s; the 2,000 largest functions have the same sizes as before; the
+rehearsal and 47/47 tests pass. All four trees got the rebuilt Python (0041) and the 0043
+loader, so only `bin/llvm` differs. 6 rounds, the first discarded as warm-up (round 1 of the
+first run was 0-79% slow); Docker quit, AC power. Paired per round, median of rounds 2-6, with
+bootstrap 95% intervals (`bench/analyze2.py`):
+
+| step | seed (s) | pgo vs thinlto | thinlto vs seed | pgo2 vs pgo |
+|---|---:|---|---|---|
+| sim | 22.78 | -14.4% [-19.6, -13.3] | -4.2% | +2.2% |
+| simlto-cc | 1.96 | -13.6% [-18.5, -9.3] | +10.7% | +2.3% |
+| simlto-link | 2.12 | -5.0% [-9.4, -3.3] | -1.1% | +4.8% |
+| simnolto-cc | 2.14 | -11.7% [-14.0, -6.8] | +6.8% | +2.0% |
+| simnolto-link | 1.48 | -3.9% [-5.9, -1.1] | +0.7% | +4.7% |
+| pico-cc | 2.09 | -13.5% [-13.8, -9.3] | +10.0% | +0.9% |
+| pico-link | 1.27 | -1.8% [-2.3, +1.5] | +1.3% | +0.9% |
+| picolto-cc | 1.90 | -11.9% [-16.3, -9.7] | +8.5% | -0.6% |
+| picolto-link | 2.13 | -3.4% [-5.1, -1.8] | -0.3% | -1.7% |
+| world | 0.42 | -3.2% [-7.5, +0.7] | -0.5% | 0.0% |
+| tu | 9.02 | -14.2% [-15.1, -13.7] | -5.0% | +1.3% |
+| total | 47.30 | -12.3% [-15.0, -11.4] | -2.1% | +1.6% [+0.3, +8.8] |
+
+- The links now measure the linker: Python's 140 ms spawns gone, native_sim relinks take 2.1 and
+  1.5 s instead of 6.4 and 5.8 s, the world link 0.42 s instead of 1.25 (Docker: 0.49). PGO now
+  shows there too, most in the LTO links (-3 to -5%: lld's ThinLTO backend is LLVM's optimizer).
+- `pgo2` vs `pgo`: no difference that the noise resolves (single-file compiles below: -0.5 to
+  -2%); none was expected, LLVM's processes spawn nothing. The relink was for the libc fixes.
+- Noise: rounds 3, 5 and 6 each had a step 22-88% off, round 6 ran 4% slow overall (something
+  else on the Mac); hence pairing by round and medians.
+
+Single-file compiles (`bench/fe-bench.py`, single-threaded, median of 5-7, ms), splitting
+clang's stages: `syntax` = `-fsyntax-only` (front end); `act.c` is the router's largest file with
+its pico 2 (Thumb, `-Os -flto=thin`) or native_sim (AArch64, `-Os`) command, both with Zephyr's
+`-g`; scev is ScalarEvolution.cpp (C++, AArch64, no `-g`):
+
+| | seed | thinlto | pgo |
+|---|---:|---:|---:|
+| act.c pico: syntax / build (-Os -flto=thin) | 695 / 1315 | 686 / 1499 | 553 / 1307 |
+| act.c native_sim: syntax / O0 / -Os | 577 / 1330 / 1367 | 558 / 1485 / 1542 | 449 / 1335 / 1334 |
+| act.c native_sim O0: -g / -g0 | 1438 / 897 | 1489 / 883 | 1363 / 743 |
+| scev: syntax / O0 / O2 | 2040 / 3472 / 9321 | 1963 / 3241 / 8886 | 1575 / 2727 / 7606 |
+| scev O0: no -g / -g | 3351 / 4272 | 3277 / 4164 | 2721 / 3541 |
+
+- The front end: thinlto = seed (-1 to -4%), pgo 20-23% faster on both languages.
+- Why our ThinLTO-only LLVM compiles the router's C 7-14% slower than the seed's, though it is
+  faster on scev: not the front end, not the Thumb backend (native_sim's AArch64 does the same),
+  but debug information. Without `-g`, act.c compiles as fast as with the seed (-1.6%); `-g`
+  costs 540 ms of the seed's 1438 (38% of the compile), 606 with thinlto (+12%) and 619 with
+  pgo (+15%), while PGO speeds up the rest by 17%. For C++ (scev) `-g` costs 921, 887 and 821.
+  So the PGO LLVM's weakest spot is C debug information, which the training builds did have
+  (Zephyr's `-g`). Which part (DIBuilder, DwarfDebug) is for a profiler; untested so far. The
+  seed's O0 time moved 8% between two sessions (1330, 1438), so read +12/+15% as indicative.
+- The link line has `-Os` after `-O2` (the tool flags come again in LDFLAGS): harmless, clang
+  passes `-Os` to the LTO backend as O2, and the objects' functions are not optsize (the compile
+  lines end in `-O2`).
+- Correctness: in each of the four toolchains the 36 router objects were identical in all 6
+  rounds, and identical (disassembly) across the four.
