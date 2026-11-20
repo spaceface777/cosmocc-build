@@ -206,3 +206,59 @@ configure-sized ThinLTO link reproduced them (20 of 480, 8 at a time). Cores sho
 Cosmopolitan Libc bugs: a store into a mutex after unlocking it (0039), and thread stacks mapped
 one MAP_GROWSDOWN page deep, which other mappings then blocked from growing (0040). With both,
 0 of 2,880 links crashed. NOTES.md, "lld's intermittent crashes: two libc races".
+
+## PGO LLVM: tests and benchmarks (arm64, 2026-11-20)
+
+The profile: `llvm-profile-aarch64` (`dbbaedc`), attempt 3 of `pgo-train.sh` (6214 s; attempt 1
+had the lld crashes above, attempt 2 lost power). `llvm-profdata show`: IR, 176902 functions.
+
+Build: `llvm` attempt 2, 2451 s (ThinLTO alone took 2408 s), key `f1a7651c...`, `bin/llvm`
+166.4 MB (ThinLTO alone: 159.6 MB). CMakeCache has `-fprofile-use=.../llvm.profdata`, -O2 after
+the tool flags, `-flto=thin`, `LLVM_ENABLE_ASSERTIONS=OFF`. Recompiling three hot files with
+`-mllvm -pgo-warn-missing-function`: no hash mismatches (NOTES.md, "LLVM's PGO profile").
+
+Tests (`../tmp/clang-port/pgotest.sh`, `logs/pgotest/`): the suite's one-repetition rehearsal
+with the seed toolchain around the new `bin/llvm` (simulator, router for native_sim and the
+pico 2 with and without LTO, the world link, the firmware PGO cycle), then the simulator's
+ctest: 47/47, 285 s.
+
+Benchmark (`../tmp/clang-port/bench.sh`, results in `../tmp/clang-port/bench/`): toolchains
+identical but for `bin/llvm`: the seed release's (`seed`), ThinLTO alone (`thinlto`), PGO+ThinLTO
+(`pgo`). Each has its own work copy of the fetched suite, set up untimed; then 5 rounds, the
+toolchains in an order that rotates per round. Steps: the simulator's clean build (`sim`); per
+router configuration, its 18 objects recompiled (`-cc`) and then the relink alone (`-link`);
+the 18-module world link; one -O2 compile of ScalarEvolution.cpp (`tu`, single-threaded).
+Medians, with (max-min)/median:
+
+Native macOS (M1, 8 cores, 16 GB; on AC power, Docker stopped; `tmp/bench-mac/`, the release's
+arm64 package installed by its `install.sh`, `bin/llvm` replaced by an `apelink -V linux+mac`
+APE, 0038 and `seed_cpp_wrappers`/`clang_intrinsics` applied to all of them):
+
+| step | seed | thinlto | pgo | pgo vs thinlto |
+|---|---|---|---|---|
+| sim | 22.06 (9%) | 21.10 (18%) | 18.49 (11%) | -12.3% |
+| simlto-cc | 1.96 | 2.10 (4%) | 1.86 (15%) | -11.3% |
+| simnolto-cc | 2.06 (14%) | 2.18 (6%) | 1.99 (8%) | -8.6% |
+| pico-cc | 2.05 (14%) | 2.16 (6%) | 1.95 (8%) | -9.7% |
+| picolto-cc | 1.82 (13%) | 1.95 (6%) | 1.72 (5%) | -11.9% |
+| simlto-link | 6.46 (3%) | 6.36 (4%) | 6.31 (3%) | -0.7% |
+| simnolto-link | 5.86 (3%) | 5.80 (2%) | 5.83 (3%) | +0.5% |
+| pico-link | 2.11 (3%) | 2.09 (2%) | 2.09 (7%) | +0.3% |
+| picolto-link | 2.93 (6%) | 2.88 (3%) | 2.83 (3%) | -1.8% |
+| world | 1.25 (3%) | 1.25 (7%) | 1.26 (3%) | +0.9% |
+| tu | 9.03 (8%) | 8.51 (4%) | 7.25 (4%) | -14.8% |
+| sum | 57.58 | 56.35 | 51.58 | -8.5% |
+
+Docker (`cosmo-build`, 8 CPUs, 8 GiB, the Mac under memory pressure; spreads of 5-40%): sum of
+medians seed 54.98, thinlto 54.53, pgo 47.60 s (-12.7%); tu 10.01, 9.37, 7.88 s (-15.9%); sim
+27.63, 27.57, 23.99 s (-13.0%); links -1 to -11%, within the noise.
+
+- The links are flat because lld is a small part of them on macOS: a no-op `qbuild sim` takes
+  5.85 s, 4.0 s of it Python starting 29 subprocesses (NOTES.md, "macOS: what the native
+  benchmark found").
+- The fat package's seed (`seedfat`, 270 MB `llvm`) against its arm64 package: sum 55.87 vs
+  57.58 s, every step within the noise. Both start in 15 ms (`clang --version` from zsh,
+  through the shell prologue) with a 2.7 MB footprint: the loader maps them from the file (0035).
+- Correctness: within each toolchain the router's 36 objects (native_sim without LTO, pico 2)
+  were identical in every round, and all toolchains' disassemblies were identical, in Docker and
+  on the Mac.

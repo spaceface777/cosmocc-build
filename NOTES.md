@@ -1960,6 +1960,25 @@ README once the build is stable.
 - The arm64 profile (trained 2026-11-20; 6214 s, 176902 functions) is the generic package
   `llvm-profile`, version `<llvm version>-<training date>` (`22.1.8-20261120`), one file per
   architecture. `ci.sh prune` deletes only `cosmocc` and `build-cache` packages, so it stays.
+- The suite is its own repository, gitlab.tue.nl/20223853/quercus-train-suite (private; `main`
+  at `edeabfa` trained this profile): the Quercus sources and their port commits, and `fetch.sh`,
+  which adds Zephyr, its modules and the simulator's dependencies at pinned commits and
+  SHA-256s, with q_sdk's patches. Fetched, it is identical, file for file, to the tree that
+  trained the profile. A new run trains the same workload, not the same bytes.
+- Checking that a build uses the profile: `-Wno-profile-instr-*` are clang's frontend-PGO
+  warnings and say nothing about IR PGO. The IR profile's own diagnostics come from LLVM's
+  `PGOInstrumentationUse` as `-Wbackend-plugin`: hash mismatches by default, and functions without
+  counts with `-mllvm -pgo-warn-missing-function`. For the pinned profile: 0 mismatches in
+  ScalarEvolution.cpp, InstructionSimplify.cpp and ValueTracking.cpp; their 81-117 functions
+  without counts are code the workload never ran (a file outside the profile warns, so the check
+  works).
+- Result (arm64, 2026-11-20): PGO+ThinLTO LLVM over ThinLTO alone, on the quercus builds, all
+  three toolchains generating identical code: clean single-file compiles 15% faster
+  (ScalarEvolution.cpp at -O2), the simulator's clean build 12-13%, the router's 18 objects
+  9-12% (native macOS, where the spread is a few percent; the Docker numbers agree, noisier).
+  Links don't change: lld is a small part of them (below). The seed release's LLVM is
+  a few percent slower than our ThinLTO build. CLANG-PORT.md, "PGO LLVM: tests and
+  benchmarks", has the method and the tables.
 - Context-sensitive PGO (a second instrumented round, after inlining) can come later, if it
   measurably beats IR PGO on that workload. BOLT doesn't work on APEs ("BOLT on an APE");
   Propeller is x86-64 only for us (it needs LBR; Apple's cores have no branch records).
@@ -1985,3 +2004,22 @@ README once the build is stable.
     0 of 2,880 links crashed with both (lld relinked against the fixed libc).
   - 0034's 8 MiB default stays; its "Linux maps a stack to grow on demand" now means the kernel's
     lazy commit of a plain mapping, not MAP_GROWSDOWN.
+
+## macOS: what the native benchmark found (2026-11-20, open)
+- Python's subprocesses cost 140 ms each to start on macOS (2 ms with `close_fds=False`, and
+  with Apple's python3). The child closes every descriptor before exec: CPython looks for
+  `/proc/self/fd`, as on Linux, which XNU doesn't have, so `_posixsubprocess` falls back to
+  `close()` on every number up to `RLIMIT_NOFILE` (1048576 in a login shell here). Apple's
+  CPython lists `/dev/fd` instead. One no-op `qbuild sim` spends 4.0 of its 5.85 s there (29
+  spawns), which is why the router's relinks take 6 s on the Mac and under 2 s in Docker.
+  A fix belongs in the python job (or the libc: a `closefrom()` that lists `/dev/fd` on XNU);
+  the compilers are not involved.
+- The coreutils' `cp -a` and `touch -h` fail on a symlink on macOS, on APFS and ZFS alike:
+  `utimensat(..., AT_SYMLINK_NOFOLLOW)` returns EINVAL ("preserving times for ...: Invalid
+  argument"). The libc's XNU path for that flag needs a look (macOS has `lutimes()` and
+  `setattrlist()` for it).
+- The seed release (2026.11.19-90) as installed lacks what the pipeline overlays in
+  `seed_toolchain`: 0038's `__WCHAR_MIN__` (Zephyr's cbprintf fails to compile), and the `-E`
+  wrappers (`seed_cpp_wrappers`; a preprocessed linker script gets normalize.inc's typedefs). The
+  benchmark's macOS trees got both; the next release has 0038. Whether the newly built driver
+  still needs the wrappers (patches/llvm/0007) is untested.
