@@ -1916,3 +1916,8 @@ README once the build is stable.
     stay: GCC 14 still compiles the libc's `libcxx.a`.
   - Not tested yet (2026-11-20): all of it. First in the arm64 container: the libc job, then every
     tool but LLVM.
+- `seed_toolchain` takes the libc job's headers, libraries and programs, but not its `bin/`
+  wrapper scripts and their links (upstream's `cosmocc`, `cosmocross`, `<arch>-unknown-cosmo-cc ->
+  cosmocross`). Copied over the release, they replaced its installer's aliases to clang with
+  scripts that run GCC, and every configure failed ("aarch64-linux-cosmo-gcc: not found").
+  package.sh's merge keeps them out the same way, as the tool jobs' files win there.

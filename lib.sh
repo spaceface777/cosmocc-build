@@ -151,8 +151,17 @@ seed_toolchain() {
 
   # the release's libraries for both targets: only this pipeline's, for $ARCH, are to link
   rm -rf "$1/include" "$1"/*-linux-cosmo/lib
-  cp -a "$LIBC/." "$1/"
-  rm -f "$1/.key"
+  cp -a "$LIBC/include" "$1/"
+  cp -a "$LIBC/$ARCH-linux-cosmo/." "$1/$ARCH-linux-cosmo/"
+  # and its programs (cosmo's tools, the APE loader), but not upstream's wrapper scripts and their
+  # links (cosmocc, cosmocross, <arch>-unknown-cosmo-cc -> cosmocross, ...), which run GCC: the
+  # release's compiler names are its installer's aliases to clang, and its cosmocc is the fat
+  # driver. package.sh's merge keeps them the same way, as the tool jobs' files win there.
+  for f in "$LIBC"/bin/*; do
+    if [ ! -L "$f" ] && [ "$(head -c2 "$f")" != '#!' ]; then
+      cp -f "$f" "$1/bin/"
+    fi
+  done
   clang_intrinsics "$1"
 }
 
