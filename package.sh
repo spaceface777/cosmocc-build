@@ -265,44 +265,10 @@ without_gcc() (
     bin/cosmoar bin/cosmoranlib bin/cosmoaddr2line
 )
 
-# clang_intrinsics: cosmo vendors an older clang's intrinsics headers (third_party/intel/clang,
-# third_party/aarch64/clang), which its <immintrin.h> & co. include under __clang__. Give them
-# the shipped clang's, with cosmo's rewrite of their #include <x.h> into #include "x.h" for the
-# headers beside them; as seed.sh's gcc16_intrinsics does for GCC's.
-clang_intrinsics() {
-  python3 -I - "$OUT" <<'EOF'
-import glob, os, re, sys
-out = sys.argv[1]
-resource = glob.glob(os.path.join(out, "lib/clang/*/include"))
-if len(resource) != 1:
-    sys.exit("package: no single clang resource directory: %r" % resource)
-for arch in ("intel", "aarch64"):
-    vendored = os.path.join(out, "include/third_party", arch, "clang")
-    names = set(os.listdir(vendored))
-    for name in sorted(names):
-        new = os.path.join(resource[0], name)
-        if not os.path.isfile(new):
-            continue  # gone from clang (e.g. avx512er): keep the old one
-        text = open(new, encoding="utf-8").read()
-        text = re.sub(r'#(\s*)include <([^>]+)>',
-                      lambda m: '#%sinclude "%s"' % (m.group(1), m.group(2))
-                      if m.group(2) in names else m.group(0), text)
-        with open(os.path.join(vendored, name), "w", encoding="utf-8") as f:
-            f.write(text)
-EOF
-}
-
 # is_exe <file>: is it an ELF executable (not an object file or library)?
 is_exe() {
   [ "$(head -c4 "$1")" = "$(printf '\177ELF')" ] &&
     [ "$(od -An -tu2 -j16 -N2 "$1" | tr -d ' ')" = 2 ]
-}
-
-is_ape() {
-  case "$(head -c6 "$1")" in
-    MZ*|jartsr|APEDBG) return 0 ;;
-    *) return 1 ;;
-  esac
 }
 
 # is_slice <file>: an executable to join into a fat APE? (the APE loaders ship as they are)
@@ -439,7 +405,7 @@ else
 fi
 
 rm -f "$OUT/.key"
-clang_intrinsics
+clang_intrinsics "$OUT"
 python_library
 
 # The installer program, the activation scripts and the alias manifest. The archive holds

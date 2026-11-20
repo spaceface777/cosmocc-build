@@ -123,6 +123,41 @@ toolchain() {
   export LD="$1/bin/$ARCH-linux-cosmo-ld"  # libtool/gettext can't get it from the cosmocc wrapper
 }
 
+# is_ape <file>: is it an APE program?
+is_ape() {
+  case "$(head -c6 "$1")" in
+    MZ*|jartsr|APEDBG) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# clang_intrinsics <tree>: cosmo vendors an older clang's intrinsics headers
+# (third_party/intel/clang, third_party/aarch64/clang), which its <immintrin.h> & co. include
+# under __clang__. Give them <tree>'s clang's, with cosmo's rewrite of their #include <x.h> into
+# #include "x.h" for the headers beside them.
+clang_intrinsics() {
+  python3 -I - "$1" <<'PY'
+import glob, os, re, sys
+out = sys.argv[1]
+resource = glob.glob(os.path.join(out, "lib/clang/*/include"))
+if len(resource) != 1:
+    sys.exit("clang_intrinsics: no single clang resource directory: %r" % resource)
+for arch in ("intel", "aarch64"):
+    vendored = os.path.join(out, "include/third_party", arch, "clang")
+    names = set(os.listdir(vendored))
+    for name in sorted(names):
+        new = os.path.join(resource[0], name)
+        if not os.path.isfile(new):
+            continue  # gone from clang (e.g. avx512er): keep the old one
+        text = open(new, encoding="utf-8").read()
+        text = re.sub(r'#(\s*)include <([^>]+)>',
+                      lambda m: '#%sinclude "%s"' % (m.group(1), m.group(2))
+                      if m.group(2) in names else m.group(0), text)
+        with open(os.path.join(vendored, name), "w", encoding="utf-8") as f:
+            f.write(text)
+PY
+}
+
 # configure_ <name> <srcdir> [args...]: configure out of tree in a fresh $B/<name>, and cd there
 configure_() {
   rm -rf "$B/$1"
