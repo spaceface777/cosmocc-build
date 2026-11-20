@@ -1925,3 +1925,13 @@ README once the build is stable.
   are variables, and `pollfd pfd = { fd, POLLIN | POLLPRI, 0 }` (ninja) narrows one at run time,
   which GCC only warns about and clang refuses. Worth putting in 0007 for every cosmo C++ compile,
   with the `-E` fix of the next entry.
+- The seed's clang driver (0007) includes `libc/integral/normalize.inc` under `-E`, `-M` and `-MM`
+  too; upstream's `cosmocross` leaves `$PREDEF` out when its intent is `cpp`. `c.inc`'s typedefs
+  then appear in preprocessor output that build systems read as text: gnulib's configure pastes
+  `$CC -E` output into every compile command as warning flags (make failed with "syntax error near
+  unexpected token `}'"), and dash's mkbuiltins made builtins of them. Until a seed has the fix
+  in 0007 (no `-include normalize.inc` when the job only preprocesses), `seed_cpp_wrappers`
+  makes the seed's `<arch>-unknown-cosmo-cc`/`-c++` wrapper scripts that preprocess with
+  `-nostdlibinc` and the bundle's include directories given back (`-isystem`), and run clang
+  under its own name from `libexec/cosmo-cpp/` otherwise. Scripts with `#!` are fine for
+  posix_spawn(); only APEs needed assimilating.

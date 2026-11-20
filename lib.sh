@@ -162,7 +162,38 @@ seed_toolchain() {
       cp -f "$f" "$1/bin/"
     fi
   done
+  seed_cpp_wrappers "$1"
   clang_intrinsics "$1"
+}
+
+# seed_cpp_wrappers <seed>: the seed's clang driver (patches/llvm/0007) includes
+# libc/integral/normalize.inc under -E, -M and -MM too, which upstream's cosmocross leaves out
+# ($INTENT = cpp). Its c.inc's typedefs then end up in preprocessor output that build systems
+# read as text: gnulib's configure pasted them into every compile command as warning flags
+# (make, and every gnulib tool), dash's mkbuiltins made builtins of them. Until a seed has the
+# driver fix, <seed>'s $ARCH-unknown-cosmo-cc and -c++ are wrappers that preprocess the way
+# cosmocross did: -nostdlibinc (no normalize.inc, and none of the bundle's include directories)
+# with those directories given back. Clang still runs under its own name (libexec/cosmo-cpp/),
+# which picks its target and mode, and finds its root through the link.
+seed_cpp_wrappers() {
+  mkdir -p "$1/libexec/cosmo-cpp"
+  for n in cc:"" c++:'-isystem "$r/include/third_party/libcxx" '; do
+    x=$ARCH-unknown-cosmo-${n%%:*}
+    rm -f "$1/bin/$x"
+    ln -sf ../../bin/llvm "$1/libexec/cosmo-cpp/$x"
+    cat >"$1/bin/$x" <<EOF
+#!/bin/sh
+# lib.sh, seed_cpp_wrappers: preprocess without normalize.inc, as upstream's cosmocross did
+r=\$(cd "\$(dirname "\$0")/.." && pwd)
+for a; do
+  case \$a in
+    -E|-M|-MM) exec "\$r/libexec/cosmo-cpp/$x" -nostdlibinc ${n#*:}-isystem "\$r/include" "\$@" ;;
+  esac
+done
+exec "\$r/libexec/cosmo-cpp/$x" "\$@"
+EOF
+    chmod 755 "$1/bin/$x"
+  done
 }
 
 # clang_intrinsics <tree>: cosmo vendors an older clang's intrinsics headers
