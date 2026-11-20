@@ -1,0 +1,31 @@
+Subject: Remember the nsync unlock fast path before unlocking, not after
+
+pthread_mutex_unlock() stored pthread_mutex_unlock_nsync in mutex->_unlock after
+nsync_mu_unlock() had released the mutex. Another thread may then lock it, unlock it and
+destroy it, and reuse its memory: LLVM's parallel task groups wait on a mutex and a condition
+variable on the stack, and their worker's late store overwrote a saved register of the waiting
+thread's next calls (lld crashed in about 1 of 200 ThinLTO links, in a later mutex destructor
+with that function's address as its object). Store it while the mutex is still held, as the
+recursive path already does.
+
+--- a/libc/intrin/pthread_mutex_unlock.c
++++ b/libc/intrin/pthread_mutex_unlock.c
+@@ -149,12 +149,14 @@
+     // on apple silicon we should just put our faith in ulock
+     // otherwise *nsync gets struck down by the eye of sauron
+     if (!IsXnuSilicon()) {
++      // remember the fast path while the mutex is still ours: once it is
++      // unlocked, another thread may destroy it and reuse its memory
++      bool tracked = MUTEX_TYPE(word) == PTHREAD_MUTEX_ERRORCHECK || IsModeDbg();
++      if (!tracked)
++        mutex->_unlock = pthread_mutex_unlock_nsync;
+       _weaken(nsync_mu_unlock)((nsync_mu *)mutex->_nsync);
+-      if (MUTEX_TYPE(word) == PTHREAD_MUTEX_ERRORCHECK || IsModeDbg()) {
++      if (tracked)
+         __deadlock_untrack(mutex);
+-      } else {
+-        mutex->_unlock = pthread_mutex_unlock_nsync;
+-      }
+       return 0;
+     }
+   }
