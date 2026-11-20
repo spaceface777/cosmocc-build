@@ -108,6 +108,7 @@ tools() {
 suite() {
   [ -x "$INSTR/bin/llvm" ] || { echo "pgo.sh: no instrumented LLVM in $INSTR" >&2; exit 1; }
   tc=$B/pgo-toolchain
+  mkdir -p "$B"  # a fresh job's: no tool job made it
   PGO_LLVM=$INSTR/bin/llvm seed_toolchain "$tc"
   s=${PGO_SUITE:-}
   if [ -z "$s" ]; then
