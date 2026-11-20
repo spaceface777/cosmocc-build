@@ -1996,9 +1996,17 @@ README once the build is stable.
   (ScalarEvolution.cpp at -O2), the simulator's clean build 12-13%, the router's 18 objects
   9-12% (native macOS, where the spread is a few percent; the Docker numbers agree, noisier).
   With Python's spawns fixed (0041), the LTO links gain 3-5% too; 12% over all steps of the
-  native benchmark. The front end is 20-23% faster; the weakest spot is debug information for
-  C (Zephyr's `-g`, 38% of a router object's compile), which isn't faster than with the seed's
-  LLVM. CLANG-PORT.md, "PGO LLVM: tests and benchmarks", has the method and the tables.
+  native benchmark. The front end is 20-23% faster. CLANG-PORT.md, "PGO LLVM: tests and
+  benchmarks", has the method and the tables.
+- C compiles with `-g` were the exception, as slow as with the seed's GCC-built LLVM: clang
+  compiles `SourceManager::getFileIDLocal`'s binary search into conditional selects, so every
+  probe waits for the previous probe's load, where GCC's branch lets the processor speculate.
+  The table has an entry per macro expansion (1.24 million, 4.9 MB, for the router's act.c) and
+  `-g` looks up a location per expression (132 million probes against 17 million without).
+  `patches/llvm/0015` keeps it a branch (an empty asm statement in one arm): the debug
+  information's IR generation took 283 ms instead of 487 (the seed's: 314), the whole `-g`
+  compile 1.22 s instead of 1.45. Found with `sample` on the Mac and the CI's symbol tables; how
+  in CLANG-PORT.md, "Why C with -g was slow".
 - Context-sensitive PGO (a second instrumented round, after inlining) can come later, if it
   measurably beats IR PGO on that workload. BOLT doesn't work on APEs ("BOLT on an APE");
   Propeller is x86-64 only for us (it needs LBR; Apple's cores have no branch records).

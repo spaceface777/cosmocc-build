@@ -325,3 +325,46 @@ its pico 2 (Thumb, `-Os -flto=thin`) or native_sim (AArch64, `-Os`) command, bot
   lines end in `-O2`).
 - Correctness: in each of the four toolchains the 36 router objects were identical in all 6
   rounds, and identical (disassembly) across the four.
+
+### Why C with -g was slow (2026-11-20)
+
+Tools in `../tmp/dbgprof/`: `run.sh` (act.c's native_sim command with any toolchain),
+`prof.py` (macOS `sample` at 1 ms on the APE process, its code addresses symbolized with the
+ELF's symbols: our builds' `bin/llvm`, the seed's from the CI build cache's pre-apelink ELF,
+package 1739, `aarch64-tools-llvm.tar.xz`, whose 150,407 shared symbols have the release
+symtab's addresses), `phases.py` (samples split into front end, IR generation, backend by their
+stacks), `annotate.py` (samples per instruction), `bsearch.c`, `relink-branchy*.sh`.
+
+- `-ftime-report`, act.c at -O0 (user s, median of 5): IR generation with `-g` 0.347 (seed),
+  0.527 (thinlto), 0.498 (pgo); with `-g0` 0.049, 0.045, 0.036. So debug information's IR
+  generation took 298, 482, 462 ms: 1.6 times the seed's in both our builds, PGO or not.
+- Samples per compile: seed 520 front end, 333 IR generation, 405 backend; pgo 376, 481, 323.
+  IR generation's samples are the location lookups of `ApplyDebugLocation`/`EmitLocation`:
+  `SourceManager::getFileIDLocal` (the seed's 175; ours inlined into `ApplyDebugLocation`, 212),
+  `getFileLocSlowCase`, `getPresumedLoc`.
+- The instructions: the seed's (GCC) binary search branches (`ldr; cmp; b.hs`); ours (clang,
+  thinlto and pgo alike) selects (`ldr; cmp; csel; csinc`), the hottest instruction (95 samples)
+  being the load that waits for the previous probe. `-print-stats`: 1,236,695 SLocEntries,
+  132.6 million binary probes with `-g`, 16.8 million without.
+- A synthetic search over such a table (`bsearch.c`, uniform or clustered lookups) showed selects
+  0-23% slower per probe and noisy (efficiency cores): too little to explain it. So the real test:
+  relink the PGO LLVM with only SourceManager.cpp changed. Compiling it natively with
+  `-mllvm -aarch64-enable-early-ifcvt=false -mllvm -two-entry-phi-node-folding-threshold=0`
+  kept the selects (`pgo3`: the same speed as pgo, so the inlining into ApplyDebugLocation isn't
+  it either). An empty asm statement in the taken arm, compiled as before (ThinLTO bitcode, the
+  profile, the source at its own path, as IR PGO names file-local functions by it), made all five
+  inlined copies branch (`pgo4`).
+- act.c, -O0, median of 7, interleaved (user s; wall for the whole compile):
+
+  | | seed | pgo | pgo3 (not inlined) | pgo4 (branch) |
+  |---|---:|---:|---:|---:|
+  | `-g`: front end | 0.577 | 0.442 | 0.443 | 0.415 |
+  | `-g`: IR generation | 0.366 | 0.527 | 0.528 | 0.323 |
+  | `-g`: machine code | 0.417 | 0.362 | 0.362 | 0.364 |
+  | `-g`: wall | 1.500 | 1.449 | 1.449 | 1.218 |
+  | `-g0`: wall | 1.021 | 0.837 | 0.846 | 0.819 |
+
+  The real compile gains far more than the synthetic search: its lookups aren't random, so the
+  branch predicts well and its speculative loads hide most of the latency. `patches/llvm/0015`
+  makes it permanent; the llvm job's next build has it (its key changes), and the profile still
+  fits (the asm adds no block).
