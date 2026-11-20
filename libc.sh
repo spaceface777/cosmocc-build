@@ -71,6 +71,7 @@ build() {
   TC=$B/gcc
   src cosmocc
   rm -rf "$TC"
+  mkdir -p "$B"  # the first job on a fresh $O (the old seed job created it before)
   cp -a "$BOOT" "$TC"
   rm -rf "$TC"/*-linux-cosmo/lib
 
