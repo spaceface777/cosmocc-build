@@ -2070,6 +2070,37 @@ README once the build is stable.
   - 0034's 8 MiB default stays; its "Linux maps a stack to grow on demand" now means the kernel's
     lazy commit of a plain mapping, not MAP_GROWSDOWN.
 
+## lld's "Invalid memory address": mremap()'s late unmark (2026-11-21)
+- Found testing the PGO pipeline's first amd64 LLVM (`llvm-pgo/22.1.8-20261120-96`) on the
+  MiniPC: the simulator's ctest failed `applet.conveyor.timeout` once, lld reporting "failed to
+  write output '.../world.exe.dbg': Invalid memory address". Intermittent: 3 of 510 applet world
+  links, 11 of 680 under strace, none with cosmo's own `--strace` in lld. strace showed no
+  system call failing with EFAULT, so the libc raised it itself.
+- The cause: `kisdangerous()` answers from a lock-free bitmap of the pages the memory manager
+  knows to be mapped, and the wrappers that check their pointers with it (rename(), open(),
+  read(), write(), ...) raise EFAULT for anything else, without making the call. `munmap()`
+  clears an interval's bits under the lock before the kernel frees it; `cosmo_mremap()` cleared
+  the old interval's bits after mremap() returned, unlocked. By then the kernel may have given
+  those pages to another thread, which marked them alive (mmap() marks after its call, and so do
+  dlmalloc's rseq slabs, mapped with `__sys_mmap()` for allocations under 256 bytes); the late
+  unmark erased its bits, and the live memory stayed "dangerous" for good. lld's output name
+  (`TempFile`'s `std::string`, passed to rename() as it is by `toNullTerminatedStringRef`) is
+  such a small allocation, and lld grows a buffer with realloc(), which dlmalloc does with a
+  moving mremap() (one per world link, strace).
+- `patches/cosmopolitan/0044` clears the old interval before the system call, marks the result
+  after it, and restores the old bits if mremap() fails (an in-place shrink also stops leaving its
+  freed tail marked). Reproducer (`../tmp/minipc/efault/mremaprace.c`): one thread grows blocks
+  with realloc() while two rename() small allocations, expecting ENOENT; under strace (which
+  widens the window) 6470 EFAULTs in 8 two-second rounds before, 0 after; alternated, 125/1252/321
+  against 0/0/0. Without strace the window is too narrow to hit in 20 seconds. Every other
+  unmark either precedes the free or concerns the caller's own memory.
+- Not the vDSO arithmetic in `__get_main_stack()` (`bot += vdso + pagesz * 2` should be `bot =`):
+  that branch needs the vDSO between the stack's bottom and argv, and the kernel maps it far below
+  the stack; a rename() of stack buffers at the top and 2 MiB deeper got ENOENT in 5000 of 5000
+  runs. A bug, but not this one.
+- The profiles trained by that pipeline don't depend on the libc; its two `llvm-pgo` builds do:
+  they were linked before 0044.
+
 ## macOS: what the native benchmark found (2026-11-20)
 - Python's subprocesses cost 140 ms each to start on macOS (2 ms with Apple's python3): one
   no-op `qbuild sim` spent 4.0 of its 5.85 s starting 29, which is why the router's relinks
