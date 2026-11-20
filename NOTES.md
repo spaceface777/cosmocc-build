@@ -1957,6 +1957,9 @@ README once the build is stable.
   native_sim and the pico 2, repeated so that the code built most often in daily work dominates,
   not Zephyr's kernel nor the tool jobs' third-party sources. arm64 code generation is the hot
   path; x86-64 (cross builds) is cold; the pico boards are in between.
+- The arm64 profile (trained 2026-11-20; 6214 s, 176902 functions) is the generic package
+  `llvm-profile`, version `<llvm version>-<training date>` (`22.1.8-20261120`), one file per
+  architecture. `ci.sh prune` deletes only `cosmocc` and `build-cache` packages, so it stays.
 - Context-sensitive PGO (a second instrumented round, after inlining) can come later, if it
   measurably beats IR PGO on that workload. BOLT doesn't work on APEs ("BOLT on an APE");
   Propeller is x86-64 only for us (it needs LBR; Apple's cores have no branch records).
