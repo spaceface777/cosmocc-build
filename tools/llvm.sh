@@ -8,18 +8,53 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 USES="llvm zlib zstd"
 
-# PGO (NOTES.md, "LLVM's PGO profile"). pgo-train.sh sets LLVM_PGO_GENERATE to the directory
-# that the instrumented LLVM writes its counts to (IR PGO). Otherwise sources.txt's profile for
-# this architecture, when one is pinned, optimizes the build; a profile from older sources only
-# loses precision, so its mismatch warnings stay warnings. Without one, ThinLTO alone.
+# PGO (NOTES.md, "LLVM's PGO profile"), IR PGO, one of:
+# - LLVM_PGO_GENERATE=<dir>: instrumented, writing its counts to <dir> (pgo.sh, the training's
+#   compiler), as the output llvm-instr
+# - LLVM_PGO_USE=<profile>: optimized with that profile (pgo.sh, from a fresh training), as the
+#   output llvm-pgo
+# - otherwise sources.txt's profile for this architecture, when one is pinned
+# Without any, ThinLTO alone. A profile from older sources only loses precision, so its mismatch
+# warnings stay warnings.
 PGO=
+PGO_USE=
+mkdir -p "$B"
 if [ -n "${LLVM_PGO_GENERATE:-}" ]; then
+  TOOL=llvm-instr
   PGO="-fprofile-generate=$LLVM_PGO_GENERATE"
+  echo "$PGO" >"$B/llvm-instr.pgo"  # the directory is in the binary, so in its key
+  KEY_FILES=$B/llvm-instr.pgo
+elif [ -n "${LLVM_PGO_USE:-}" ]; then
+  TOOL=llvm-pgo
+  PGO_USE=$LLVM_PGO_USE
+  KEY_FILES=$PGO_USE
 elif grep -q "^llvm-profile-$ARCH " "$ROOT/sources.txt"; then
   USES="$USES llvm-profile-$ARCH"
-  PGO="-fprofile-use=$SRC/llvm-profile-$ARCH/llvm.profdata -Wno-profile-instr-out-of-date"
+  PGO_USE=$SRC/llvm-profile-$ARCH/llvm.profdata
+fi
+if [ -n "$PGO_USE" ]; then
+  PGO="-fprofile-use=$PGO_USE -Wno-profile-instr-out-of-date"
   PGO="$PGO -Wno-profile-instr-unprofiled -Wno-profile-instr-missing"
 fi
+
+# pgo_paths <profile>: IR PGO names each file-local function (static, or in an anonymous
+# namespace) by the path of its source file, as the compiler got it. A profile trained on LLVM's
+# sources elsewhere than $SRC/llvm has none of their counts here: a third of its functions.
+# Count them, and refuse a fresh profile (LLVM_PGO_USE) that has any.
+pgo_paths() {
+  "$SEED/bin/llvm-profdata" show --all-functions "$1" | sed -n 's/^  \(.*\);.*:$/\1/p' |
+    sort | uniq -c | sort -rn >"$B/llvm-pgo-paths"
+  total=$(awk '{ n += $1 } END { print n + 0 }' "$B/llvm-pgo-paths")
+  other=$(grep -v " $SRC/llvm/" "$B/llvm-pgo-paths" | awk '{ n += $1 } END { print n + 0 }')
+  log "profile: $total file-local functions, $other of them from sources elsewhere than $SRC/llvm"
+  if [ "$other" -gt 0 ]; then
+    grep -v " $SRC/llvm/" "$B/llvm-pgo-paths" | head -3
+    if [ -n "${LLVM_PGO_USE:-}" ]; then
+      echo "llvm.sh: the profile was trained on sources at another path" >&2
+      exit 1
+    fi
+  fi
+}
 
 # LLVM's internal checks: they found -fportcosmo's unmarked variables while the move from GCC was
 # new. Off, now that the C library, the tools and the pico firmware build with it.
@@ -130,6 +165,9 @@ build() {
   case " $USES " in
     *" llvm-profile-$ARCH "*) src "llvm-profile-$ARCH" ;;
   esac
+  if [ -n "$PGO_USE" ]; then
+    pgo_paths "$PGO_USE"
+  fi
   # the compilers', not the runtimes' (rt() leaves these out) nor zlib's and zstd's
   export CFLAGS="$CFLAGS $PGO" CXXFLAGS="$CXXFLAGS $PGO" LDFLAGS="$LDFLAGS $PGO"
   # -O2, after the tool flags' -Os: the compilers' speed matters more than their size

@@ -149,7 +149,7 @@ seed_toolchain() {
       "$B/assimilate" -ec "$f"
     fi
   done
-  # PGO training (pgo-train.sh): an instrumented bin/llvm in place of the release's, which every
+  # PGO training (pgo.sh): an instrumented bin/llvm in place of the release's, which every
   # compiler, linker and binutils name links to
   if [ -n "${PGO_LLVM:-}" ]; then
     cp -f "$PGO_LLVM" "$1/bin/llvm"
@@ -341,6 +341,9 @@ libc_mode() {
 # tool: run a tools/<name>.sh job: its build() builds <name> with the seed toolchain into
 # $P=$O/$ARCH/tools/<name> (cosmocc directory layout), with private dependencies in $D. The key
 # covers the pinned seed release (USES) and the libc: a new one of either rebuilds every tool.
+# A script's variants may name their own outputs ($TOOL, in place of <name>; tools/llvm.sh), and
+# add the files their outputs also depend on to the key ($KEY_FILES). Their build directories
+# stay <name>'s: the paths that a build compiles its sources at are the same in every variant.
 tool() {
   T=$(basename "$0" .sh)
   D=$B/deps-$T
@@ -353,9 +356,10 @@ tool() {
   export LDFLAGS="$TOOLFLAGS $LTO -L$D/lib"
   export CPPFLAGS="-I$D/include" PKG_CONFIG_PATH="$D/lib/pkgconfig" PKG_CONFIG_LIBDIR="$D/lib/pkgconfig"
 
-  log "$T ($ARCH)"
+  log "${TOOL:-$T} ($ARCH)"
   # a tool built by an instrumented compiler (PGO_LLVM) is never up to date for a release build
-  SETUP=tool_setup job "$O/$ARCH/tools/$T" "$LIBC/.key" ${PGO_LLVM:+"$PGO_LLVM"}
+  SETUP=tool_setup job "$O/$ARCH/tools/${TOOL:-$T}" "$LIBC/.key" ${PGO_LLVM:+"$PGO_LLVM"} \
+    ${KEY_FILES:-}
 }
 
 # tool_setup: what a tool job's build() starts from (job runs it first): the toolchain, and an
