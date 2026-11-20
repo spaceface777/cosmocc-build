@@ -12,10 +12,11 @@ USES="llvm zlib zstd"
 # new. Off, now that the C library, the tools and the pico firmware build with it.
 ASSERTIONS=OFF
 
-# no LTO for now. GCC's whole-program link of bin/llvm ran out of memory on the arm64 runner and
-# out of time (4h) on the amd64 one (NOTES.md, "Clang and lld instead of GCC and binutils"). The
-# seed's clang builds it now: ThinLTO, PGO and Propeller come next.
-LTO=
+# ThinLTO, as every tool. GCC's whole-program link of bin/llvm ran out of memory on the arm64
+# runner and out of time (4h) on the amd64 one (NOTES.md, "Clang and lld instead of GCC and
+# binutils"); with the seed's clang and lld the whole job takes 40 minutes in an 8-CPU, 8 GB arm64
+# container.
+LTO="-flto=thin"
 
 # multicall tools that the packages don't ship (Darwin, Windows and debuginfod tools, ...);
 # lld's other flavours (lld-link, ld64.lld, wasm-ld) are lld itself
