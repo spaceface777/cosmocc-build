@@ -1921,3 +1921,7 @@ README once the build is stable.
   cosmocross`). Copied over the release, they replaced its installer's aliases to clang with
   scripts that run GCC, and every configure failed ("aarch64-linux-cosmo-gcc: not found").
   package.sh's merge keeps them out the same way, as the tool jobs' files win there.
+- `-Wno-c++11-narrowing` in the tool jobs' `CXXFLAGS`: cosmo's errno, signal and poll constants
+  are variables, and `pollfd pfd = { fd, POLLIN | POLLPRI, 0 }` (ninja) narrows one at run time,
+  which GCC only warns about and clang refuses. Worth putting in 0007 for every cosmo C++ compile,
+  with the `-E` fix of the next entry.

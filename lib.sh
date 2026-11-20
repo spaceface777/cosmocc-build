@@ -310,7 +310,10 @@ tool() {
   USES="$USES seed-$ARCH"
 
   toolchain "$SEED"
-  export CFLAGS="$TOOLFLAGS $LTO" CXXFLAGS="$TOOLFLAGS $LTO" LDFLAGS="$TOOLFLAGS $LTO -L$D/lib"
+  # cosmo's errno, signal, poll, ... constants are variables, so C++'s brace initializers narrow
+  # them (`pollfd pfd = { fd, POLLIN | POLLPRI, 0 }`, int to int16_t): GCC warns, clang refuses
+  export CFLAGS="$TOOLFLAGS $LTO" CXXFLAGS="$TOOLFLAGS $LTO -Wno-c++11-narrowing"
+  export LDFLAGS="$TOOLFLAGS $LTO -L$D/lib"
   export CPPFLAGS="-I$D/include" PKG_CONFIG_PATH="$D/lib/pkgconfig" PKG_CONFIG_LIBDIR="$D/lib/pkgconfig"
 
   log "$T ($ARCH)"
