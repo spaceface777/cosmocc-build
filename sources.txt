@@ -11,11 +11,6 @@ cosmocc      https://github.com/jart/cosmopolitan/releases/download/4.0.2/cosmoc
 cosmopolitan https://github.com/jart/cosmopolitan/archive/aefad27c09ffda64c6ac64bd69f758e9f9c7b91d.tar.gz              2ad113d1735280479183fee0a6b65159ca1999005a69b6d06cd5ec945e3fa32c
 tzcode       https://data.iana.org/time-zones/releases/tzcode2026f.tar.gz                                              5a18da01393679ef2559214dc687563f7f3d05691f6f58b7fbc0166f3e796cd6
 tzdata       https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz                                              01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d
-gcc          https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz                                                  e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e
-gmp          https://gcc.gnu.org/pub/gcc/infrastructure/gmp-6.3.0.tar.bz2                                              ac28211a7cfb609bae2e2c8d6058d66c8fe96434f740cf6fe2e47b000d1c20cb
-mpfr         https://gcc.gnu.org/pub/gcc/infrastructure/mpfr-4.2.2.tar.bz2                                             9ad62c7dc910303cd384ff8f1f4767a655124980bb6d8650fe62c815a231bb7b
-mpc          https://gcc.gnu.org/pub/gcc/infrastructure/mpc-1.3.1.tar.gz                                               ab642492f5cf882b74aa0cb730cd410a81edcdbec895183ce930e706c1c759b8
-binutils     https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz                                                     154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff
 
 # tools
 make         https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz                                                            dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3

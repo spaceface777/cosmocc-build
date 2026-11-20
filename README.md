@@ -77,7 +77,7 @@ libc's compiler is the pinned cosmocc 4.0.2 release, and the tools' is the pinne
 | `lib.sh` | shared settings and helpers (download, configure, cache keys, libc recipes, the seed toolchain) |
 | `libc.sh`, `tools/*.sh`, `package.sh` | one per CI job |
 | `ci.sh` | CI driver: plans the pipeline, stores and fetches outputs, releases, prunes |
-| `tests/` | driver tests that `package.sh` runs, and a comparison with the old driver script |
+| `tests/` | driver tests that `package.sh` runs |
 
 | `dist/` | the fat compiler driver, installers, activation scripts, the installer program, the alias manifest generator, the prebuilt Apple Silicon APE loader, and their tests |
 

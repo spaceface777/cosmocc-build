@@ -1905,5 +1905,9 @@ README once the build is stable.
     keys cover the seed's `sources.txt` line and the libc's key.
   - Recovery without any seed: any host C++ compiler builds our patched LLVM natively (as the
     first macOS tests did), and cosmocc 4.0.2 builds the libc; that clang then builds an APE seed.
+  - Also gone: `patches/cosmopolitan/cosmocross.c` and `tests/compare-driver.sh` (clang's
+    toolchain replaced that driver), `0004` (tlscc, which no package ships) and `0006` (upstream's
+    `cosmocc` script, which `dist/fatcosmocc.c` replaces). `0001` and `0008` (libc++ under GCC)
+    stay: GCC 14 still compiles the libc's `libcxx.a`.
   - Not tested yet (2026-11-20): all of it. First in the arm64 container: the libc job, then every
     tool but LLVM.
