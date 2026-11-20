@@ -1,0 +1,23 @@
+Subject: Make posixtime's leap second an int, a valid ckd_add operand
+
+C23 and clang reject bool operands of ckd_add (__builtin_add_overflow); GCC accepts them.
+
+--- a/lib/posixtm.c
++++ b/lib/posixtm.c
+@@ -159,7 +159,7 @@
+ posixtime (time_t *p, const char *s, unsigned int syntax_bits)
+ {
+   struct tm tm0;
+-  bool leapsec = false;
++  int leapsec = 0;  /* 0 or 1 second: a ckd_add operand, which may not be bool */
+ 
+   if (! posix_time_parse (&tm0, s, syntax_bits))
+     return false;
+@@ -203,6 +203,6 @@
+ 
+       /* Allow times like 01:35:60 or 23:59:60.  */
+       tm0.tm_sec = 59;
+-      leapsec = true;
++      leapsec = 1;
+     }
+ }
