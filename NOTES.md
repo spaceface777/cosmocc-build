@@ -1936,3 +1936,27 @@ README once the build is stable.
   `-nostdlibinc` and the bundle's include directories given back (`-isystem`), and run clang
   under its own name from `libexec/cosmo-cpp/` otherwise. Scripts with `#!` are fine for
   posix_spawn(); only APEs needed assimilating.
+
+## LLVM's PGO profile
+- Decisions (2026-11-20): `tools/llvm.sh` builds with ThinLTO and, once one is pinned, IR PGO.
+  The profile is trained outside CI by `pgo-train.sh`, uploaded to the package registry and
+  pinned by sha256 in `sources.txt` as `llvm-profile-<arch>` (`.profdata.xz`), so that the llvm
+  job's key covers it. One profile per architecture: arm64 first; amd64 builds with ThinLTO
+  alone until it has its own, trained the same way on an x86-64 machine (the MiniPC). A profile
+  from older sources only loses precision: its mismatch warnings stay warnings.
+- `pgo-train.sh [workload...]` runs in the CI image, in its own output tree (`$O/pgo-train`, the
+  same downloads): the libc, then the llvm job with `LLVM_PGO_GENERATE=<dir>`
+  (`-fprofile-generate=<dir>`: the directory is in the binary, so that only LLVM's processes
+  write there, not, say, Python's instrumented interpreter during its own PGO build), then every
+  other tool job with that LLVM as the seed toolchain's `bin/llvm` (`PGO_LLVM`, which is also in
+  those jobs' keys), then each workload script with that toolchain in `$PGO_TOOLCHAIN` and first
+  on `PATH`; then `llvm-profdata merge` and xz. The profile directory is cleared after the llvm
+  job: LLVM's build runs its instrumented tablegen programs.
+- The workload that weights the profile is the quercus training suite (its `train.sh`): clean
+  builds of the airport simulator and its test applets, and of the router application for
+  native_sim and the pico 2, repeated so that the code built most often in daily work dominates,
+  not Zephyr's kernel nor the tool jobs' third-party sources. arm64 code generation is the hot
+  path; x86-64 (cross builds) is cold; the pico boards are in between.
+- Context-sensitive PGO (a second instrumented round, after inlining) can come later, if it
+  measurably beats IR PGO on that workload. BOLT doesn't work on APEs ("BOLT on an APE");
+  Propeller is x86-64 only for us (it needs LBR; Apple's cores have no branch records).

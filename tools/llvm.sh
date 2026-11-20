@@ -8,6 +8,19 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 USES="llvm zlib zstd"
 
+# PGO (NOTES.md, "LLVM's PGO profile"). pgo-train.sh sets LLVM_PGO_GENERATE to the directory
+# that the instrumented LLVM writes its counts to (IR PGO). Otherwise sources.txt's profile for
+# this architecture, when one is pinned, optimizes the build; a profile from older sources only
+# loses precision, so its mismatch warnings stay warnings. Without one, ThinLTO alone.
+PGO=
+if [ -n "${LLVM_PGO_GENERATE:-}" ]; then
+  PGO="-fprofile-generate=$LLVM_PGO_GENERATE"
+elif grep -q "^llvm-profile-$ARCH " "$ROOT/sources.txt"; then
+  USES="$USES llvm-profile-$ARCH"
+  PGO="-fprofile-use=$SRC/llvm-profile-$ARCH/llvm.profdata -Wno-profile-instr-out-of-date"
+  PGO="$PGO -Wno-profile-instr-unprofiled -Wno-profile-instr-missing"
+fi
+
 # LLVM's internal checks: they found -fportcosmo's unmarked variables while the move from GCC was
 # new. Off, now that the C library, the tools and the pico firmware build with it.
 ASSERTIONS=OFF
@@ -114,6 +127,11 @@ build() {
   make ZSTD_NO_ASM=1 PREFIX="$D" install-static install-includes
 
   src llvm
+  case " $USES " in
+    *" llvm-profile-$ARCH "*) src "llvm-profile-$ARCH" ;;
+  esac
+  # the compilers', not the runtimes' (rt() leaves these out) nor zlib's and zstd's
+  export CFLAGS="$CFLAGS $PGO" CXXFLAGS="$CXXFLAGS $PGO" LDFLAGS="$LDFLAGS $PGO"
   # -O2, after the tool flags' -Os: the compilers' speed matters more than their size
   cmake_ "$SRC/llvm/llvm" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \
     -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DLLVM_ENABLE_PROJECTS="clang;lld" \

@@ -56,6 +56,7 @@ src() {
     case $2 in
       *.zip) unzip -q -d "$SRC/$n.tmp" "$DL/$n" ;;
       *.pem) cp "$DL/$n" "$SRC/$n.tmp/${2##*/}" ;;
+      *.profdata.xz) xz -dc "$DL/$n" >"$SRC/$n.tmp/llvm.profdata" ;;  # LLVM's PGO profile
       https://data.iana.org/*) tar -C "$SRC/$n.tmp" -xf "$DL/$n" ;;  # no top-level directory
       *) tar -C "$SRC/$n.tmp" --strip-components=1 -xf "$DL/$n" ;;
     esac
@@ -148,6 +149,11 @@ seed_toolchain() {
       "$B/assimilate" -ec "$f"
     fi
   done
+  # PGO training (pgo-train.sh): an instrumented bin/llvm in place of the release's, which every
+  # compiler, linker and binutils name links to
+  if [ -n "${PGO_LLVM:-}" ]; then
+    cp -f "$PGO_LLVM" "$1/bin/llvm"
+  fi
 
   # the release's libraries for both targets: only this pipeline's, for $ARCH, are to link
   rm -rf "$1/include" "$1"/*-linux-cosmo/lib
@@ -348,7 +354,8 @@ tool() {
   export CPPFLAGS="-I$D/include" PKG_CONFIG_PATH="$D/lib/pkgconfig" PKG_CONFIG_LIBDIR="$D/lib/pkgconfig"
 
   log "$T ($ARCH)"
-  SETUP=tool_setup job "$O/$ARCH/tools/$T" "$LIBC/.key"
+  # a tool built by an instrumented compiler (PGO_LLVM) is never up to date for a release build
+  SETUP=tool_setup job "$O/$ARCH/tools/$T" "$LIBC/.key" ${PGO_LLVM:+"$PGO_LLVM"}
 }
 
 # tool_setup: what a tool job's build() starts from (job runs it first): the toolchain, and an
