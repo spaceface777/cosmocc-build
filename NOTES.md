@@ -1960,3 +1960,25 @@ README once the build is stable.
 - Context-sensitive PGO (a second instrumented round, after inlining) can come later, if it
   measurably beats IR PGO on that workload. BOLT doesn't work on APEs ("BOLT on an APE");
   Propeller is x86-64 only for us (it needs LBR; Apple's cores have no branch records).
+
+## lld's intermittent crashes: two libc races (2026-11-20)
+- The seed's lld, and every lld that our pipeline links, crashed with SIGSEGV now and then: twice in
+  about 40 tool builds, then 15 times in three tools' configure link probes with the instrumented
+  LLVM (each turned a configure answer wrong: findutils lost `opendir`). Reproduced with a
+  configure-sized ThinLTO link, 8 at a time: 20 of 480 crashed. Cores read with gdb in the
+  container (`set osabi GNU/Linux` first: cosmo ELFs don't say Linux, and gdb then fails on the
+  core). Two Cosmopolitan Libc bugs, upstream at our pin:
+  - `patches/cosmopolitan/0039`: `pthread_mutex_unlock()` stored the nsync fast path in
+    `mutex->_unlock` after `nsync_mu_unlock()` had released the mutex. LLVM's parallel task
+    groups wait on a mutex and a condition variable on the stack: the waiter woke, destroyed them
+    and called on, and the worker's late store landed on a saved register (x21) of its next
+    frames, which a later `std::mutex` destructor then used as `this`
+    (`&pthread_mutex_unlock_nsync`). 1 of 480 crashed after it.
+  - `patches/cosmopolitan/0040`: thread stacks were mapped one `MAP_GROWSDOWN` page deep
+    (`slackmap()`), the rest only reserved in cosmo's memory tracker. Mappings that bypass the
+    tracker (dlmalloc's rseq slabs: `__sys_mmap(0, ...)`) landed in that range, within the kernel's
+    1 MiB stack guard gap, and the stack then couldn't grow: workers crashed a few pages deep, in
+    function prologues. Every stack is now one plain mapping (Linux commits only touched pages).
+    0 of 2,880 links crashed with both (lld relinked against the fixed libc).
+  - 0034's 8 MiB default stays; its "Linux maps a stack to grow on demand" now means the kernel's
+    lazy commit of a plain mapping, not MAP_GROWSDOWN.

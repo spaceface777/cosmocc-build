@@ -1,0 +1,28 @@
+Subject: Map thread stacks whole, not one MAP_GROWSDOWN page deep
+
+slackmap() reserved a thread stack in the memory tracker but mapped only its top page, with
+MAP_GROWSDOWN, trusting that nothing would be mapped beneath it. Mappings that bypass the
+tracker do: dlmalloc's rseq slabs, mmap(0) from code that calls the kernel directly. The kernel
+puts them in the stack's unmapped range, and then refuses to grow the stack within its guard gap
+(1 MiB): threads crashed with a few pages of stack, in function prologues. lld's ThinLTO backend
+and parallel workers did in about 1 of 400 links in an arm64 container. Use the plain mapping
+for every stack: Linux commits only the pages a thread touches.
+
+--- a/libc/intrin/stack.c
++++ b/libc/intrin/stack.c
+@@ -393,7 +393,14 @@
+   // create stack
+   if (!stackaddr) {
+     errno_t olde = errno;
+-    if (!IsTiny() && IsLinux() && guardsize && !_weaken(cosmo_dlopen) &&
++    // Not slackmap(): the kernel knows of only its top page, and takes the
++    // rest of the stack for free address space. Mappings that the memory
++    // tracker doesn't place (dlmalloc's rseq slabs, mmap(0) from foreign
++    // code) landed there, within the kernel's stack guard gap, after which
++    // the stack couldn't grow: threads crashed a few pages deep (lld's
++    // ThinLTO and parallel workers, in about 1 of 400 links). A plain
++    // mapping costs address space only: Linux commits the pages touched.
++    if (0 && !IsTiny() && IsLinux() && guardsize && !_weaken(cosmo_dlopen) &&
+         stacksize <= cosmo_stack_maxgrow() && !IsQemuUser()) {
+       // this special linux-only stack allocator significantly reduces
+       // the consumption of virtual memory.

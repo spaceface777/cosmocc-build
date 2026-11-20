@@ -32,7 +32,7 @@ Raw build logs, one file per attempt: `../tmp/clang-port/logs/<job>/attempt-N.lo
 
 Times are whole jobs (the passing attempt), seed toolchain setup included. All 19 tools build
 and work; 125 checks pass (`../tmp/clang-port/logs/verify/final-summary.txt`), plus
-tests/python.sh. Open items: **intermittent lld SIGSEGVs (2 in ~40 tool builds)**, the ccache
+tests/python.sh. Open items: the ccache
 statistics bug (pre-existing), and the driver fixes for the next seed (findings 2 and 3). Fixes:
 3 to lib.sh and libc.sh, 1 patch (coreutils); no libc source change. lib.sh is in the libc job's
 key, though: at the final commit CI rebuilds the libc (same content) and so every tool. A full
@@ -184,7 +184,7 @@ line each); full output in `../tmp/clang-port/logs/verify/<tool>.log`.
 The first attempts of libc, dash, ninja and make predate the log runner: only the last of those
 survived (`salvaged-before-runner.log`); the earlier errors are quoted above.
 
-## lld crashes (open)
+## lld crashes (resolved: two libc races, patches/cosmopolitan/0039 and 0040; NOTES.md)
 
 The seed's `ld.lld` crashed with SIGSEGV twice, each time in the final ThinLTO link of a program,
 with no backtrace (cosmo programs print crash reports only when asked) and no core:
@@ -199,3 +199,10 @@ backend threads seem likelier than a bad input. It matters most for the LLVM bui
 ThinLTO link is by far the largest. Next steps: catch one with a backtrace (run ld.lld with
 `--strace`, or set `ShowCrashReports` through a wrapper, or under gdb with the seed's debug
 symbols), and check whether the seed's libc has patches/cosmopolitan/0034 (8 MiB thread stacks).
+
+Root cause (later the same night): not lld. With the instrumented LLVM the crashes became
+frequent (15 in three tools' configure link probes, turning configure answers wrong), and a
+configure-sized ThinLTO link reproduced them (20 of 480, 8 at a time). Cores showed two
+Cosmopolitan Libc bugs: a store into a mutex after unlocking it (0039), and thread stacks mapped
+one MAP_GROWSDOWN page deep, which other mappings then blocked from growing (0040). With both,
+0 of 2,880 links crashed. NOTES.md, "lld's intermittent crashes: two libc races".
