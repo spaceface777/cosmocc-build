@@ -1847,7 +1847,6 @@ README once the build is stable.
   (Footprint: memory private to the process. The stock loader's whole `bin/llvm` code is
   private; the new loader's, as a native program's, is shared and read on demand. Firmware
   builds without ccache; the stock loader's builds also ran lld through it.)
-
 ## Threads under Rosetta (x86-64 programs on Apple silicon)
 - Symptom: an x86-64 program that starts a thread, run on an arm64 Mac under Rosetta
   (`arch -x86_64 bin/ape-x86_64.macho prog.com`), never returns from `pthread_create()`: one
@@ -2005,15 +2004,20 @@ README once the build is stable.
   - 0034's 8 MiB default stays; its "Linux maps a stack to grow on demand" now means the kernel's
     lazy commit of a plain mapping, not MAP_GROWSDOWN.
 
-## macOS: what the native benchmark found (2026-11-20, open)
-- Python's subprocesses cost 140 ms each to start on macOS (2 ms with `close_fds=False`, and
-  with Apple's python3). The child closes every descriptor before exec: CPython looks for
-  `/proc/self/fd`, as on Linux, which XNU doesn't have, so `_posixsubprocess` falls back to
-  `close()` on every number up to `RLIMIT_NOFILE` (1048576 in a login shell here). Apple's
-  CPython lists `/dev/fd` instead. One no-op `qbuild sim` spends 4.0 of its 5.85 s there (29
-  spawns), which is why the router's relinks take 6 s on the Mac and under 2 s in Docker.
-  A fix belongs in the python job (or the libc: a `closefrom()` that lists `/dev/fd` on XNU);
-  the compilers are not involved.
+## macOS: what the native benchmark found (2026-11-20)
+- Python's subprocesses cost 140 ms each to start on macOS (2 ms with Apple's python3): one
+  no-op `qbuild sim` spent 4.0 of its 5.85 s starting 29, which is why the router's relinks
+  took 6 s on the Mac and under 2 s in Docker. CPython's child (patches/python/0002) calls the
+  libc's `closefrom()`, which on XNU (no closefrom or close_range system call) closed every number
+  below `RLIMIT_NOFILE`: 1048576 in a login shell here. `patches/cosmopolitan/0041` lists
+  `/dev/fd` instead, as Apple's libc does, with system calls and a stack buffer (a vfork() child
+  calls it); zip files' descriptors hold a kernel descriptor too, so they are listed as well.
+  Tested on the M1 (`../tmp/closefrom/`): `closefrom(6)` in a forked child with descriptors 5, 7,
+  900 and 20000 open takes 137.5 ms before, under 1 ms after, and leaves only 5 (also on Linux,
+  which uses close_range); 500 rounds without a miss. The python job rebuilt with it (its PGO
+  workload: 9,370 tests, the 3 known failures): 2.3 ms per subprocess, a no-op `qbuild sim`
+  1.5 s instead of 5.7-8.1 s, a native_sim LTO relink 3.8-4.4 s instead of 7.9-12.9 s.
+  (XNU caps descriptors at `kern.maxfilesperproc`, 61440 here, whatever `RLIMIT_NOFILE` says.)
 - The coreutils' `cp -a` and `touch -h` fail on a symlink on macOS, on APFS and ZFS alike:
   `utimensat(..., AT_SYMLINK_NOFOLLOW)` returns EINVAL ("preserving times for ...: Invalid
   argument"). The libc's XNU path for that flag needs a look (macOS has `lutimes()` and
@@ -2023,3 +2027,6 @@ README once the build is stable.
   wrappers (`seed_cpp_wrappers`; a preprocessed linker script gets normalize.inc's typedefs). The
   benchmark's macOS trees got both; the next release has 0038. Whether the newly built driver
   still needs the wrappers (patches/llvm/0007) is untested.
+- Open: the toolchain's `find` (bfs) fails `-exec touch {} +` with "Exec format error": macOS
+  can't execve() an APE, shells and execvp() retry through /bin/sh and cosmo's execve() has its
+  fallback, but the path bfs spawns through doesn't. Seen once; not yet investigated.
