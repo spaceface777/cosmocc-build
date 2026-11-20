@@ -2018,10 +2018,19 @@ README once the build is stable.
   workload: 9,370 tests, the 3 known failures): 2.3 ms per subprocess, a no-op `qbuild sim`
   1.5 s instead of 5.7-8.1 s, a native_sim LTO relink 3.8-4.4 s instead of 7.9-12.9 s.
   (XNU caps descriptors at `kern.maxfilesperproc`, 61440 here, whatever `RLIMIT_NOFILE` says.)
-- The coreutils' `cp -a` and `touch -h` fail on a symlink on macOS, on APFS and ZFS alike:
-  `utimensat(..., AT_SYMLINK_NOFOLLOW)` returns EINVAL ("preserving times for ...: Invalid
-  argument"). The libc's XNU path for that flag needs a look (macOS has `lutimes()` and
-  `setattrlist()` for it).
+- The coreutils' `cp -a` and `touch -h` failed on a symlink on macOS, on APFS and ZFS alike:
+  `utimensat(AT_FDCWD, path, ts, AT_SYMLINK_NOFOLLOW)` returned EINVAL ("preserving times for
+  ...: Invalid argument"). XNU has no utimensat() system call; cosmo emulated it with utimes()
+  and futimes(), so any flag gave EINVAL and any dirfd ENOTSUP. Patch 0042 does what Apple's
+  libc does (read from its disassembly): setattrlistat() and fsetattrlist() with FSOPT_NOFOLLOW,
+  and the private FSOPT_UTIMES_NULL (0x400) when both times are now, so that write access
+  suffices as for `utimes(path, 0)`. Nanoseconds are kept too. Tested on the M1 with
+  `../tmp/utimensat/test/utimensat_test.c` and `perm_test.c`, linked with the patched
+  utimens.o, utimensat-xnu.o and syscall stubs (`cosmocc` with `.aarch64/` objects): arm64
+  natively and x86_64 under Rosetta, on /tmp (APFS) and /Volumes/Shared (ZFS), 13 failures
+  before and none after; on /dev/null, NULL times now succeed and explicit times fail with
+  EACCES, as with Apple's libc. The same tests in the arm64 Linux container give the same
+  results before and after. Not yet tested: the coreutils relinked against a rebuilt libc.
 - The seed release (2026.11.19-90) as installed lacks what the pipeline overlays in
   `seed_toolchain`: 0038's `__WCHAR_MIN__` (Zephyr's cbprintf fails to compile), and the `-E`
   wrappers (`seed_cpp_wrappers`; a preprocessed linker script gets normalize.inc's typedefs). The

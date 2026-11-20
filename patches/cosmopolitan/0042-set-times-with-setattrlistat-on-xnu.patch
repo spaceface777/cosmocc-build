@@ -1,0 +1,219 @@
+Subject: Set file times on XNU with setattrlistat(), as Apple's libc does
+
+XNU has no utimensat() system call, so the libc emulated it with utimes()
+and futimes(), which take no flags and no directory: utimensat() failed with
+EINVAL for AT_SYMLINK_NOFOLLOW and ENOTSUP for a dirfd. The coreutils' cp -a
+and touch -h failed on every symlink ("preserving times for 'link': Invalid
+argument"), on APFS and ZFS alike. Apple's libc implements utimensat() and
+futimens() with setattrlistat() and fsetattrlist() (ATTR_CMN_MODTIME and
+ATTR_CMN_ACCTIME, FSOPT_NOFOLLOW for the flag). Do the same, also for the
+nanoseconds those keep, which utimes() truncated to microseconds. When both
+times are now, Apple passes the private option 0x400 (FSOPT_UTIMES_NULL), so
+that write access suffices as for utimes(path, 0); without it, touching a
+file that another user owns but lets us write fails with EACCES.
+
+Tested on an M1 Mac (macOS 27.2) with test programs linked against the
+patched objects, arm64 natively and x86_64 under Rosetta, on APFS and on
+OpenZFS: utimensat() on a symlink, a dangling symlink and through a dirfd,
+UTIME_NOW and UTIME_OMIT, futimens(), nanoseconds; 13 failures before, none
+after. /dev/null (root's, mode 666): times NULL or both UTIME_NOW now
+succeed and explicit times fail with EACCES, as with Apple's libc. Linux
+arm64 runs the same tests with the same results as before.
+
+diff --git a/libc/calls/futimens.c b/libc/calls/futimens.c
+index e2c2332d..f0bdb056 100644
+--- a/libc/calls/futimens.c
++++ b/libc/calls/futimens.c
+@@ -25,9 +25,8 @@
+ /**
+  * Changes access/modified time on open file, the modern way.
+  *
+- * XNU only has microsecond (1e-6) accuracy. Windows only has
+- * hectonanosecond (1e-7) accuracy. RHEL5 (Linux c. 2007) doesn't
+- * support this system call.
++ * Windows only has hectonanosecond (1e-7) accuracy. RHEL5 (Linux
++ * c. 2007) doesn't support this system call.
+  *
+  * @param fd is file descriptor of file whose timestamps will change
+  * @param ts is {access, modified} timestamps, or null for current time
+diff --git a/libc/calls/struct/timespec.internal.h b/libc/calls/struct/timespec.internal.h
+index 398e4939..cfb229b6 100644
+--- a/libc/calls/struct/timespec.internal.h
++++ b/libc/calls/struct/timespec.internal.h
+@@ -26,6 +26,7 @@ int sys_sem_timedwait(int64_t, const struct timespec *);
+ int sys_utimensat(int, const char *, const struct timespec[2], int);
+ int sys_utimensat_nt(int, const char *, const struct timespec[2], int);
+ int sys_utimensat_old(int, const char *, const struct timespec[2], int);
++int sys_utimensat_xnu(int, const char *, const struct timespec[2], int);
+ struct timespec sys_clock_gettime_monotonic_nt(void);
+ 
+ const char *_DescribeTimespec(char[45], int, const struct timespec *);
+diff --git a/libc/calls/utimens.c b/libc/calls/utimens.c
+index c768d523..a653bb93 100644
+--- a/libc/calls/utimens.c
++++ b/libc/calls/utimens.c
+@@ -42,7 +42,9 @@ int __utimens(int fd, const char *path, const struct timespec ts[2],
+              (path && (_weaken(__zipos_parseuri) &&
+                        _weaken(__zipos_parseuri)(path, &zipname) != -1))) {
+     rc = erofs();
+-  } else if (IsXnu() || (IsLinux() && !__is_linux_2_6_23())) {
++  } else if (IsXnu()) {
++    rc = sys_utimensat_xnu(fd, path, ts, flags);
++  } else if (IsLinux() && !__is_linux_2_6_23()) {
+     rc = sys_utimensat_old(fd, path, ts, flags);
+   } else if (IsLinux() || IsFreebsd() || IsOpenbsd() || IsNetbsd()) {
+     rc = sys_utimensat(fd, path, ts, flags);
+diff --git a/libc/calls/utimensat-xnu.c b/libc/calls/utimensat-xnu.c
+new file mode 100644
+index 00000000..c3e16d00
+--- /dev/null
++++ b/libc/calls/utimensat-xnu.c
+@@ -0,0 +1,77 @@
++/*-*- mode:c;indent-tabs-mode:nil;c-basic-offset:2;tab-width:8;coding:utf-8 -*-│
++│ vi: set et ft=c ts=2 sts=2 sw=2 fenc=utf-8                               :vi │
++╚─────────────────────────────────────────────────────────────────────────────*/
++#include "libc/calls/struct/timespec.h"
++#include "libc/calls/struct/timespec.internal.h"
++#include "libc/sysv/consts/at.h"
++#include "libc/sysv/consts/clock.h"
++#include "libc/sysv/consts/utime.h"
++
++// <sys/attr.h>
++#define ATTR_BIT_MAP_COUNT 5
++#define ATTR_CMN_MODTIME   0x00000400
++#define ATTR_CMN_ACCTIME   0x00001000
++#define FSOPT_NOFOLLOW     0x00000001
++#define FSOPT_UTIMES_NULL  0x00000400  // private: only ask for write access
++
++struct attrlist_xnu {
++  uint16_t bitmapcount;
++  uint16_t reserved;
++  uint32_t commonattr;
++  uint32_t volattr;
++  uint32_t dirattr;
++  uint32_t fileattr;
++  uint32_t forkattr;
++};
++
++int sys_setattrlistat(int, const char *, struct attrlist_xnu *, void *, size_t,
++                      uint32_t);
++int sys_fsetattrlist(int, struct attrlist_xnu *, void *, size_t, uint32_t);
++
++// XNU has no utimensat() system call. Apple's libc implements it, and
++// futimens(), with setattrlistat() and fsetattrlist(): they take a dirfd
++// and FSOPT_NOFOLLOW, which utimes() and futimes() lack, and nanoseconds.
++// This does what Apple's does.
++int sys_utimensat_xnu(int dirfd, const char *path, const struct timespec ts[2],
++                      int flags) {
++  size_t n = 0;
++  uint32_t options = 0;
++  struct timespec in[2], out[2];
++  struct attrlist_xnu al = {.bitmapcount = ATTR_BIT_MAP_COUNT};
++  if (ts) {
++    in[0] = ts[0];
++    in[1] = ts[1];
++  } else {
++    in[0].tv_nsec = UTIME_NOW;
++    in[1].tv_nsec = UTIME_NOW;
++  }
++  if (in[0].tv_nsec == UTIME_NOW || in[1].tv_nsec == UTIME_NOW) {
++    struct timespec now;
++    clock_gettime(CLOCK_REALTIME, &now);
++    if (in[0].tv_nsec == UTIME_NOW && in[1].tv_nsec == UTIME_NOW) {
++      // like utimes(path, 0): the times may be set to now by anyone
++      // who may write the file, not only by its owner
++      options |= FSOPT_UTIMES_NULL;
++    }
++    if (in[0].tv_nsec == UTIME_NOW)
++      in[0] = now;
++    if (in[1].tv_nsec == UTIME_NOW)
++      in[1] = now;
++  }
++  // the buffer holds the attributes in the order of their bits
++  if (in[1].tv_nsec != UTIME_OMIT) {
++    al.commonattr |= ATTR_CMN_MODTIME;
++    out[n++] = in[1];
++  }
++  if (in[0].tv_nsec != UTIME_OMIT) {
++    al.commonattr |= ATTR_CMN_ACCTIME;
++    out[n++] = in[0];
++  }
++  if (flags & AT_SYMLINK_NOFOLLOW)
++    options |= FSOPT_NOFOLLOW;
++  if (path) {
++    return sys_setattrlistat(dirfd, path, &al, out, n * sizeof(*out), options);
++  } else {
++    return sys_fsetattrlist(dirfd, &al, out, n * sizeof(*out), options);
++  }
++}
+diff --git a/libc/calls/utimensat.c b/libc/calls/utimensat.c
+index af19e782..72823985 100644
+--- a/libc/calls/utimensat.c
++++ b/libc/calls/utimensat.c
+@@ -30,9 +30,7 @@
+  * have that timestamp set to the current time, or `UTIME_OMIT` to have
+  * that timestamp not be modified.
+  *
+- * XNU only has microsecond (1e-6) accuracy and there's no
+- * `dirfd`-relative support. Windows only has hectonanosecond (1e-7)
+- * accuracy. RHEL5 doesn't support `dirfd` or `flags` and will truncate
++ * Windows only has hectonanosecond (1e-7) accuracy. RHEL5 doesn't support `dirfd` or `flags` and will truncate
+  * timestamps to seconds.
+  *
+  * If you'd rather specify an open file descriptor rather than its
+@@ -44,7 +42,7 @@
+  * @param flags can have `AT_SYMLINK_NOFOLLOW`
+  * @return 0 on success, or -1 w/ errno
+  * @raise EINVAL if `flags` had an unrecognized value
+- * @raise EINVAL on XNU or RHEL5 when any `flags` are used
++ * @raise EINVAL on RHEL5 when any `flags` are used
+  * @raise EPERM if pledge() is in play without `fattr` promise
+  * @raise EACCES if unveil() is in play and `path` isn't unveiled
+  * @raise EINVAL if `ts` specifies a nanosecond value that's out of range
+@@ -53,7 +51,7 @@
+  * @raise EBADF if `dirfd` isn't a valid fd or `AT_FDCWD`
+  * @raise EFAULT if `path` or `ts` memory was invalid
+  * @raise EROFS if `path` is on read-only filesystem (e.g. zipos)
+- * @raise ENOTSUP on XNU or RHEL5 when `dirfd` isn't `AT_FDCWD`
++ * @raise ENOTSUP on RHEL5 when `dirfd` isn't `AT_FDCWD`
+  * @raise ENOSYS on bare metal
+  * @asyncsignalsafe
+  */
+diff --git a/libc/sysv/calls/sys_fsetattrlist.S b/libc/sysv/calls/sys_fsetattrlist.S
+new file mode 100644
+index 00000000..deea933b
+--- /dev/null
++++ b/libc/sysv/calls/sys_fsetattrlist.S
+@@ -0,0 +1,2 @@
++#include "libc/sysv/macros.internal.h"
++.scall sys_fsetattrlist,0xfffffffff20e5fff,4095,229,4095,globl,hidden
+diff --git a/libc/sysv/calls/sys_setattrlistat.S b/libc/sysv/calls/sys_setattrlistat.S
+new file mode 100644
+index 00000000..a5ba2cb7
+--- /dev/null
++++ b/libc/sysv/calls/sys_setattrlistat.S
+@@ -0,0 +1,2 @@
++#include "libc/sysv/macros.internal.h"
++.scall sys_setattrlistat,0xfffffffff220cfff,4095,524,4095,globl,hidden
+diff --git a/libc/sysv/syscalls.sh b/libc/sysv/syscalls.sh
+index 55869ab8..f82b61c6 100755
+--- a/libc/sysv/syscalls.sh
++++ b/libc/sysv/syscalls.sh
+@@ -505,7 +505,7 @@ scall	sys_bsdthread_register	0xfffffffff216efff	0xfff	globl hidden
+ #scall	fmount			0xfffffffff220efff	0xfff	globl
+ #scall	fs_snapshot		0xfffffffff2206fff	0xfff	globl
+ #scall	fsctl			0xfffffffff20f2fff	0xfff	globl
+-#scall	fsetattrlist		0xfffffffff20e5fff	0xfff	globl
++scall	sys_fsetattrlist	0xfffffffff20e5fff	0xfff	globl hidden
+ #scall	fstat_extended		0xfffffffff2119fff	0xfff	globl
+ #scall	fsync_nocancel		0xfffffffff2198fff	0xfff	globl
+ #scall	getattrlist		0xfffffffff20dcfff	0xfff	globl
+@@ -597,7 +597,7 @@ scall	sys_bsdthread_register	0xfffffffff216efff	0xfff	globl hidden
+ #scall	sendmsg_x		0xfffffffff21e1fff	0xfff	globl
+ #scall	sendto_nocancel		0xfffffffff219dfff	0xfff	globl
+ #scall	setattrlist		0xfffffffff20ddfff	0xfff	globl
+-#scall	setattrlistat		0xfffffffff220cfff	0xfff	globl
++scall	sys_setattrlistat	0xfffffffff220cfff	0xfff	globl hidden
+ #scall	setprivexec		0xfffffffff2098fff	0xfff	globl
+ #scall	setsgroups		0xfffffffff211ffff	0xfff	globl
+ #scall	settid			0xfffffffff211dfff	0xfff	globl
