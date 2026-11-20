@@ -368,3 +368,27 @@ stacks), `annotate.py` (samples per instruction), `bsearch.c`, `relink-branchy*.
   branch predicts well and its speculative loads hide most of the latency. `patches/llvm/0015`
   makes it permanent; the llvm job's next build has it (its key changes), and the profile still
   fits (the asm adds no block).
+
+## x86-64 PGO on the MiniPC, then the PGO pipeline (2026-11-20)
+Raw logs: `~/cosmo-work/pgo/tmp/clang-port/logs/` on the MiniPC (Intel N100, 4 cores, at most 3
+for this work: every job under `taskset -c 1-3`).
+- libc: 763 s. The suite's one-repetition rehearsal with the seed toolchain (`pgotest.sh`):
+  attempts 2 and 3 died of the seed lld's SIGSEGV in two different `-r` links (the conveyor
+  applet's `zephyr_pre0` link, the router's `linked.o`); the same link reran 5 times without a
+  crash, so the libc races, not the suite. Attempt 4, with a copy of the seed whose `ld.lld` runs
+  `--threads=1 --thinlto-jobs=1` (rehearsal only): every step passes, ctest 47/47 (`world.gui`
+  skips without a display, as on arm64). The suite needed no change for x86-64.
+- The seed's `bin/llvm` with symbols: the build cache's `x86_64-tools-llvm.tar.xz` (package
+  1739) is the release's: all 162,496 symbols it shares with the release's `symtab.amd64` have
+  the same address; GCC 16.2.0 built it.
+- `pgo-train.sh` attempt 1: libc again (its own output tree), then the instrumented LLVM, at
+  37% after about 50 minutes, sharing the 3 CPUs with the rehearsal; stopped by hand. Hours per
+  stage on the MiniPC, where the runners take 76-88 minutes for the whole llvm job: the training
+  moves to CI (NOTES.md, "LLVM's PGO profile").
+- Found on the way: the arm64 profile's file-local functions (55,889 of 176,902) are named by the
+  training's source path, `/o/pgo-train/src/llvm/...`, never the build's (NOTES.md). A test file
+  trained in one directory and compiled from another: "no profile data available for function
+  f". So the arm64 gains above came from two thirds of the profile.
+- `llvm-profdata merge -weighted-input=5,<run>` twice and `=1,<run>` once of the same run: block
+  counts 1,000,000 and 100,000, and 1,100,000 summed (the seed's llvm-profdata through
+  `ape-x86_64.elf`, one thread): the pipeline's weights work as repetitions would.
