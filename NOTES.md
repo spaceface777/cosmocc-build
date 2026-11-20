@@ -1847,6 +1847,20 @@ README once the build is stable.
   (Footprint: memory private to the process. The stock loader's whole `bin/llvm` code is
   private; the new loader's, as a native program's, is shared and read on demand. Firmware
   builds without ccache; the stock loader's builds also ran lld through it.)
+- A program written over in place got SIGKILLed on its next start (2026-11-20, `apelink -o` over
+  an earlier output on /Volumes/Shared). The mapping succeeding was taken as proof that the
+  attached signature is the file's, and on OpenZFS it isn't: tested with a native program
+  (`../tmp/apesig/sigexp.c`), APFS drops a file's signatures when it is written (mapping then
+  fails with EPERM and the loader signs again), OpenZFS keeps them, so the code maps under the old
+  one and its pages fail validation; F_ADDSIGS with the right signature returns 0 and keeps the
+  old one, until the kernel stops caching the file. `patches/cosmopolitan/0043`: the loader
+  records the file it signed (inode, size, mtime in nanoseconds) in the xattr
+  `com.cosmo.ape.sig` and, on file systems other than APFS and HFS+, maps from the file only if
+  it is still that one; otherwise it copies. A file that the loader can't write the xattr to is
+  copied on such file systems; so is one signed by the 0035 loader, until the kernel drops it.
+  Tested with the prebuilt loader: rewritten in place on OpenZFS, killed before and runs now; on
+  APFS no xattr, as before; a fresh `bin/llvm` copy on OpenZFS still maps (2.6 MB footprint).
+
 ## Threads under Rosetta (x86-64 programs on Apple silicon)
 - Symptom: an x86-64 program that starts a thread, run on an arm64 Mac under Rosetta
   (`arch -x86_64 bin/ape-x86_64.macho prog.com`), never returns from `pthread_create()`: one

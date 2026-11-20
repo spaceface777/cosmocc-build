@@ -1,0 +1,111 @@
+Subject: Trust an attached signature only for the file it was made for
+
+0035 maps a program's code from the file once a signature is attached, and takes a successful
+mapping as proof that the signature attached by an earlier run is still the file's. APFS and
+HFS+ drop a file's signatures when it is written, but OpenZFS (and possibly other file systems)
+keeps them: a program written over in place (same inode, e.g. by a linker's -o) then maps under
+the old signature, its pages fail validation, and the kernel kills the process with SIGKILL.
+F_ADDSIGS can't replace the stale signature either (it returns 0 and keeps the old one) while
+the kernel caches the file. So record which file a signature was made for (inode, size and
+mtime, in the xattr com.cosmo.ape.sig) and, on file systems other than APFS and HFS+, map from
+the file only if it is still that one; otherwise copy, as before 0035. Tested on macOS 27.2.1
+(M1): an APE rewritten in place on OpenZFS was killed with the old loader and runs with this
+one; APFS (no xattr written) and the fast path on OpenZFS are unchanged.
+
+--- a/ape/ape-m1.c
++++ b/ape/ape-m1.c
+@@ -37,7 +37,9 @@
+ #include <stdint.h>
+ #include <string.h>
+ #include <sys/mman.h>
++#include <sys/mount.h>
+ #include <sys/random.h>
++#include <sys/stat.h>
+ #include <sys/sysctl.h>
+ #include <sys/xattr.h>
+ #include <sys/types.h>
+@@ -596,6 +598,50 @@
+   Put32(p, x >> 32), Put32(p + 4, x);
+ }
+ 
++/* the file a signature was made for, as an xattr records it. a write
++   to a file drops its attached signatures on apfs and hfs+, but not on
++   every file system: openzfs keeps them, so after a program is written
++   over in place (same inode) the old signature still lets the code be
++   mapped, its pages then fail validation, and the kernel kills the
++   process. nor can a new signature replace it (F_ADDSIGS keeps the old
++   one) while the kernel caches the file. so elsewhere we trust an
++   attached signature only if the file is still the one we signed */
++#define SIG_XATTR "com.cosmo.ape.sig"
++struct SigRecord {
++  unsigned long version, ino, size, mtime_sec, mtime_nsec;
++};
++
++static int GetSigRecord(int fd, struct SigRecord *r) {
++  struct stat st;
++  if (fstat(fd, &st)) return -1;
++  r->version = 1;
++  r->ino = st.st_ino;
++  r->size = st.st_size;
++  r->mtime_sec = st.st_mtimespec.tv_sec;
++  r->mtime_nsec = st.st_mtimespec.tv_nsec;
++  return 0;
++}
++
++static int DropsSignaturesOnWrite(int fd) {
++  struct statfs sf;
++  if (fstatfs(fd, &sf)) return 0;
++  return !strcmp(sf.f_fstypename, "apfs") || !strcmp(sf.f_fstypename, "hfs");
++}
++
++static int SignatureIsCurrent(int fd) {
++  struct SigRecord now, was;
++  if (DropsSignaturesOnWrite(fd)) return 1;
++  if (GetSigRecord(fd, &now)) return 0;
++  if (fgetxattr(fd, SIG_XATTR, &was, sizeof(was), 0, 0) != sizeof(was)) return 0;
++  return !memcmp(&now, &was, sizeof(now));
++}
++
++static void RecordSignature(int fd) {
++  struct SigRecord r;
++  if (DropsSignaturesOnWrite(fd) || GetSigRecord(fd, &r)) return;
++  fsetxattr(fd, SIG_XATTR, &r, sizeof(r), 0, 0); /* may fail: then we copy */
++}
++
+ /* maps the executable segment [off,off+size) of fd at addr from the
+    file, so that its pages are read on demand and shared between all
+    processes running the program, instead of copying it into private
+@@ -609,7 +655,9 @@
+    system scan the whole file once (seconds for a big one); later runs
+    reuse the scan. a quarantined file would be assessed by Gatekeeper
+    instead, which refuses ad-hoc code after seconds: it is copied, as
+-   is everything when anything here fails. returns 0 on success. */
++   is everything when anything here fails, and as is a file that was
++   changed in place under a signature that its file system kept (see
++   SigRecord). returns 0 on success. */
+ static int MapSigned(int fd, void *addr, unsigned long size, int prot,
+                      unsigned long off) {
+   long rc;
+@@ -617,8 +665,12 @@
+   unsigned long i, n, got, limit, pages, cdlen, bloblen, chunk;
+   if (getenv("APE_NO_MAP")) return -1;
+   if (fgetxattr(fd, "com.apple.quarantine", 0, 0, 0, 0) >= 0) return -1;
+-  if ((long)mmap(addr, size, prot, MAP_FIXED | MAP_PRIVATE, fd, off) != -1)
+-    return 0; /* signature still attached from an earlier run */
++  if ((long)mmap(addr, size, prot, MAP_FIXED | MAP_PRIVATE, fd, off) != -1) {
++    /* a signature is attached, from an earlier run: is it this file's?
++       if not, the caller maps anonymous memory over this mapping, whose
++       pages were never touched, so never checked */
++    return SignatureIsCurrent(fd) ? 0 : -1;
++  }
+   if (errno != EPERM) return -1;
+   limit = size;
+   pages = (limit + (1ul << CS_PAGE) - 1) >> CS_PAGE;
+@@ -684,6 +736,7 @@
+   if (rc == -1) return -1;
+   if ((long)mmap(addr, size, prot, MAP_FIXED | MAP_PRIVATE, fd, off) == -1)
+     return -1;
++  RecordSignature(fd);
+   return 0;
+ }
+ 
