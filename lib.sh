@@ -1,5 +1,5 @@
-# Shared settings and helpers, sourced by every job script (seed.sh, libc.sh, tools/*.sh,
-# package.sh) after it sets $ROOT.
+# Shared settings and helpers, sourced by every job script (libc.sh, tools/*.sh, package.sh) after
+# it sets $ROOT.
 #
 # Every job builds the slice for the host architecture (ARCH=x86_64|aarch64) under $O, and
 # skips its work when its output's .key file says it was built from identical inputs.
@@ -11,16 +11,15 @@ O=${O:-$ROOT/o}
 DL=$O/dl
 SRC=$O/src
 B=$O/$ARCH/build
-BOOT=$SRC/cosmocc   # bootstrap toolchain: cosmocc 4.0.2 (fat APE, runs anywhere)
-SEED=$O/$ARCH/seed  # stage1 toolchain: GCC 16 + new libc, in cosmocc layout
-LTO="-flto=auto -fno-fat-lto-objects"  # tool objects are linked with LTO; no native fallback needed
+BOOT=$SRC/cosmocc  # cosmocc 4.0.2 (fat APE, runs anywhere): its GCC 14 builds the libc
+LIBC=$O/$ARCH/libc  # the libc job's output: this pipeline's libc, headers and cosmo tools
+SEED=$B/seed       # the tool jobs' compiler: the pinned seed release with $LIBC (seed_toolchain)
+LTO="-flto=thin"   # tool objects are linked with ThinLTO
 
 # Tool executables use -Os with cosmo's normal libc, not tiny mode's, so that they have --strace,
 # and with patchable function entries, which the driver leaves out at -Os, so that they have
-# --ftrace (NOTES.md, "Tools with --strace and --ftrace"). The stage1 compilers, which compile
-# every tool and which no package ships, use -O3 and the optlinux libc, for speed: only Linux
-# runs them. Shipped runtime libraries use their own per-mode flags; default mode keeps -g.
-STAGE1="-O3 -moptlinux"
+# --ftrace (NOTES.md, "Tools with --strace and --ftrace"). Shipped runtime libraries use their
+# own per-mode flags; default mode keeps -g.
 case $ARCH in
   x86_64) TOOLFLAGS="-Os -fpatchable-function-entry=18,16" ;;
   *) TOOLFLAGS="-Os -fpatchable-function-entry=7,6" ;;
@@ -89,9 +88,9 @@ key() (
   printf '%s\n' "${key_sum%% *}"
 )
 
-# job <dir> [extra input file...]: (re)create <dir> with the calling script's build(), unless
-# it was already built from identical inputs (see key). KEY_ONLY=1 writes <dir>/.key and
-# builds nothing (ci.sh plans the pipeline with it).
+# job <dir> [extra input file...]: (re)create <dir> with the calling script's build() (after
+# $SETUP, if set), unless it was already built from identical inputs (see key). KEY_ONLY=1
+# writes <dir>/.key and builds nothing (ci.sh plans the pipeline with it).
 job() {
   P=$1
   shift
@@ -108,6 +107,7 @@ job() {
 
   rm -rf "$P"
   mkdir -p "$P"
+  ${SETUP:-true}
   build
   echo "$K" >"$P/.key"
 }
@@ -118,9 +118,9 @@ toolchain() {
   export CXX="$1/bin/$ARCH-unknown-cosmo-c++"
   export AR="$1/bin/$ARCH-unknown-cosmo-ar"
   export NM="$1/bin/$ARCH-unknown-cosmo-nm"
-  export RANLIB="$1/bin/$ARCH-linux-cosmo-ranlib"
+  export RANLIB="$1/bin/$ARCH-unknown-cosmo-ranlib"
   export STRIP="$1/bin/$ARCH-unknown-cosmo-strip"
-  export LD="$1/bin/$ARCH-linux-cosmo-ld"  # libtool/gettext can't get it from the cosmocc wrapper
+  export LD="$1/bin/$ARCH-unknown-cosmo-ld"  # libtool/gettext can't get it from the cosmocc wrapper
 }
 
 # is_ape <file>: is it an APE program?
@@ -129,6 +129,31 @@ is_ape() {
     MZ*|jartsr|APEDBG) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# seed_toolchain <dir>: the tool jobs' compiler in <dir>: the pinned seed release for $ARCH
+# (sources.txt, seed-$ARCH: a native package of an earlier release, never pruned; NOTES.md, "The
+# pinned seed release"), with this pipeline's libc, headers and cosmo tools ($LIBC) in place of
+# its own. Its aliases come from its installer, as on any install. Its programs become native
+# ELF executables (assimilate), which execve() runs without binfmt_misc: posix_spawn(), as ninja
+# and cmake use it, doesn't fall back to sh for an APE's shell script the way execvp() does.
+seed_toolchain() {
+  src seed-$ARCH
+  rm -rf "$1"
+  cp -a "$SRC/seed-$ARCH" "$1"
+  "$1/bin/ape-$ARCH.elf" "$1/bin/cosmocc-env.exe" install --no-home-loader
+  "$1/bin/ape-$ARCH.elf" "$1/bin/assimilate" -o "$B/assimilate" "$1/bin/assimilate"
+  find "$1" -type f -perm -u+x | sort | while read -r f; do
+    if is_ape "$f"; then
+      "$B/assimilate" -ec "$f"
+    fi
+  done
+
+  # the release's libraries for both targets: only this pipeline's, for $ARCH, are to link
+  rm -rf "$1/include" "$1"/*-linux-cosmo/lib
+  cp -a "$LIBC/." "$1/"
+  rm -f "$1/.key"
+  clang_intrinsics "$1"
 }
 
 # clang_intrinsics <tree>: cosmo vendors an older clang's intrinsics headers
@@ -186,7 +211,7 @@ cmake_() {
   shift
   rm -rf "$B/$T"
 
-  # find headers and libraries only in the seed toolchain and this job's deps, never the host's
+  # find headers and libraries only in the tool jobs' toolchain and deps, never the host's
   cmake -S "$s" -B "$B/$T" -DCMAKE_INSTALL_PREFIX="$P" -DCMAKE_BUILD_TYPE= \
     -DBUILD_SHARED_LIBS=OFF -DCMAKE_FIND_ROOT_PATH="$SEED;$D" \
     -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
@@ -244,8 +269,7 @@ tz_zoneinfo() {
 
 # libc_mode <toolchain> <dest> <mode> [fixupobj]: build one library mode ("" = default) and
 # install it into <dest>/$ARCH-linux-cosmo/lib/<mode>. The toolchain's fixupobj has the
-# x86-64 IFUNC relocation fix for lld (patches/cosmopolitan/0027). Stage 0 uses the
-# source tree's bootstrap fixupobj and links with ld.bfd.
+# x86-64 IFUNC relocation fix for lld (patches/cosmopolitan/0027).
 libc_mode() {
   m=$ARCH${3:+-$3}
   f="libc/crt/crt.o libc/crt/crtfastmath.o third_party/libcxx/libcxx.a"
@@ -327,19 +351,27 @@ build_libgcov() {
 # --- tools --------------------------------------------------------------------------------------
 
 # tool: run a tools/<name>.sh job: its build() builds <name> with the seed toolchain into
-# $P=$O/$ARCH/tools/<name> (cosmocc directory layout), with private dependencies in $D
+# $P=$O/$ARCH/tools/<name> (cosmocc directory layout), with private dependencies in $D. The key
+# covers the pinned seed release (USES) and the libc: a new one of either rebuilds every tool.
 tool() {
   T=$(basename "$0" .sh)
   D=$B/deps-$T
-  rm -rf "$D"
-  mkdir -p "$D"
+  USES="$USES seed-$ARCH"
 
   toolchain "$SEED"
   export CFLAGS="$TOOLFLAGS $LTO" CXXFLAGS="$TOOLFLAGS $LTO" LDFLAGS="$TOOLFLAGS $LTO -L$D/lib"
   export CPPFLAGS="-I$D/include" PKG_CONFIG_PATH="$D/lib/pkgconfig" PKG_CONFIG_LIBDIR="$D/lib/pkgconfig"
 
   log "$T ($ARCH)"
-  job "$O/$ARCH/tools/$T" "$SEED/.key"  # a new seed rebuilds every tool
+  SETUP=tool_setup job "$O/$ARCH/tools/$T" "$LIBC/.key"
+}
+
+# tool_setup: what a tool job's build() starts from (job runs it first): the toolchain, and an
+# empty deps directory
+tool_setup() {
+  rm -rf "$D"
+  mkdir -p "$D"
+  seed_toolchain "$SEED"
 }
 
 # dep_openssl: static OpenSSL in $D. Its default CA bundle is /zip/usr/share/ssl/cert.pem, i.e.

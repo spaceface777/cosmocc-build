@@ -1557,7 +1557,8 @@ README once the build is stable.
 - Decision (2026-11-19): the packages ship one LLVM, as a `LLVM_TOOL_LLVM_DRIVER_BUILD`
   multicall program (clang, lld, clang-format, the llvm binutils), for X86, AArch64 and ARM
   (the pico boards too), instead of GCC and binutils for each target. The seed GCC stays: it
-  still builds the libc and every tool. Only ld.lld ships; ld.bfd-only problems don't matter.
+  still builds the libc and every tool (superseded 2026-11-20: no GCC of ours at all, see "The
+  pinned seed release"). Only ld.lld ships; ld.bfd-only problems don't matter.
   Not done yet: the final LLVM build (decided 2026-11-19: assertions off and `-O2`, which the llvm
   job does now, then ThinLTO, built by a cosmo clang, with PGO from a profile trained outside
   CI), Windows tests.
@@ -1877,3 +1878,32 @@ README once the build is stable.
   GCC and linked before `libcosmo.a`: under Rosetta, `pthread_create()` returns 95 ("Not
   supported") at once; on Linux x86-64 (MiniPC) the thread runs and joins. Not tested on an
   Intel Mac: the simulator's `macos-*-intel` jobs will, with a release that has the patch.
+
+## The pinned seed release
+- Decision (2026-11-20): no GCC or binutils of ours anymore. Until now the seed job built
+  binutils 2.47 + GCC 16 (stage1) with cosmocc 4.0.2, for two reasons that are gone: the packages
+  shipped them until the switch to LLVM (most of `patches/gcc` and `patches/binutils` were for
+  shipping them: Windows paths, LTRANS quoting, gas section names, replaced `new`/`delete`, the
+  `-fext-dce` miscompile), and they gave the tool jobs a current compiler with LTO and `libgcov`
+  for PGO. Now:
+  - `libc.sh` (the `libc` stage, one job per architecture) builds the libc in all six modes, the
+    headers, the time zone data and cosmo's tools with cosmocc 4.0.2's GCC 14, the compiler that
+    cosmopolitan master expects (it pins `.cosmocc/3.9.2`, also GCC 14.1, whose vendored
+    intrinsics headers master has; `gcc16_intrinsics` is gone). The old seed's "tc0" step already
+    built our patched libc this way, in the optlinux mode, on both architectures. Our GCC patches
+    weren't needed for it: 0001 (`-fportcosmo`) is the portcosmo-14.1 branch that 4.0.2's GCC
+    comes from, 0003 (x86-64 TLS helpers) is for LTO output, and the libc isn't built with LTO
+    (`fixupobj` rewrites its TLS accesses). The former `tools/libc.sh` pseudo-tool is gone: one
+    serial job builds all modes before the tool jobs start, simpler than splitting them, for a
+    few minutes more.
+  - The tool jobs (the `tool` stage) build with the clang of a pinned earlier release, the seed:
+    `sources.txt`'s `seed-x86_64` and `seed-aarch64`, that release's native packages, by sha256.
+    `lib.sh`'s `seed_toolchain` unpacks it, creates its aliases with its installer, assimilates
+    its APE programs into ELF executables (posix_spawn(), as ninja and cmake use, has no shell
+    fallback for an APE's script), and puts the libc job's libc, headers and tools in place of
+    its own, with clang's intrinsics headers (`clang_intrinsics`, also in package.sh). The tool
+    keys cover the seed's `sources.txt` line and the libc's key.
+  - Recovery without any seed: any host C++ compiler builds our patched LLVM natively (as the
+    first macOS tests did), and cosmocc 4.0.2 builds the libc; that clang then builds an APE seed.
+  - Not tested yet (2026-11-20): all of it. First in the arm64 container: the libc job, then every
+    tool but LLVM.

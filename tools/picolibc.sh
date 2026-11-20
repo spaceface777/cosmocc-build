@@ -61,4 +61,4 @@ build() {
 # as tool(), with the llvm job's key too: a new clang rebuilds the library
 T=picolibc
 log "$T ($ARCH)"
-job "$O/$ARCH/tools/$T" "$SEED/.key" "$O/$ARCH/tools/llvm/.key"
+job "$O/$ARCH/tools/$T" "$LIBC/.key" "$O/$ARCH/tools/llvm/.key"

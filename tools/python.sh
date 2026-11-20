@@ -35,8 +35,8 @@ build() {
   # the tool flags. MACHDEP names the platform: sys.platform is "cosmo" on every system (NOTES.md).
   # --enable-optimizations is upstream's PGO build: make builds an instrumented interpreter, runs
   # the PGO task (a subset of the test suite; a failure stops the build) and rebuilds with the
-  # profile. libgcov comes from the seed. LTO comes from $CFLAGS, not --with-lto: for GCC, that
-  # adds -ffat-lto-objects, whose native code only matters to non-LTO links of a static libpython.
+  # profile, which the seed's llvm-profdata merges for clang. LTO comes from $CFLAGS, not
+  # --with-lto, which adds its own -flto flags.
   # The PGO task is upstream's whole one. 3 of its tests fail for known reasons of Cosmopolitan's
   # or of this bundle's (NOTES.md), so it passes with at most 3 failing tests (FAIL or ERROR, one
   # test can report several), and the summary must exist: a crashed interpreter has none.
@@ -44,7 +44,7 @@ build() {
   PROFILE_TASK="-m test --pgo --timeout=\$(TESTTIMEOUT) 2>&1 | tee pgo-task.log; \
 grep -q '^Total tests:' pgo-task.log && \
 test \$\$(grep -E '^(FAIL|ERROR): ' pgo-task.log | sort -u | wc -l) -le 3" \
-  MACHDEP=cosmo OPT=-DNDEBUG MODULE_BUILDTYPE=static \
+  LLVM_PROFDATA="$SEED/bin/llvm-profdata" MACHDEP=cosmo OPT=-DNDEBUG MODULE_BUILDTYPE=static \
     py_cv_module_xxlimited=n/a py_cv_module_xxlimited_35=n/a \
     configure_ python "$SRC/python" --prefix=/zip --disable-shared \
     --enable-optimizations \

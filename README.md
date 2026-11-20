@@ -20,13 +20,12 @@ that run on Linux, macOS and Windows, on x86_64 and arm64.
 | clang-format | 22.1.8      | also installed as `clang-format-22` |
 | picolibc   | 1.8.12           | the pico boards' C library, built by the shipped clang for the same three variants, in `lib/clang-runtimes/<variant>`; C only, no libc++ |
 
-Tool builds use the seed's GCC 16 (C/C++, with ahgamut's `-fportcosmo`), which no package ships,
-and `-Os -flto=auto -fno-fat-lto-objects` (LLVM without LTO) with patchable function entries
-(`-fpatchable-function-entry=18,16` on x86-64, `7,6` on AArch64) and Cosmopolitan's normal
-libc, not tiny mode's: every tool has `--strace` and `--ftrace`, without debug information.
-cosmo's own tools (`apelink`, `zipobj`, …) are built in its default mode; apelink leaves its
-debug information out of the packages. The seed compiler build, which no package ships, uses `-Os -mtiny`
-without LTO.
+Tool builds use the clang of a pinned earlier release, the *seed* (`sources.txt`, `seed-<arch>`),
+against this build's libc, and `-Os -flto=thin` (LLVM without LTO for now) with patchable
+function entries (`-fpatchable-function-entry=18,16` on x86-64, `7,6` on AArch64) and
+Cosmopolitan's normal libc, not tiny mode's: every tool has `--strace` and `--ftrace`, without
+debug information. cosmocc 4.0.2's GCC 14 builds the libc and cosmo's own tools (`apelink`,
+`zipobj`, …), in its default mode; apelink leaves their debug information out of the packages.
 Cosmopolitan builds the shipped runtime libraries with its own per-mode flags, without LTO.
 The default-mode libraries retain debug information. Fat APE binaries combine architecture
 slices and are independent of the fat/slim LTO object format.
@@ -37,11 +36,10 @@ The executables carry their symbol tables, which name the functions in backtrace
 ## Usage
 
 ```sh
-./seed.sh           # bootstrap: cosmocc 4.0.2 -> GCC 16 (stage1) + libc (default + tiny modes)
-./tools/llvm.sh     # clang, lld and compiler-rt (seed GCC)
-./tools/libc.sh     # build sysv, dbg, optlinux, and tinylinux
+./libc.sh           # the libc in every mode, headers and cosmo's tools (cosmocc 4.0.2's GCC)
+./tools/llvm.sh     # clang, lld and compiler-rt (the seed's clang)
 ./tools/picolibc.sh # picolibc for the pico boards (with tools/llvm.sh's clang)
-./tools/<name>.sh   # build one tool job (see tools/)
+./tools/<name>.sh   # build one tool job (see tools/), with the seed's clang and libc.sh's libc
 ./package.sh        # join both architectures into o/cosmocc.tar.xz (and o/bsdtar)
 ./package.sh --native  # package the host architecture as cosmocc-amd64.tar.xz or cosmocc-arm64.tar.xz
 ```
@@ -52,9 +50,9 @@ uses full build outputs from both architectures. The native package uses its hos
 outputs and imports the other target's runtime files for linking.
 
 In CI, a `plan` job computes every output's key (see **Caching**) and starts a child pipeline
-with only the jobs whose outputs are not stored yet (`ci.sh`). Each tool job needs its
-architecture's seed, and each runner starts `libc` first. Each native package waits for its
-host's tools and both targets' runtime outputs. The fat package waits for both builds. If one
+with only the jobs whose outputs are not stored yet (`ci.sh`). Its stages: `libc` (one job per
+architecture), then `tool` (each tool job needs its architecture's libc), `package` and
+`release`. Each native package waits for its host's tools and both architectures' libc. The fat package waits for both builds. If one
 package is missing, all three are built again. The release job tests the fat archive on arm64.
 On the default branch, it publishes all three archives, `symtabs.tar.xz`, one fat `bsdtar`
 extractor and `SHA256SUMS`, under the tag that the packages name. If the latest release has the
@@ -67,7 +65,7 @@ the tool versions, as in the release description. A local `package.sh` writes no
 
 Host requirements (Debian/Ubuntu): `ca-certificates curl xz-utils bzip2 unzip patch m4 make perl
 cmake python3 meson ninja-build` (meson and ninja for picolibc). No host compiler is needed: the
-bootstrap is the pinned cosmocc 4.0.2 release.
+libc's compiler is the pinned cosmocc 4.0.2 release, and the tools' is the pinned seed release.
 
 ## Layout
 
@@ -76,8 +74,8 @@ bootstrap is the pinned cosmocc 4.0.2 release.
 | `sources.txt` | every source: name, URL, sha256 |
 | `patches/<name>.*` | single-source patches and build sidecars |
 | `patches/<name>/NNNN-*.patch` | ordered changes applied when the source is unpacked |
-| `lib.sh` | shared settings and helpers (download, configure, cache keys, libc and seed GCC recipes) |
-| `seed.sh`, `tools/*.sh`, `package.sh` | one per CI job |
+| `lib.sh` | shared settings and helpers (download, configure, cache keys, libc recipes, the seed toolchain) |
+| `libc.sh`, `tools/*.sh`, `package.sh` | one per CI job |
 | `ci.sh` | CI driver: plans the pipeline, stores and fetches outputs, releases, prunes |
 | `tests/` | driver tests that `package.sh` runs, and a comparison with the old driver script |
 
@@ -85,30 +83,31 @@ bootstrap is the pinned cosmocc 4.0.2 release.
 
 ## How it works
 
-1. **seed**: cosmocc 4.0.2's GCC 14 first builds cosmopolitan master's libc in tiny mode
-   ("tc0"), then binutils 2.47 + GCC 16 (stage1) against it. Stage1 then rebuilds the libc's
-   default and tiny modes, with cosmo's vendored GCC intrinsics headers regenerated from GCC 16.
-2. **tools**: `libc` builds the four remaining library modes. The seed builds the other tools,
-   including LLVM, as `$ARCH` ELF slices (normal libc, patchable function entries). One clang
-   targets everything, so each runner builds LLVM once, and then compiler-rt with it.
-3. **package**: merges seed + libc modes + tools per architecture. It uses `apelink` to combine
+1. **libc**: cosmocc 4.0.2's GCC 14 (the compiler that cosmopolitan master expects) builds our
+   patched `fixupobj`, then the libc in all six modes (default, tiny, sysv, dbg, optlinux,
+   tinylinux) with the pinned time zone data, the headers and cosmo's own tools.
+2. **tool**: the seed release's clang, with the libc job's libc, headers and tools in place of
+   its own, builds every tool, including LLVM, as `$ARCH` ELF slices (normal libc, patchable
+   function entries). One clang targets everything, so each runner builds LLVM once, and then
+   compiler-rt with it.
+3. **package**: merges libc + tools per architecture. It uses `apelink` to combine
    executable slices into fat APE binaries. Native packages contain one host slice per tool.
    Both compiler targets are included. `cosmocc` and `cosmoc++` produce fat APEs in every
    package.
    The native arm64 package supports Linux and macOS. The Windows PE slice is x86_64.
-   Packaging removes the seed's GCC and binutils, links GCC's tool names
-   (`<arch>-unknown-cosmo-cc`, `-ar`, ...) to the llvm tools, refreshes cosmo's vendored clang
+   Packaging links the per-architecture tool names (`<arch>-unknown-cosmo-cc`, `-ar`, ...) to
+   the llvm tools, refreshes cosmo's vendored clang
    intrinsics headers (`third_party/{intel,aarch64}/clang`) from clang's own, replaces symbolic and hard links
    with the alias manifest (`dist/layout.sh`), and adds the fat driver, the installer program
    and the activation scripts (`dist/bundle.sh`).
 
 **Caching**: each job's output carries a `.key`, a hash of `lib.sh`, its own script, and the
 `sources.txt` lines and patches of every source in its `USES` list (tools also include the
-seed's key). A package's key covers `package.sh`, `dist/`, `tests/` and its inputs' keys. Keys
-depend only on the repository, so CI computes them all before it runs anything. It stores each
-output once, in the project's package registry, as `build-cache/<key>/<output>.tar.xz`. A job
-runs only if its output is missing. `src` refuses sources missing from `USES`, so the key can't
-silently go stale.
+libc's key and the seed release's `sources.txt` line). A package's key covers `package.sh`,
+`dist/`, `tests/` and its inputs' keys. Keys depend only on the repository, so CI computes them
+all before it runs anything. It stores each output once, in the project's package registry, as
+`build-cache/<key>/<output>.tar.xz`. A job runs only if its output is missing. `src` refuses
+sources missing from `USES`, so the key can't silently go stale.
 
 **CA certificates**: OpenSSL (in cmake and git) defaults to Mozilla's CA bundle, embedded in
 the programs that need it (`/zip/usr/share/ssl/cert.pem`, from `sources.txt`'s `cacert`).
@@ -118,8 +117,7 @@ the programs that need it (`/zip/usr/share/ssl/cert.pem`, from `sources.txt`'s `
 profile when it exits (`default_<n>.profraw`, or `$LLVM_PROFILE_FILE`). `llvm-profdata merge -o
 prog.profdata *.profraw` indexes the profiles, and `-fprofile-use=prog.profdata` compiles with
 them. A training run only profiles the slice that ran, so train on both architectures (with
-separate profiles) to optimize both. The seed's GCC still has `libgcov`, so that tool jobs can
-build with GCC's PGO (Python).
+separate profiles) to optimize both. Tool jobs build Python this way, with the seed's clang.
 
 `clang` takes its target from its name: `x86_64-unknown-cosmo-cc` and `aarch64-unknown-cosmo-cc`
 (and `-c++`) are links to it, and clang's Cosmopolitan toolchain (`patches/llvm/0007`) links

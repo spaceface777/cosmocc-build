@@ -1,4 +1,5 @@
-# Each architecture builds from its own seed. Package both native releases and a fat release.
+# Each architecture builds its libc (libc.sh, with cosmocc 4.0.2's GCC), then its tools with the
+# pinned seed release's clang (lib.sh). Package both native releases and a fat release.
 # The plan job computes every output's cache key from the repository. The run job then starts a
 # child pipeline (this file plus the plan's o/child.yml) that has only the jobs whose outputs are
 # not stored yet (ci.sh).
@@ -18,7 +19,7 @@ default:
     - apt-get install -y --no-install-recommends ca-certificates curl xz-utils bzip2 unzip patch
       m4 make perl cmake python3 meson ninja-build
 
-stages: [plan, run, seed, build, package, release]
+stages: [plan, run, libc, tool, package, release]
 
 plan:
   stage: plan
@@ -49,16 +50,16 @@ run:
         job: plan
     strategy: depend
 
-# Templates for the child pipeline. ci.sh names the jobs (seed-amd64, build-arm64: [git],
-# package-fat, ...) and sets OUTPUT to the path of each job's output under o/ (x86_64/seed, ...).
-.seed:
-  stage: seed
+# Templates for the child pipeline. ci.sh names the jobs (libc-amd64, tool-arm64: [git],
+# package-fat, ...) and sets OUTPUT to the path of each job's output under o/ (x86_64/libc, ...).
+.libc:
+  stage: libc
   timeout: 4h
   script: ./ci.sh build "$OUTPUT"
 
 .tool:
-  extends: .seed
-  stage: build
+  extends: .libc
+  stage: tool
 
 .package:
   stage: package

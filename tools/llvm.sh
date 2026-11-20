@@ -12,8 +12,9 @@ USES="llvm zlib zstd"
 # new. Off, now that the C library, the tools and the pico firmware build with it.
 ASSERTIONS=OFF
 
-# no LTO: GCC's whole-program link of bin/llvm ran out of memory on the arm64 runner and out of
-# time (4h) on the amd64 one (NOTES.md, "Clang and lld instead of GCC and binutils")
+# no LTO for now. GCC's whole-program link of bin/llvm ran out of memory on the arm64 runner and
+# out of time (4h) on the amd64 one (NOTES.md, "Clang and lld instead of GCC and binutils"). The
+# seed's clang builds it now: ThinLTO, PGO and Propeller come next.
 LTO=
 
 # multicall tools that the packages don't ship (Darwin, Windows and debuginfod tools, ...);
@@ -78,7 +79,7 @@ runtimes() {
 }
 
 # rt <name> <cmake args>...: build and install compiler-rt in <builddir>/rt-<name>, with nothing
-# but what the arguments turn on, and the tool job's flags (for this host's GCC) left out
+# but what the arguments turn on, and the tool job's flags (for the seed's compiler) left out
 rt() {
   d=$build/rt-$1
   shift

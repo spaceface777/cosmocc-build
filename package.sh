@@ -1,5 +1,5 @@
 #!/bin/sh
-# Package seed and tool outputs as fat APEs or native APEs (--native).
+# Package libc and tool outputs as fat APEs or native APEs (--native).
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
@@ -79,7 +79,7 @@ EOF
   fi
 )
 
-# tracing: one program of each kind (built by tools/*.sh, cosmo's own tools from the seed, the
+# tracing: one program of each kind (built by tools/*.sh, cosmo's own tools from libc.sh, the
 # posix userland, cosmocc-env.exe) logs its system calls with --strace, and with --ftrace its
 # function calls, by name: the normal libc, patchable function entries and the embedded symbol
 # table (NOTES.md, "Tools with --strace and --ftrace").
@@ -154,7 +154,7 @@ install_aliases() {
 python_library() {
   [ -d "$OUT/lib/python3.15" ] || return 0
   rm -f "$O/python-lib.zip"
-  "$SEED/bin/zipcopy" "$OUT/bin/python" "$O/python-lib.zip"
+  "$LIBC/bin/zipcopy" "$OUT/bin/python" "$O/python-lib.zip"
   python3 -I - "$OUT" "$O/python-lib.zip" <<'EOF'
 import os, stat, sys, zipfile
 root, out = sys.argv[1], sys.argv[2]
@@ -173,7 +173,7 @@ with zipfile.ZipFile(out, "a", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             with open(os.path.join(directory, name), "rb") as f:
                 z.writestr(info, f.read(), zipfile.ZIP_DEFLATED)
 EOF
-  "$SEED/bin/zipcopy" "$O/python-lib.zip" "$OUT/bin/python"
+  "$LIBC/bin/zipcopy" "$O/python-lib.zip" "$OUT/bin/python"
   rm -rf "$OUT/lib/python3.15" "$O/python-lib.zip"
 }
 
@@ -224,35 +224,23 @@ case "${1:-}" in
 esac
 
 OUT=$O/cosmocc
-APELINK=$SEED/bin/apelink
+APELINK=$LIBC/bin/apelink
 rm -rf "$OUT"
 
 merge() {
   mkdir -p "$2"
-  for t in "$O/$1/seed" "$O/$1"/tools/*; do
+  for t in "$O/$1/libc" "$O/$1"/tools/*; do
     cp -a "$t/." "$2/"
   done
-  without_gcc "$2" "$O/$1/seed/.stage1"
+  arch_names "$2"
 }
 
-# without_gcc <tree> <stage1 list>: the seed's GCC and binutils build the libc and the tools, but
-# the packages' compilers are LLVM's (tools/llvm.sh; NOTES.md, "Clang and lld instead of GCC and
-# binutils"). Remove GCC and binutils, with their pages, and give the per-architecture names to
-# clang and the llvm binutils, which find their tool and target by name.
-without_gcc() (
+# arch_names <tree>: the per-architecture compiler and binutils names, for clang and the llvm
+# binutils, which find their tool and target by name (tools/llvm.sh; NOTES.md, "Clang and lld
+# instead of GCC and binutils")
+arch_names() (
   cd "$1"
-  while read -r f; do
-    rm -f "$f"
-  done <"$2"
-  rm -f .stage1 bin/*-linux-cosmo-* bin/cosmocross bin/tlscc ./*-linux-cosmo/lib/libgcov.a
-  rm -rf lib/gcc lib/bfd-plugins libexec/gcc ./*-linux-cosmo/bin ./*-linux-cosmo/lib/ldscripts
-  rm -f share/man/man1/*-linux-cosmo-* share/man/man7/fsf-funding.7 share/man/man7/gfdl.7 \
-    share/man/man7/gpl.7
-  for i in as bfd binutils ctf-spec ld ldint sframe-spec; do
-    rm -f "share/info/$i.info"
-  done
   for a in x86_64 aarch64; do
-    rm -f "bin/$a-unknown-cosmo-as"
     for n in cc:clang c++:clang++ ar:llvm-ar ranlib:llvm-ranlib nm:llvm-nm objcopy:llvm-objcopy \
       objdump:llvm-objdump readelf:llvm-readelf strip:llvm-strip addr2line:llvm-addr2line \
       c++filt:llvm-cxxfilt size:llvm-size ld:ld.lld; do
@@ -260,9 +248,6 @@ without_gcc() (
       ln -s "${n#*:}" "bin/$a-unknown-cosmo-${n%%:*}"
     done
   done
-  # upstream's cosmoar, cosmoranlib and cosmoaddr2line run binutils' <arch>-linux-cosmo-*
-  sed -i -E 's/-linux-cosmo-(ar|ranlib|addr2line)\b/-unknown-cosmo-\1/g' \
-    bin/cosmoar bin/cosmoranlib bin/cosmoaddr2line
 )
 
 # is_exe <file>: is it an ELF executable (not an object file or library)?
@@ -319,8 +304,8 @@ fat_or_copy() {
   elif [ -f "$x" ]; then
     echo "apelink $1"
     name=${1#./}
-    set -- -V linux+mac+windows -l "$O/x86_64/seed/bin/ape-x86_64.elf" \
-      -l "$O/aarch64/seed/bin/ape-aarch64.elf" -M "$O/aarch64/seed/bin/ape-m1.c"
+    set -- -V linux+mac+windows -l "$O/x86_64/libc/bin/ape-x86_64.elf" \
+      -l "$O/aarch64/libc/bin/ape-aarch64.elf" -M "$O/aarch64/libc/bin/ape-m1.c"
     # with the symbol tables, which symtabs.tar.xz also gets
     "$APELINK" "$@" -o "$OUT/$name" "$x" "$a"
     save_symtabs "$OUT/$name" "$name"
@@ -366,15 +351,9 @@ package_native() {
   merge "$ARCH" "$OUT"
   # clang builds for both targets. Add the opposite target's link inputs.
   target=$other-linux-cosmo
-  other_build=$O/$other
-  runtime=$other_build/seed/$target/lib
   mkdir -p "$OUT/$target/lib"
-  for f in "$runtime"/*.a "$runtime"/*.o "$runtime"/*.lds "$runtime/tiny"; do
-    cp -a "$f" "$OUT/$target/lib/"
-  done
-  cp -a "$other_build/tools/libc/$target/lib/." "$OUT/$target/lib/"
-  rm -f "$OUT/$target/lib/libgcov.a"
-  cp -a "$other_build/seed/bin/ape-$other.elf" "$OUT/bin/"
+  cp -a "$O/$other/libc/$target/lib/." "$OUT/$target/lib/"
+  cp -a "$O/$other/libc/bin/ape-$other.elf" "$OUT/bin/"
 
   find "$OUT" -type f | sort | while read -r f; do
     if is_slice "$f"; then

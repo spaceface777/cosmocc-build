@@ -6,8 +6,8 @@
 # child pipeline has one placeholder job: GitLab refuses an empty one.
 #
 # Outputs are named by their path under o/, and their jobs by jobname:
-#   <arch>/seed, <arch>/tools/<tool>  seed.sh and tools/<tool>.sh (arch x86_64 or aarch64), in
-#                                     jobs seed-amd64 and build-amd64: [<tool>] (or arm64)
+#   <arch>/libc, <arch>/tools/<tool>  libc.sh and tools/<tool>.sh (arch x86_64 or aarch64), in
+#                                     jobs libc-amd64 and tool-amd64: [<tool>] (or arm64)
 #   pkg/amd64, pkg/arm64, pkg/fat     package.sh --native on each runner, and package.sh, in
 #                                     jobs package-amd64, package-arm64 and package-fat
 #   release                           the tag of the release that has these packages' files
@@ -17,17 +17,16 @@
 # BUILD_INFO, equal the latest release's publishes nothing.
 #
 #   ci.sh plan              write the child pipeline, o/child.yml
-#   ci.sh build <output>    build a seed or a tool and store it
-#   ci.sh package <output>  build a package from the stored seeds and tools, and store it
+#   ci.sh build <output>    build a libc or a tool and store it
+#   ci.sh package <output>  build a package from the stored libcs and tools, and store it
 #   ci.sh release           smoke-test the fat package. With PUBLISH set, also publish all
 #                           packages, unless the latest release has identical files.
 #   ci.sh prune             delete old releases and stale build-cache entries
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
-# Each runner takes 4 jobs at a time, in this order. libc first: it is the native packages'
-# only cross-architecture input, so it must never wait in the queue. The rest are LPT-scheduled.
-TOOLS="libc llvm cmake git python coreutils bsdtar ccache findutils bash
+# Each runner takes 4 jobs at a time, in this order (LPT-scheduled), once its libc job is done.
+TOOLS="llvm cmake git python coreutils bsdtar ccache findutils bash
   diffutils grep sed patch gzip gawk file xz make ninja dash picolibc"
 KEEP_RELEASES=2  # prune deletes older releases and their packages
 CACHE_DAYS=3     # prune keeps unused build-cache entries this long (branches, reverts)
@@ -50,8 +49,8 @@ jobname() {
     *) echo "$1"; return ;;
   esac
   case $1 in
-    */seed) echo "seed-$a" ;;
-    */tools/*) echo "build-$a: [${1##*/}]" ;;
+    */libc) echo "libc-$a" ;;
+    */tools/*) echo "tool-$a: [${1##*/}]" ;;
   esac
 }
 
@@ -68,22 +67,22 @@ needs() {  # needs <tool>: the other tools whose outputs <tool>'s job builds wit
 
 inputs() {  # inputs pkg/<amd64|arm64|fat>: the outputs that the package is made from
   for a in x86_64 aarch64; do
-    echo $a/seed
+    echo $a/libc  # a native package's other target's runtime, too
     case $1:$a in
-      pkg/amd64:aarch64|pkg/arm64:x86_64) echo $a/tools/libc ;;  # the other target's runtime
+      pkg/amd64:aarch64|pkg/arm64:x86_64) ;;
       *) for t in $TOOLS; do echo $a/tools/$t; done ;;
     esac
   done
 }
 
-# keys: write each output's .key without building anything. The seed and tool keys come from
+# keys: write each output's .key without building anything. The libc and tool keys come from
 # their own scripts (KEY_ONLY, lib.sh). A package's key covers package.sh, dist/, tests/ and the
 # keys of its inputs. The release key is a hash of the three package keys.
 keys() (
   # Planning stamps live separately from completed build outputs.
   export O="$O/plan"
   for a in x86_64 aarch64; do
-    KEY_ONLY=1 ARCH=$a sh "$ROOT/seed.sh" >/dev/null
+    KEY_ONLY=1 ARCH=$a sh "$ROOT/libc.sh" >/dev/null
     for t in $TOOLS; do
       KEY_ONLY=1 ARCH=$a sh "$ROOT/tools/$t.sh" >/dev/null
     done
@@ -166,9 +165,9 @@ plan() {
   : >"$O/child.yml"
   JOBS=
   for a in x86_64 aarch64; do
-    want $a/seed .seed
+    want $a/libc .libc
     for t in $TOOLS; do
-      want $a/tools/$t .tool $a/seed $(for n in $(needs $t); do echo $a/tools/$n; done)
+      want $a/tools/$t .tool $a/libc $(for n in $(needs $t); do echo $a/tools/$n; done)
     done
   done
   # All three packages or none: each names the pipeline that built it in its BUILD_INFO, and a
@@ -200,12 +199,12 @@ plan() {
 
 # --- jobs ---------------------------------------------------------------------------------------
 
-build() {  # build <arch>/seed | <arch>/tools/<tool>, for this runner's architecture
+build() {  # build <arch>/libc | <arch>/tools/<tool>, for this runner's architecture
   keys
   case $1 in
-    "$ARCH"/seed) sh "$ROOT/seed.sh" ;;
+    "$ARCH"/libc) sh "$ROOT/libc.sh" ;;
     "$ARCH"/tools/*)
-      fetch "$ARCH/seed" $(for n in $(needs "${1##*/}"); do echo "$ARCH/tools/$n"; done)
+      fetch "$ARCH/libc" $(for n in $(needs "${1##*/}"); do echo "$ARCH/tools/$n"; done)
       sh "$ROOT/tools/${1##*/}.sh"
       ;;
     *) echo "ci.sh: cannot build $1 on $ARCH" >&2; exit 1 ;;

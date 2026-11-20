@@ -1,7 +1,12 @@
 # Pinned sources: <name> <url> <sha256>. src() unpacks each into $O/src/<name> and applies
 # the series patches/<name>/*.patch. Bumping a line only invalidates the jobs whose USES list it.
 
-# seed
+# seed: the tool jobs' compiler, a native package of an earlier release of ours (both lines name
+# the same one, NOTES.md "The pinned seed release")
+seed-x86_64  https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distribution-builder-test/packages/generic/cosmocc/2026.11.19-90/cosmocc-amd64.tar.xz b752f2ba13bc8158b577474bef2767bfb6ee6a609e2847202e3e916716ea3876
+seed-aarch64 https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distribution-builder-test/packages/generic/cosmocc/2026.11.19-90/cosmocc-arm64.tar.xz b213099713225619cd03ce063ca0d8275cbe3ea635c22caf7108fb2d2bfd0f91
+
+# libc: cosmocc 4.0.2's GCC builds it
 cosmocc      https://github.com/jart/cosmopolitan/releases/download/4.0.2/cosmocc-4.0.2.zip                            85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44
 cosmopolitan https://github.com/jart/cosmopolitan/archive/aefad27c09ffda64c6ac64bd69f758e9f9c7b91d.tar.gz              2ad113d1735280479183fee0a6b65159ca1999005a69b6d06cd5ec945e3fa32c
 tzcode       https://data.iana.org/time-zones/releases/tzcode2026f.tar.gz                                              5a18da01393679ef2559214dc687563f7f3d05691f6f58b7fbc0166f3e796cd6

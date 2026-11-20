@@ -5,7 +5,7 @@
 #
 #   dist/ape-arm64.sh [--update] [ape-m1.c]
 #
-# The default source is the pinned Cosmopolitan's, as the seed unpacked and patched it.
+# The default source is the pinned Cosmopolitan's, as the libc job unpacked and patched it.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 update=false
