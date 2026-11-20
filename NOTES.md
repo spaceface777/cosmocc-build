@@ -1958,31 +1958,68 @@ README once the build is stable.
 
 ## LLVM's PGO profile
 - Decisions (2026-11-20): `tools/llvm.sh` builds with ThinLTO and, once one is pinned, IR PGO.
-  The profile is trained outside CI by `pgo-train.sh`, uploaded to the package registry and
-  pinned by sha256 in `sources.txt` as `llvm-profile-<arch>` (`.profdata.xz`), so that the llvm
-  job's key covers it. One profile per architecture: arm64 first; amd64 builds with ThinLTO
-  alone until it has its own, trained the same way on an x86-64 machine (the MiniPC). A profile
-  from older sources only loses precision: its mismatch warnings stay warnings.
-- `pgo-train.sh [workload...]` runs in the CI image, in its own output tree (`$O/pgo-train`, the
-  same downloads): the libc, then the llvm job with `LLVM_PGO_GENERATE=<dir>`
-  (`-fprofile-generate=<dir>`: the directory is in the binary, so that only LLVM's processes
-  write there, not, say, Python's instrumented interpreter during its own PGO build), then every
-  other tool job with that LLVM as the seed toolchain's `bin/llvm` (`PGO_LLVM`, which is also in
-  those jobs' keys), then each workload script with that toolchain in `$PGO_TOOLCHAIN` and first
-  on `PATH`; then `llvm-profdata merge` and xz. The profile directory is cleared after the llvm
-  job: LLVM's build runs its instrumented tablegen programs.
+  The profile is uploaded to the package registry and pinned by sha256 in `sources.txt` as
+  `llvm-profile-<arch>` (`.profdata.xz`), so that the llvm job's key covers it. One profile per
+  architecture. A profile from older sources only loses precision: its mismatch warnings stay
+  warnings.
+- The profiles are trained in CI, by the PGO pipeline: a pipeline run by hand (web or API) with
+  the variable `PIPELINE=pgo`, never on a push. Its plan (`ci.sh plan`) has, per architecture:
+  the libc, from the build cache like any pipeline's; the instrumented LLVM (`llvm-instr`,
+  `pgo.sh instr`: the llvm job with `LLVM_PGO_GENERATE`), stored in the build cache too; then the
+  workloads in parallel jobs, each keeping only its counts, merged and weighted into one part
+  (`<arch>/pgo/parts/<part>.profdata`, an artifact); then their merge into the profile, uploaded
+  as `llvm-profile/<version>` with the `sources.txt` line in the job log; then LLVM built with it
+  (`llvm-pgo`, `LLVM_PGO_USE`), uploaded as `llvm-pgo/<version>`. The version is LLVM's, the day
+  and the pipeline's number (`22.1.8-20261121-<iid>`). Each upload is checked: the registry's
+  SHA-256, then an anonymous download's. `pgo.sh train` runs the same steps one after another,
+  outside CI. On the MiniPC (4 Intel N100 cores, at most 3 for this) the instrumented LLVM alone
+  was going to take hours; on the runners the llvm job takes 76-88 minutes (amd64) and 60
+  (arm64), and the workloads run side by side.
+- The instrumented LLVM writes its counts to `/tmp/llvm-pgo-counts` (`-fprofile-generate=<dir>`:
+  the directory is in the binary, and its key, so that only LLVM's processes write there, not,
+  say, Python's instrumented interpreter during its own PGO build). Each workload starts with it
+  empty. The merges use the seed release's `llvm-profdata` as it is (not instrumented), with one
+  thread: its libc predates 0039/0040.
+- Workload 1: the tool jobs but llvm (too slow instrumented; the suite covers clang's C++) and
+  picolibc (it needs the llvm job's output), built from scratch with the instrumented LLVM as
+  the seed toolchain's `bin/llvm` (`PGO_LLVM`), split round robin over 4 jobs (`tools-<n>`), at
+  weight 1. Workload 2: the quercus suite's parts, one job each (below). `pgo.sh` pins the
+  suite's commit and lists its parts; a suite whose `train.sh --parts` differs stops the job.
 - The workload that weights the profile is the quercus training suite (its `train.sh`): clean
   builds of the airport simulator and its test applets, and of the router application for
-  native_sim and the pico 2, repeated so that the code built most often in daily work dominates,
+  native_sim and the pico 2, weighted so that the code built most often in daily work dominates,
   not Zephyr's kernel nor the tool jobs' third-party sources. arm64 code generation is the hot
   path; x86-64 (cross builds) is cold; the pico boards are in between.
+- Weights, not repetitions: a clean rebuild of the same sources makes the compiler do the same
+  work, so one run's counts times a weight (`llvm-profdata merge -weighted-input`) stand in for
+  that many runs. No weight is above 5, though: a phase that weighs 20 runs 4 times at 5, so that
+  the small differences between runs (ThinLTO partitions, hash orders, addresses) reach the
+  profile, not one run's paths scaled up. Code that no run executes is cold either way; a varied
+  workload, not repetition, is what covers it. The totals are the first arm64 profile's
+  repetitions (3 simulator builds, 20 of each router step, 30 world links). The suite's parts,
+  one job each: `sim` (1 run x 3), `simlto`, `simnolto`, `pico`, `picolto` (a pristine build x 1,
+  then 4 runs x 5 of the clean compile and of the clean compile with the relink), `world` (6 x 5,
+  after an uncounted setup: the simulator and the router image), `pgo` (the firmware PGO
+  workflow, x 1).
+- File-local functions need the same source path in training and use. IR PGO names a `static`
+  function, or one in an anonymous namespace, by the path of its source file as the compiler got
+  it (`<path>;<name>`); a profile trained on sources elsewhere has no counts for them. The first
+  arm64 profile was trained by `pgo-train.sh` (since replaced by `pgo.sh`) in its own output
+  tree (`/o/pgo-train/src/llvm`), and is used at `<checkout>/o/src/llvm`: all 55,889 of its
+  file-local functions, 32% of its 176,902, never apply (a test file trained in one directory and
+  compiled in another: "no profile data available for function f"). Its arm64 gains (below)
+  came without them. The PGO pipeline builds `llvm-instr` and `llvm-pgo` from the same `$O/src`
+  in the same build directory (lib.sh: `$TOOL` names a variant's output, not its build
+  directory), and `tools/llvm.sh` counts a profile's file-local functions from other paths: a
+  fresh profile (`LLVM_PGO_USE`) with any is refused, a pinned one gets a log line.
 - The arm64 profile (trained 2026-11-20; 6214 s, 176902 functions) is the generic package
   `llvm-profile`, version `<llvm version>-<training date>` (`22.1.8-20261120`), one file per
   architecture. `ci.sh prune` deletes only `cosmocc` and `build-cache` packages, so it stays.
-- The suite is its own repository, gitlab.tue.nl/20223853/quercus-train-suite (private; `main`
-  at `edeabfa` trained this profile): the Quercus sources and their port commits, and `fetch.sh`,
-  which adds Zephyr, its modules and the simulator's dependencies at pinned commits and
-  SHA-256s, with q_sdk's patches. Fetched, it is identical, file for file, to the tree that
+- The suite is its own repository, gitlab.tue.nl/20223853/quercus-train-suite (public since
+  2026-11-20; `main` at `edeabfa` trained the first arm64 profile; `abbbccd` splits `train.sh`
+  into the PGO pipeline's weighted parts): the Quercus sources and their port commits, and
+  `fetch.sh`, which adds Zephyr, its modules and the simulator's dependencies at pinned commits
+  and SHA-256s, with q_sdk's patches. Fetched, it is identical, file for file, to the tree that
   trained the profile. A new run trains the same workload, not the same bytes.
 - Checking that a build uses the profile: `-Wno-profile-instr-*` are clang's frontend-PGO
   warnings and say nothing about IR PGO. The IR profile's own diagnostics come from LLVM's

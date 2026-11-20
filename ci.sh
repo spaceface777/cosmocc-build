@@ -11,6 +11,12 @@
 #   pkg/amd64, pkg/arm64, pkg/fat     package.sh --native on each runner, and package.sh, in
 #                                     jobs package-amd64, package-arm64 and package-fat
 #   release                           the tag of the release that has these packages' files
+# and, in the PGO pipeline (PIPELINE=pgo, pgo.sh):
+#   <arch>/tools/llvm-instr           the instrumented LLVM, in job pgo-instr-<amd64|arm64>
+#   <arch>/pgo/<part>                 one workload's counts (tools-<n>, or a suite part), in
+#                                     jobs pgo-<amd64|arm64>: [<part>]: artifacts, not stored
+#   <arch>/pgo/profile                their merged profile, in job pgo-merge-<amd64|arm64>
+#   <arch>/tools/llvm-pgo             LLVM built with it, in job pgo-llvm-<amd64|arm64>
 #
 # Each package archive has a BUILD_INFO: the release's name, commit, pipeline and tool versions
 # (notes). Its pipeline is the one that built the packages. A release whose contents, without
@@ -22,6 +28,9 @@
 #   ci.sh release           smoke-test the fat package. With PUBLISH set, also publish all
 #                           packages, unless the latest release has identical files.
 #   ci.sh prune             delete old releases and stale build-cache entries
+#   ci.sh pgo-train <output>  run one workload of the PGO pipeline (<arch>/pgo/<part>)
+#   ci.sh pgo-merge <output>  merge its parts, and upload the profile (<arch>/pgo/profile)
+#   ci.sh pgo-llvm <output>   build LLVM with that profile, and upload it (<arch>/tools/llvm-pgo)
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
@@ -50,7 +59,11 @@ jobname() {
   esac
   case $1 in
     */libc) echo "libc-$a" ;;
+    */tools/llvm-instr) echo "pgo-instr-$a" ;;
+    */tools/llvm-pgo) echo "pgo-llvm-$a" ;;
     */tools/*) echo "tool-$a: [${1##*/}]" ;;
+    */pgo/profile) echo "pgo-merge-$a" ;;
+    */pgo/*) echo "pgo-$a: [${1##*/}]" ;;
   esac
 }
 
@@ -86,6 +99,7 @@ keys() (
     for t in $TOOLS; do
       KEY_ONLY=1 ARCH=$a sh "$ROOT/tools/$t.sh" >/dev/null
     done
+    KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo.sh" instr >/dev/null  # llvm-instr
   done
   USES=
   for v in amd64 arm64 fat; do
@@ -161,6 +175,10 @@ want() {  # want <output> <template> <output>...: emit <output>'s job unless <ou
 }
 
 plan() {
+  if [ "${PIPELINE:-}" = pgo ]; then
+    pgo_plan
+    return
+  fi
   keys
   seed_release >/dev/null  # a pin that prune couldn't keep stops the pipeline here
   : >"$O/child.yml"
@@ -204,6 +222,10 @@ build() {  # build <arch>/libc | <arch>/tools/<tool>, for this runner's architec
   keys
   case $1 in
     "$ARCH"/libc) sh "$ROOT/libc.sh" ;;
+    "$ARCH"/tools/llvm-instr)
+      fetch "$ARCH/libc"
+      sh "$ROOT/pgo.sh" instr
+      ;;
     "$ARCH"/tools/*)
       fetch "$ARCH/libc" $(for n in $(needs "${1##*/}"); do echo "$ARCH/tools/$n"; done)
       sh "$ROOT/tools/${1##*/}.sh"
@@ -409,11 +431,107 @@ prune() {
   done <"$O/packages"
 }
 
+# --- the PGO pipeline ---------------------------------------------------------------------------
+# Run by hand only, with the variable PIPELINE=pgo (on a web or API run; NOTES.md, "LLVM's PGO
+# profile"): for each architecture, the instrumented LLVM (stored like any output, so a rerun
+# reuses it), then the workloads in parallel, each keeping only its counts (pgo.sh), then their
+# merge into the profile, then LLVM built with it. The profile and that LLVM are uploaded as
+# llvm-profile/<version> and llvm-pgo/<version>.
+
+PGO_TOOL_JOBS=4  # workload 1's tool jobs, split round robin (in $TOOLS' longest-first order)
+
+pgo_tools() {  # pgo_tools <n>: the tool jobs of the workload-1 job tools-<n>
+  i=0
+  for t in $(sh "$ROOT/pgo.sh" list tools); do
+    [ $((i % PGO_TOOL_JOBS + 1)) -ne "$1" ] || echo "$t"
+    i=$((i + 1))
+  done
+}
+
+pgo_plan() {
+  keys
+  : >"$O/child.yml"
+  JOBS=
+  for a in x86_64 aarch64; do
+    want $a/libc .libc
+    want $a/tools/llvm-instr .pgo-instr $a/libc
+    parts=
+    i=0
+    while [ $i -lt $PGO_TOOL_JOBS ]; do
+      i=$((i + 1))
+      parts="$parts $a/pgo/tools-$i"
+    done
+    for p in $(sh "$ROOT/pgo.sh" list parts); do
+      parts="$parts $a/pgo/$p"
+    done
+    for p in $parts; do
+      emit $p .pgo-train $a/libc $a/tools/llvm-instr
+    done
+    emit $a/pgo/profile .pgo-merge $parts
+    emit $a/tools/llvm-pgo .pgo-llvm $a/libc $a/pgo/profile
+  done
+  cat "$O/child.yml"
+}
+
+# pgo_version: the uploads' version, the same in every job of a pipeline: LLVM's version, the
+# day the parent pipeline started (UTC) and its number
+pgo_version() {
+  d=${PARENT_PIPELINE_CREATED_AT%%T*}
+  echo "$(version llvm)-$(echo "$d" | tr -d -)-$PARENT_PIPELINE_IID"
+}
+
+# upload <file> <package> <version>: upload <file> as <package>/<version>/<its name>, check the
+# registry's SHA-256, then download it anonymously and check it again; print its URL
+upload() {
+  u=$PKG/$2/$3/${1##*/}
+  sum=$(sha256sum "$1" | cut -d' ' -f1)
+  log "upload $1 ($sum) to $u"
+  api -o "$O/upload.json" --upload-file "$1" "$u?select=package_file"
+  grep -q "\"file_sha256\":\"$sum\"" "$O/upload.json" || {
+    echo "ci.sh: the registry has another SHA-256 for $u: $(cat "$O/upload.json")" >&2
+    exit 1
+  }
+  curl -fsSL --retry 3 -o "$O/download" "$u"
+  echo "$sum  $O/download" | sha256sum -c
+  rm "$O/download"
+}
+
+pgo_train() {  # pgo_train <arch>/pgo/<part>
+  keys
+  fetch "$ARCH/libc" "$ARCH/tools/llvm-instr"
+  p=${1##*/}
+  case $p in
+    tools-*) sh "$ROOT/pgo.sh" tools "$p" $(pgo_tools "${p#tools-}") ;;
+    *) sh "$ROOT/pgo.sh" suite "$p" ;;
+  esac
+}
+
+pgo_merge() {  # pgo_merge <arch>/pgo/profile: the parts are the workload jobs' artifacts
+  sh "$ROOT/pgo.sh" merge
+  f=$O/$ARCH/pgo/llvm-profile-$ARCH.profdata.xz
+  upload "$f" llvm-profile "$(pgo_version)"
+  log "sources.txt:"
+  echo "llvm-profile-$ARCH $PKG/llvm-profile/$(pgo_version)/${f##*/} $(sha256sum "$f" | cut -d' ' -f1)"
+}
+
+pgo_llvm() {  # pgo_llvm <arch>/tools/llvm-pgo: the profile is the merge job's artifact
+  keys
+  fetch "$ARCH/libc"
+  sh "$ROOT/pgo.sh" llvm
+  f=$O/llvm-pgo-$ARCH.tar.xz
+  XZ_OPT=-T0 tar -C "$O/$ARCH/tools/llvm-pgo" -cJf "$f" .
+  upload "$f" llvm-pgo "$(pgo_version)"
+}
+
 case ${1:-} in
   plan) plan ;;
   build) build "$2" ;;
   package) package "$2" ;;
   release) release ;;
   prune) prune ;;
-  *) echo "usage: $0 plan | build <output> | package <output> | release | prune" >&2; exit 2 ;;
+  pgo-train) pgo_train "$2" ;;
+  pgo-merge) pgo_merge "$2" ;;
+  pgo-llvm) pgo_llvm "$2" ;;
+  *) echo "usage: $0 plan | build <output> | package <output> | release | prune |" \
+    "pgo-train|pgo-merge|pgo-llvm <output>" >&2; exit 2 ;;
 esac

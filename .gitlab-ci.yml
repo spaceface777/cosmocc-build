@@ -3,6 +3,8 @@
 # The plan job computes every output's cache key from the repository. The run job then starts a
 # child pipeline (this file plus the plan's o/child.yml) that has only the jobs whose outputs are
 # not stored yet (ci.sh).
+# A pipeline run by hand with the variable PIPELINE=pgo is the PGO pipeline instead: it trains
+# LLVM's PGO profiles and builds LLVM with them (ci.sh, pgo.sh; NOTES.md, "LLVM's PGO profile").
 workflow:
   rules:
     - if: $CI_COMMIT_BRANCH
@@ -19,7 +21,7 @@ default:
     - apt-get install -y --no-install-recommends ca-certificates curl xz-utils bzip2 unzip patch
       m4 make perl cmake python3 meson ninja-build
 
-stages: [plan, run, libc, tool, package, release]
+stages: [plan, run, libc, tool, package, release, pgo-train, pgo-merge, pgo-llvm]
 
 plan:
   stage: plan
@@ -83,6 +85,31 @@ run:
     - apt-get update
     - apt-get install -y --no-install-recommends ca-certificates curl jq
   script: ./ci.sh prune
+
+# The PGO pipeline's templates. Each workload keeps only its counts, as an artifact for the merge.
+.pgo-instr:
+  extends: .libc
+  stage: tool
+
+.pgo-train:
+  stage: pgo-train
+  timeout: 4h
+  script: ./ci.sh pgo-train "$OUTPUT"
+  artifacts:
+    paths: [o/*/pgo/parts/]
+    expire_in: 1 week
+
+.pgo-merge:
+  stage: pgo-merge
+  script: ./ci.sh pgo-merge "$OUTPUT"
+  artifacts:
+    paths: [o/*/pgo/llvm-profile-*.profdata.xz]
+    expire_in: 1 week
+
+.pgo-llvm:
+  stage: pgo-llvm
+  timeout: 4h
+  script: ./ci.sh pgo-llvm "$OUTPUT"
 
 .up-to-date:
   stage: release

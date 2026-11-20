@@ -42,6 +42,7 @@ The executables carry their symbol tables, which name the functions in backtrace
 ./tools/<name>.sh   # build one tool job (see tools/), with the seed's clang and libc.sh's libc
 ./package.sh        # join both architectures into o/cosmocc.tar.xz (and o/bsdtar)
 ./package.sh --native  # package the host architecture as cosmocc-amd64.tar.xz or cosmocc-arm64.tar.xz
+./pgo.sh train      # train LLVM's PGO profile here, and build LLVM with it (CI: the PGO pipeline)
 ```
 
 Each script builds the slice for the host architecture (`ARCH=x86_64|aarch64`, default
@@ -58,6 +59,17 @@ On the default branch, it publishes all three archives, `symtabs.tar.xz`, one fa
 extractor and `SHA256SUMS`, under the tag that the packages name. If the latest release has the
 same contents (apart from `BUILD_INFO`), it publishes nothing. A `prune` job keeps the latest
 two releases and the seed release. Release tags do not start another pipeline.
+
+The PGO pipeline runs only by hand: a pipeline run (web or API) with the variable `PIPELINE=pgo`.
+For each architecture it builds an instrumented LLVM, runs the training workloads with it in
+parallel jobs (the tool jobs, and the parts of the quercus training suite), merges their counts
+into LLVM's PGO profile, and builds LLVM with that profile. It uploads the profile as
+`llvm-profile/<version>` and that LLVM as `llvm-pgo/<version>`; the merge job's log has the
+`sources.txt` line that pins the profile (NOTES.md, "LLVM's PGO profile"). For example:
+
+```sh
+glab ci run -b <branch> --variables PIPELINE:pgo
+```
 
 Each archive has a `BUILD_INFO` file: the release that it is (`# cosmocc 2026.11.18-47`: the
 day its pipeline started and the pipeline's number), the commit and pipeline that built it, and
@@ -76,6 +88,7 @@ libc's compiler is the pinned cosmocc 4.0.2 release, and the tools' is the pinne
 | `patches/<name>/NNNN-*.patch` | ordered changes applied when the source is unpacked |
 | `lib.sh` | shared settings and helpers (download, configure, cache keys, libc recipes, the seed toolchain) |
 | `libc.sh`, `tools/*.sh`, `package.sh` | one per CI job |
+| `pgo.sh` | LLVM's PGO training: the instrumented LLVM, the workloads, the merge, the optimized LLVM |
 | `ci.sh` | CI driver: plans the pipeline, stores and fetches outputs, releases, prunes |
 | `tests/` | driver tests that `package.sh` runs |
 
