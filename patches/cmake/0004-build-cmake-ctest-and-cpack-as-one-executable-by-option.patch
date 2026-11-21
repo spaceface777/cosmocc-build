@@ -1,0 +1,116 @@
+Subject: Build cmake, ctest and cpack as one executable, by option
+
+cmake, ctest and cpack are three executables over nearly the same code: CTestLib and CPackLib
+are built on CMakeLib, and each program links all of it statically. In cosmocc-build's fat
+package they were 109 MB together (36 MB each) and about 20 MB of the release's xz stream.
+
+CMake_MULTICALL (default OFF) builds one cmake executable from the three sources:
+ctest.cxx's and cpack.cxx's main() become ctest_main() and cpack_main(), and cmake's main()
+runs them when the program's name, without a directory and without .exe or .com, is ctest or
+cpack. ctest and cpack are then links to cmake, or copies of it, which the build leaves to the
+packager. Both find the other programs as before: FindCMakeResources() takes the directory of
+the running program, where ctest and cpack sit beside cmake under their own names. Without the
+option nothing changes.
+
+--- a/Source/CMakeLists.txt
++++ b/Source/CMakeLists.txt
+@@ -1405,7 +1405,18 @@
+ # Render config header file for CPackLib
+ configure_file(CPack/cmCPackConfigure.h.in CPack/cmCPackConfigure.h)
+ 
++
++# One cmake executable that is also ctest and cpack, by the name it runs as
++# (links or copies named ctest and cpack, which this build doesn't install)
++option(CMake_MULTICALL "Build cmake, ctest and cpack as one executable" OFF)
++mark_as_advanced(CMake_MULTICALL)
+ 
++if(CMake_MULTICALL)
++  add_executable(cmake cmakemain.cxx cmcmd.cxx cmcmd.h ctest.cxx CPack/cpack.cxx)
++  target_link_libraries(cmake PRIVATE CMakeLib CTestLib CPackLib ManifestLib)
++  target_compile_definitions(cmake PRIVATE CMake_MULTICALL)
++  list(APPEND _tools cmake)
++else()
+ # Build CMake executable
+ add_executable(cmake cmakemain.cxx cmcmd.cxx cmcmd.h)
+ target_link_libraries(cmake PRIVATE CMakeLib ManifestLib)
+@@ -1420,6 +1431,7 @@
+ add_executable(cpack CPack/cpack.cxx)
+ target_link_libraries(cpack PRIVATE CPackLib ManifestLib)
+ list(APPEND _tools cpack)
++endif()
+ 
+ # Curses GUI
+ if(BUILD_CursesDialog)
+--- a/Source/cmakemain.cxx
++++ b/Source/cmakemain.cxx
+@@ -1116,9 +1116,42 @@
+ #endif
+ }
+ } // namespace
++
++#ifdef CMake_MULTICALL
++int ctest_main(int argc, char const* const* argv);
++int cpack_main(int argc, char const* const* argv);
+ 
++namespace {
++// The program that the name this one runs as names: its file name without a
++// directory and without .exe or .com, case-insensitively on Windows.
++bool RunsAs(char const* av0, char const* name)
++{
++  std::string base = cmSystemTools::GetFilenameName(av0 ? av0 : "");
++  std::string ext = cmSystemTools::LowerCase(
++    cmSystemTools::GetFilenameLastExtension(base));
++  if (ext == ".exe" || ext == ".com") {
++    base = cmSystemTools::GetFilenameWithoutLastExtension(base);
++  }
++#  ifdef _WIN32
++  base = cmSystemTools::LowerCase(base);
++#  endif
++  return base == name;
++}
++}
++#endif
++
+ int main(int ac, char const* const* av)
+ {
++#ifdef CMake_MULTICALL
++  // One program for cmake, ctest and cpack, which share nearly all of their
++  // code: the name it runs as says which.
++  if (ac > 0 && RunsAs(av[0], "ctest")) {
++    return ctest_main(ac, av);
++  }
++  if (ac > 0 && RunsAs(av[0], "cpack")) {
++    return cpack_main(ac, av);
++  }
++#endif
+   cm::optional<cm::StdIo::Console> console = cm::StdIo::Console();
+ 
+   cmsys::Encoding::CommandLineArguments args =
+--- a/Source/ctest.cxx
++++ b/Source/ctest.cxx
+@@ -185,7 +185,11 @@
+ } // anonymous namespace
+ 
+ // this is a test driver program for cmCTest.
++#ifdef CMake_MULTICALL
++int ctest_main(int argc, char const* const* argv)
++#else
+ int main(int argc, char const* const* argv)
++#endif
+ {
+   cm::StdIo::Console console;
+ 
+--- a/Source/CPack/cpack.cxx
++++ b/Source/CPack/cpack.cxx
+@@ -89,7 +89,11 @@
+ } // namespace
+ 
+ // this is CPack.
++#ifdef CMake_MULTICALL
++int cpack_main(int argc, char const* const* argv)
++#else
+ int main(int argc, char const* const* argv)
++#endif
+ {
+   cm::StdIo::Console console;
+ 

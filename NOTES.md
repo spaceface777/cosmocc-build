@@ -2362,3 +2362,12 @@ README once the build is stable.
   passes `tests/python.sh`.
 - The installer program `cosmocc-env.exe` is linked by the fat driver, which doesn't pass `-0`: its
   assets stay deflated (about 0.3 MB).
+
+## Multicall programs (2026-11-21)
+- cmake, ctest and cpack were three programs over nearly the same code (CTestLib and CPackLib
+  build on CMakeLib, each linked whole): 109 MB in the fat package, about 20 MB of its xz stream
+  (they're neighbours in the tar, so xz already shared some). patches/cmake/0004 adds
+  `CMake_MULTICALL`: one cmake, whose main() runs ctest's or cpack's when its name (without a
+  directory, `.exe` or `.com`) is ctest or cpack. `tools/cmake.sh` links ctest and cpack to it,
+  which become aliases (`layout.sh`). FindCMakeResources() takes the running program's
+  directory, where all three names are.

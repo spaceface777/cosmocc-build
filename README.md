@@ -11,7 +11,7 @@ that run on Linux, macOS and Windows, on x86_64 and arm64.
 | GNU make   | 4.4.1            | |
 | ninja      | 1.13.2           | |
 | ccache     | 4.14.3           | |
-| CMake      | 4.4.5            | libuv ported to its POSIX backend; on Windows, drive-letter paths get the libc's `/D/...` spelling (`patches/cmake/`) |
+| CMake      | 4.4.5            | libuv ported to its POSIX backend; on Windows, drive-letter paths get the libc's `/D/...` spelling; `cmake`, `ctest` and `cpack` are one program (`patches/cmake/`) |
 | git        | 2.56.1           | with HTTPS (curl 8.23 + OpenSSL 4.1 + zlib 1.4) |
 | bash       | 5.3              | |
 | Python     | 3.15.2           | static, its library in `bin/python`'s zip; the packages that `west build -b native_sim` imports (west 1.5.0, jsonschema, PyYAML, pyelftools, …), pure Python; `bin/west` launcher (`patches/python/`) |
