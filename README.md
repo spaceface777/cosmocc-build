@@ -7,7 +7,7 @@ that run on Linux, macOS and Windows, on x86_64 and arm64.
 | what       | version          | notes |
 |------------|------------------|-------|
 | LLVM       | 22.1.8           | one multicall program, `bin/llvm`: clang, lld, `llvm-profdata` and the llvm binutils, with links named after each; targets x86_64, aarch64 (`<arch>-unknown-linux-cosmo`, `patches/llvm/`) and ARM. compiler-rt's profile runtime for both cosmo targets (PGO), and its builtins for the pico boards (Cortex-M33 with and without FPU, Cortex-M0+) |
-| libc       | cosmopolitan `aefad27c0` | standard cosmo build flags, all 6 library modes; for Linux, macOS and Windows only (`patches/cosmopolitan/0033`) |
+| libc       | cosmopolitan `aefad27c0` | standard cosmo build flags with uncompressed debug information, 5 library modes (not `dbg`); for Linux, macOS and Windows only (`patches/cosmopolitan/0033`) |
 | GNU make   | 4.4.1            | |
 | ninja      | 1.13.2           | |
 | ccache     | 4.14.3           | |
@@ -28,8 +28,10 @@ Cosmopolitan's normal libc, not tiny mode's: every tool has `--strace` and `--ft
 debug information. cosmocc 4.0.2's GCC 14 builds the libc and cosmo's own tools (`apelink`,
 `zipobj`, …), in its default mode; apelink leaves their debug information out of the packages.
 Cosmopolitan builds the shipped runtime libraries with its own per-mode flags, without LTO.
-The default-mode libraries retain debug information. Fat APE binaries combine architecture
-slices and are independent of the fat/slim LTO object format.
+The default-mode libraries retain debug information, uncompressed (`-gz=none`, as in every tool
+build): xz packs it far better than zlib. There is no `dbg` mode: `-mdbg` links the default
+libraries, with a warning. Fat APE binaries combine architecture slices and are independent of the fat/slim LTO
+object format.
 The executables carry their symbol tables, which name the functions in backtraces and in
 `--ftrace` output. The release asset `symtabs.tar.xz` also has them for all three archives, as
 `symtabs/<file>/symtab.{amd64,arm64}`: the `.symtab.<arch>` zip assets that apelink embeds.
@@ -113,8 +115,8 @@ other tools' that LLVM.
 ## How it works
 
 1. **libc**: cosmocc 4.0.2's GCC 14 (the compiler that cosmopolitan master expects) builds our
-   patched `fixupobj`, then the libc in all six modes (default, tiny, sysv, dbg, optlinux,
-   tinylinux) with the pinned time zone data, the headers and cosmo's own tools.
+   patched `fixupobj`, then the libc in five modes (default, tiny, sysv, optlinux, tinylinux;
+   not dbg) with the pinned time zone data, the headers and cosmo's own tools.
 2. **tool**: the seed release's clang, with the libc job's libc, headers and tools in place of
    its own, builds LLVM (with the PGO profile, which the instrumented LLVM's training jobs make
    when its inputs change), and then compiler-rt with it; that LLVM builds every other tool, as

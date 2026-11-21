@@ -25,9 +25,13 @@ fi
 # and with patchable function entries, which the driver leaves out at -Os, so that they have
 # --ftrace (NOTES.md, "Tools with --strace and --ftrace"). Shipped runtime libraries use their
 # own per-mode flags; default mode keeps -g.
+# Debug information stays uncompressed (GCC compresses it by default, clang doesn't): xz packs
+# raw DWARF far better than per-section zlib (NOTES.md, "Uncompressed debug information"). The
+# libc build (cosmo) and every tool build get it.
+GZFLAGS=-gz=none
 case $ARCH in
-  x86_64) TOOLFLAGS="-Os -fpatchable-function-entry=18,16" ;;
-  *) TOOLFLAGS="-Os -fpatchable-function-entry=7,6" ;;
+  x86_64) TOOLFLAGS="-Os -fpatchable-function-entry=18,16 $GZFLAGS" ;;
+  *) TOOLFLAGS="-Os -fpatchable-function-entry=7,6 $GZFLAGS" ;;
 esac
 
 # make -s: CI logs are capped at 4 MB, so show warnings, errors and progress, not every command
@@ -296,7 +300,7 @@ cosmo() {
   t=$1
   shift
   env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS V=0 "$BOOT/bin/make" -C "$SRC/cosmopolitan" \
-    COSMOCC="$BOOT" TOOLCHAIN="$t/bin/$ARCH-linux-cosmo-" CONFIG_TARGET_ARCH= CCFLAGS=-Wno-error "$@"
+    COSMOCC="$BOOT" TOOLCHAIN="$t/bin/$ARCH-linux-cosmo-" CONFIG_TARGET_ARCH= CCFLAGS="-Wno-error $GZFLAGS" "$@"
 }
 
 # libc_src: fresh cosmopolitan sources, with current time zone data

@@ -1919,7 +1919,7 @@ README once the build is stable.
   shipping them: Windows paths, LTRANS quoting, gas section names, replaced `new`/`delete`, the
   `-fext-dce` miscompile), and they gave the tool jobs a current compiler with LTO and `libgcov`
   for PGO. Now:
-  - `libc.sh` (the `libc` stage, one job per architecture) builds the libc in all six modes, the
+  - `libc.sh` (the `libc` stage, one job per architecture) builds the libc in all its modes, the
     headers, the time zone data and cosmo's tools with cosmocc 4.0.2's GCC 14, the compiler that
     cosmopolitan master expects (it pins `.cosmocc/3.9.2`, also GCC 14.1, whose vendored
     intrinsics headers master has; `gcc16_intrinsics` is gone). The old seed's "tc0" step already
@@ -2308,3 +2308,36 @@ README once the build is stable.
 - Open: the toolchain's `find` (bfs) fails `-exec touch {} +` with "Exec format error": macOS
   can't execve() an APE, shells and execvp() retry through /bin/sh and cosmo's execve() has its
   fallback, but the path bfs spawns through doesn't. Seen once; not yet investigated.
+
+## Uncompressed debug information (2026-11-21)
+- Measured on release 2026.11.21-110 (`../tmp/size-audit/`): the libc (`libcosmo.a` and
+  `libcxx.a`, both targets, 6 modes) was 531 MB unpacked and about 70 MB of each archive's xz
+  stream, 215 MB (fat), 155 MB (amd64) and 146 MB (arm64). Stripping the debug information
+  left 22 MB: debug information was about 48 MB of every archive, all of it in the default and
+  dbg modes.
+- Most of that is DWARF that is already compressed: cosmocc 4.0.2's GCC compresses debug sections
+  by default (`SHF_COMPRESSED`, zlib per section; clang doesn't), and xz can't shrink zlib's
+  output. The relocations of those sections are not compressed, and xz shrinks them well.
+  `-gz=none` keeps them uncompressed (tested: GCC 14's `-g -c` gives `.debug_info` flag `C`
+  without it, none with it, on both targets). With `llvm-objcopy --decompress-debug-sections`
+  on the release's libraries, the libc's share of the archive was 55 MB instead of 70 (80 MB
+  more unpacked, which a compressing file system wins back).
+- `lib.sh` passes `-gz=none` (`GZFLAGS`) to cosmopolitan's build (`cosmo`, `CCFLAGS`, which its
+  make uses for .c, .cc and .S files) and to every tool build (`TOOLFLAGS`). The tools ship no
+  DWARF (apelink keeps only the loadable segments, the zip and the symbol tables), and clang
+  doesn't compress, so for them it only keeps that explicit. The one file cosmopolitan
+  assembles with `as` directly, `libc/empty.s`, is empty.
+- No dbg mode: nothing used it. In the training suite (quercus-train-suite) and in this
+  pipeline, the default mode builds the simulator, its tests, the native_sim builds and every
+  tool, and the tiny mode the simulator's world link (`qsim.py`, `-mtiny`) and
+  `tests/driver.sh`; sanitizer builds of the simulator need the host compiler. sysv, optlinux
+  and tinylinux aren't used either, but they share most of their code with the default and tiny
+  modes and cost only about 6 MB together. dbg cost about 33 MB. clang's `-mdbg` only chooses
+  the library directory (patches/llvm/0007), and the link takes the mode's linker script and
+  crt.o from there by path, so without `lib/dbg` it failed. 0007 now falls back to `lib/` for a
+  mode that the bundle lacks, and warns: "'dbg' libc not found in '<lib>', falling back to the
+  default libc" (`-Wno-cosmo-library-mode`). All modes but dbg, uncompressed: 30 MB of each archive instead
+  of 70.
+- The simulator's crash reports read DWARF (libbacktrace, `<exe>.dbg`), but only the
+  application's own: its crash tests run in the world, linked `-mtiny`, which has no libc DWARF
+  at all.

@@ -3,12 +3,26 @@ Subject: Add a Cosmopolitan toolchain to clang
 clang --target=<arch>-unknown-linux-cosmo, or <arch>-unknown-cosmo-cc as a link to it,
 does what cosmocc's per-architecture driver (patches/cosmopolitan/cosmocross.c) did:
 the bundle's headers before clang's, -include libc/integral/normalize.inc, the library
-modes (-mtiny, -mdbg, -msysv, -moptlinux, -mtinylinux) and -mcosmo, --ftrace patch
+modes (-mtiny, -mdbg, -msysv, -moptlinux, -mtinylinux; a mode that the bundle lacks
+links the default libraries, with a warning) and -mcosmo, --ftrace patch
 areas (-mftrace, -mno-ftrace), frame records, no red zone and indirect TLS references
 outside the Linux-only modes, signed char, -fportcosmo by default, no PIC, no ifunc (no
 loader applies IRELATIVE), and a link with ld.lld and the bundle's linker script,
 followed by fixupobj, and for -o foo.com objcopy and zipcopy.
 
+diff --git a/clang/include/clang/Basic/DiagnosticDriverKinds.td b/clang/include/clang/Basic/DiagnosticDriverKinds.td
+--- a/clang/include/clang/Basic/DiagnosticDriverKinds.td
++++ b/clang/include/clang/Basic/DiagnosticDriverKinds.td
+@@ -446,6 +446,9 @@ def warn_ignored_clang_option : Warning<"the flag '%0' has been deprecated and will be ignored">,
+ def warn_drv_unsupported_opt_for_target : Warning<
+   "optimization flag '%0' is not supported for target '%1'">,
+   InGroup<IgnoredOptimizationArgument>;
++def warn_drv_cosmo_mode_missing : Warning<
++  "'%0' libc not found in '%1', falling back to the default libc">,
++  InGroup<DiagGroup<"cosmo-library-mode">>;
+ def warn_drv_unsupported_debug_info_opt_for_target : Warning<
+   "debug information option '%0' is not supported for target '%1'">,
+   InGroup<UnsupportedTargetOpt>;
 diff --git a/clang/include/clang/Basic/TargetInfo.h b/clang/include/clang/Basic/TargetInfo.h
 index 83467b8e9..5d7df32de 100644
 --- a/clang/include/clang/Basic/TargetInfo.h
@@ -194,7 +208,7 @@ new file mode 100644
 index 000000000..681eee0d5
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -0,0 +1,352 @@
+@@ -0,0 +1,360 @@
 +//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -292,8 +306,13 @@ index 000000000..681eee0d5
 +std::string Cosmo::getModeLibDir(const ArgList &Args) const {
 +  SmallString<128> P(getLibDir());
 +  StringRef Mode = getMode(Args);
-+  if (!Mode.empty())
++  if (!Mode.empty()) {
 +    llvm::sys::path::append(P, Mode);
++    // a bundle may leave a mode out (cosmocc-build ships no dbg libraries):
++    // the default ones then, which Linker::ConstructJob warns about
++    if (!getVFS().exists(P))
++      return getLibDir();
++  }
 +  return std::string(P);
 +}
 +
@@ -438,6 +457,9 @@ index 000000000..681eee0d5
 +      Ape ? Args.MakeArgString(Out + ".dbg") : Output.getFilename();
 +
 +  std::string ModeLib = TC.getModeLibDir(Args);
++  StringRef Mode = toolchains::Cosmo::getMode(Args);
++  if (!Mode.empty() && ModeLib == TC.getLibDir())
++    D.Diag(diag::warn_drv_cosmo_mode_missing) << Mode << TC.getLibDir();
 +  auto ModeFile = [&](StringRef Name) {
 +    SmallString<128> P(ModeLib);
 +    llvm::sys::path::append(P, Name);
@@ -614,7 +636,7 @@ index 000000000..7153cad3c
 +  std::string getLibDir() const;
 +  /// The library mode that -mtiny, -mdbg, ... choose, or "" for the default.
 +  static llvm::StringRef getMode(const llvm::opt::ArgList &Args);
-+  /// The library directory of the chosen mode.
++  /// The chosen mode's library directory, or the default one if it's missing.
 +  std::string getModeLibDir(const llvm::opt::ArgList &Args) const;
 +  /// -moptlinux and -mtinylinux: Linux only, with %fs and a red zone.
 +  static bool isLinuxOnly(const llvm::opt::ArgList &Args);

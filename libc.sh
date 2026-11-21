@@ -9,8 +9,9 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 
 USES="cosmocc cosmopolitan tzcode tzdata"
 
-# every library mode that the packages ship ("" = default)
-MODES=" tiny sysv dbg optlinux tinylinux"
+# every library mode that the packages ship ("" = default); not dbg (NOTES.md, "Uncompressed
+# debug information")
+MODES=" tiny sysv optlinux tinylinux"
 
 # cosmopolitan's host tools, installed into bin/ as in its tool/cosmocc/package.sh
 COSMO_TOOLS="apelink assimilate fixupobj mkdeps mktemper march-native objbincopy pecheck resymbol
