@@ -13,9 +13,13 @@ programs are then links to git$X, or copies of it, as the curl remote helper's o
 already are. common-main.c's main() still does the setup for every program first. Without the
 option nothing changes.
 
+scalar.c's stub of load_builtin_commands(), which it has because help.o needs one and scalar
+doesn't link git.o, is renamed out of the way of git.o's; and the link takes imap-send's flags
+without what curl's already have (the same libraries and objects twice clash).
+
 --- a/Makefile
 +++ b/Makefile
-@@ -2682,9 +2682,30 @@
+@@ -2682,9 +2682,34 @@
  	'-DGIT_MAN_PATH="$(mandir_relative_SQ)"' \
  	'-DGIT_INFO_PATH="$(infodir_relative_SQ)"'
  
@@ -33,10 +37,14 @@ option nothing changes.
 +MULTICALL_LIBS += $(CURL_LIBCURL) $(EXPAT_LIBEXPAT)
 +endif
 +MULTICALL_OBJS += $(sort $(MULTICALL_MAINS)) $(IMAP_SEND_BUILDDEPS) multicall.o
-+MULTICALL_LIBS += $(IMAP_SEND_LDFLAGS)
++# without what curl's flags already have (with USE_CURL_FOR_IMAP_SEND, all of it)
++MULTICALL_LIBS += $(filter-out $(CURL_LIBCURL),$(IMAP_SEND_LDFLAGS))
 +multicall.sp multicall.s multicall.o: EXTRA_CPPFLAGS += \
 +	$(patsubst %.o,-DMULTICALL_%,$(subst -,_,$(MULTICALL_MAINS)))
 +git.sp git.s git.o: EXTRA_CPPFLAGS += -Dcmd_main=git_main
++# scalar's stub of load_builtin_commands(), for help.o without git.o, makes way for git.o's
++scalar.sp scalar.s scalar.o: \
++	EXTRA_CPPFLAGS += -Dload_builtin_commands=scalar_load_builtin_commands
 +$(MULTICALL_MAINS) $(MULTICALL_MAINS:.o=.s) $(MULTICALL_MAINS:.o=.sp): \
 +	EXTRA_CPPFLAGS += -Dcmd_main=$(subst -,_,$(basename $@))_main
 +endif
@@ -48,7 +56,7 @@ option nothing changes.
  
  help.sp help.s help.o: command-list.h
  builtin/bugreport.sp builtin/bugreport.s builtin/bugreport.o: hook-list.h
-@@ -2876,6 +2897,9 @@
+@@ -2876,6 +2901,9 @@
  GIT_OBJS += $(BUILTIN_OBJS)
  GIT_OBJS += common-main.o
  GIT_OBJS += git.o
@@ -58,7 +66,7 @@ option nothing changes.
  .PHONY: git-objs
  git-objs: $(GIT_OBJS)
  
-@@ -3007,6 +3031,13 @@
+@@ -3007,6 +3035,13 @@
  headless-git$X: headless-git.o git.res GIT-LDFLAGS
  	$(QUIET_LINK)$(CC) $(ALL_CFLAGS) $(ALL_LDFLAGS) -mwindows -o $@ $< git.res
  
@@ -72,7 +80,7 @@ option nothing changes.
  git-%$X: %.o GIT-LDFLAGS $(GITLIBS)
  	$(QUIET_LINK)$(CC) $(ALL_CFLAGS) -o $@ $(ALL_LDFLAGS) $(filter %.o,$^) $(LIBS)
  
-@@ -3034,6 +3065,7 @@
+@@ -3034,6 +3069,7 @@
  scalar$X: scalar.o GIT-LDFLAGS $(GITLIBS)
  	$(QUIET_LINK)$(CC) $(ALL_CFLAGS) -o $@ $(ALL_LDFLAGS) \
  		$(filter %.o,$^) $(LIBS)
