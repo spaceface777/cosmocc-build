@@ -83,9 +83,11 @@ test \$\$(grep -E '^(FAIL|ERROR): ' pgo-task.log | sort -u | wc -l) -le 3" \
 
   # The library is read-only in the executable's zip, whose timestamps don't match the sources',
   # so the bytecode is never checked against them. No -j: it needs os.sysconf("SC_SEM_NSEMS_MAX"),
-  # which fails with EINVAL on Cosmopolitan.
+  # which fails with EINVAL on Cosmopolitan. -f: the interpreter's own startup imports (encodings,
+  # re, enum, ...) write timestamp .pyc files (the job's time) before compileall runs, which it
+  # would otherwise take as up to date: the packages differed in them from build to build.
   find "$L" -name '*.pyc' -delete
-  "$P/bin/python" -m compileall -q -o 0 --invalidation-mode unchecked-hash \
+  "$P/bin/python" -m compileall -q -f -o 0 --invalidation-mode unchecked-hash \
     -s "$P" -p /zip "$L"
 }
 

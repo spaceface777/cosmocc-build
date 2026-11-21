@@ -1101,7 +1101,13 @@ README once the build is stable.
   finds `/zip/lib/python3.15/os.py` with no patch, and the empty `lib-dynload` directory entry
   is its exec_prefix landmark. Bytecode uses `--invalidation-mode unchecked-hash`: zip
   timestamps don't match the sources', and checked bytecode would be compiled again in memory on
-  every start. The `.py` files stay, for source lines in tracebacks: the zip is 8.8 MB, about
+  every start. `compileall -f`: the interpreter that runs it first imports ~45 modules from the
+  on-disk library (encodings, re, enum, ...), which writes timestamp bytecode with the job's
+  time, and compileall without `-f` keeps it as up to date. Releases 2026.11.21-102 and -110
+  differed in those 45 headers alone, beside `bin/python`'s code: upstream's PGO trains on a
+  test suite run, whose timing makes every build's profile, and so its code, differ (accepted;
+  every other tool and file of the two packages is byte-identical). The `.py` files stay, for
+  source lines in tracebacks: the zip is 8.8 MB, about
   3 MB of it sources, and deflate makes no difference to the xz of the archive's other files.
 - `0001`: a cosmo `main()` sets `use_environment = 0` and `user_site_directory = 0` (`-E -s`) in
   the interpreter itself, so that PYTHONPATH, PYTHONHOME and the user's site-packages never
