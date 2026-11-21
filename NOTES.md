@@ -2094,6 +2094,14 @@ README once the build is stable.
 
   The plan hands its choices to every job (`RESOLVED`), the release notes list them, and a
   release without any is clean.
+- The plan's job variables (`RESOLVED`, `CHECKS`, `BUILDER`) are kept out of the builds'
+  environment (`ci.sh` unexports them at its top; `BUILDER` stays exported when it is `boot`,
+  because `lib.sh` reads it). The first default-branch pipeline with them (#98) failed both libc
+  jobs on their first compile with `compile.ape: Arg list too long`. GNU make exports a variable
+  that it found in its environment, also when the Makefile then defines it. Cosmopolitan's
+  Makefile defines `CHECKS` as every check target, 223 KB (measured with the pinned sources). That
+  is over Linux's 128 KiB limit for one argument or environment string (`MAX_ARG_STRLEN`), so
+  every `execve()` failed with E2BIG. macOS has no such limit, so the bug doesn't show there.
 - Checks, which build `llvm` again from the same inputs, compare every file and store nothing:
   `FORCE=llvm` with the seed (reproducibility), `FORCE=selfcheck` with the `llvm` output itself
   as the compiler: a compiler that reproduces itself bit for bit, which a miscompile or

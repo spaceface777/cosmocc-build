@@ -57,6 +57,18 @@ TOOLS="llvm cmake git python coreutils bsdtar ccache findutils bash
 KEEP_RELEASES=2  # prune deletes older releases and their packages, except the seed release
 CACHE_DAYS=3     # prune keeps unused build-cache entries this long (branches, reverts)
 
+# The plan's variables, which every child job gets (plan, VARS), are for this script alone: keep
+# them out of the builds' environment. make exports a variable from its environment, so a
+# Makefile that defines the same name exports its own value: cosmopolitan's CHECKS, every check
+# target (220 KB), is over Linux's 128 KiB limit for one string, and every command make runs then
+# fails with E2BIG. lib.sh reads BUILDER, so it stays exported when set.
+c=${CHECKS-} r=${RESOLVED-}
+unset CHECKS RESOLVED
+CHECKS=$c RESOLVED=$r
+if [ -z "${BUILDER:-}" ]; then
+  unset BUILDER
+fi
+
 API=$CI_API_V4_URL/projects/$CI_PROJECT_ID
 PKG=$API/packages/generic
 CACHE=$PKG/build-cache  # use a new name if the stored format changes
