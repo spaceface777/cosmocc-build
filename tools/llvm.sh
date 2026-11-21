@@ -33,8 +33,10 @@ elif grep -q "^llvm-profile-$ARCH " "$ROOT/sources.txt"; then
   PGO_USE=$SRC/llvm-profile-$ARCH/llvm.profdata
 fi
 if [ -n "$PGO_USE" ]; then
-  PGO="-fprofile-use=$PGO_USE -Wno-profile-instr-out-of-date"
-  PGO="$PGO -Wno-profile-instr-unprofiled -Wno-profile-instr-missing"
+  # comdat and weak functions' mismatches too, which clang leaves out by default: C++'s inline
+  # functions and templates (build, the IR PGO summary)
+  PGO="-fprofile-use=$PGO_USE -mllvm -no-pgo-warn-mismatch-comdat-weak=false"
+  PGO="$PGO -Wno-profile-instr-out-of-date -Wno-profile-instr-unprofiled -Wno-profile-instr-missing"
 fi
 
 # pgo_paths <profile>: IR PGO names each file-local function (static, or in an anonymous
@@ -54,6 +56,21 @@ pgo_paths() {
       exit 1
     fi
   fi
+}
+
+# no_crashes <log>...: stop if a compiler or linker crashed in a configure probe. A probe that
+# crashes only turns its feature off, silently, and the seed release's lld, linked before
+# patches/cosmopolitan/0039, 0040 and 0044, still crashes now and then (NOTES.md, "lld's
+# intermittent crashes"). The signatures: LLVM's crash handler, the driver's report of a
+# crashed linker, and the libc's EFAULT (0044)
+no_crashes() {
+  crashes='PLEASE submit a bug report|Stack dump:|due to signal|Segmentation fault'
+  for f; do
+    if [ -f "$f" ] && grep -l -E "$crashes|Invalid memory address" "$f"; then
+      echo "llvm.sh: a compiler or linker crashed in a configure probe (in the file above)" >&2
+      exit 1
+    fi
+  done
 }
 
 # LLVM's internal checks: they found -fportcosmo's unmarked variables while the move from GCC was
@@ -147,6 +164,26 @@ rt() {
   env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS make -C "$d" install
 }
 
+# llvm_config <cmake command>...: run it with LLVM's configuration: clang and lld, the three
+# targets, one multicall program targeting cosmo by default, no tests, docs or unused tools, and
+# no version control revision in clang's version (the sources are in this repository's checkout,
+# whose commit would make every build differ)
+llvm_config() {
+  "$@" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \
+    -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DLLVM_ENABLE_PROJECTS="clang;lld" \
+    -DLLVM_TARGETS_TO_BUILD="X86;AArch64;ARM" -DLLVM_TOOL_LLVM_DRIVER_BUILD=ON \
+    -DLLVM_DEFAULT_TARGET_TRIPLE=$ARCH-unknown-linux-cosmo -DCLANG_DEFAULT_LINKER=lld \
+    -DLLVM_ENABLE_ASSERTIONS=$ASSERTIONS -DLLVM_PARALLEL_LINK_JOBS=1 -DLLVM_INCLUDE_TESTS=OFF \
+    -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_DOCS=OFF \
+    -DCLANG_INCLUDE_TESTS=OFF -DCLANG_INCLUDE_DOCS=OFF -DLLVM_APPEND_VC_REV=OFF \
+    -DLLVM_ENABLE_ZLIB=FORCE_ON -DLLVM_ENABLE_ZSTD=FORCE_ON -DLLVM_USE_STATIC_ZSTD=ON \
+    -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_LIBPFM=OFF \
+    -DLLVM_ENABLE_CURL=OFF -DLLVM_ENABLE_HTTPLIB=OFF \
+    -DCLANG_TOOL_CLANG_INSTALLAPI_BUILD=OFF -DCLANG_TOOL_CLANG_SCAN_DEPS_BUILD=OFF \
+    -DCLANG_TOOL_OFFLOAD_ARCH_BUILD=OFF \
+    $(for t in $UNUSED_TOOLS; do echo "-DLLVM_TOOL_${t}_BUILD=OFF"; done)
+}
+
 build() {
   # lld reads the x86-64 libc's debug sections, which are zlib-compressed
   src zlib
@@ -171,21 +208,29 @@ build() {
   # the compilers', not the runtimes' (rt() leaves these out) nor zlib's and zstd's
   export CFLAGS="$CFLAGS $PGO" CXXFLAGS="$CXXFLAGS $PGO" LDFLAGS="$LDFLAGS $PGO"
   # -O2, after the tool flags' -Os: the compilers' speed matters more than their size
-  cmake_ "$SRC/llvm/llvm" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \
-    -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DLLVM_ENABLE_PROJECTS="clang;lld" \
-    -DLLVM_TARGETS_TO_BUILD="X86;AArch64;ARM" -DLLVM_TOOL_LLVM_DRIVER_BUILD=ON \
-    -DLLVM_HOST_TRIPLE=$ARCH-unknown-linux-cosmo -DLLVM_DEFAULT_TARGET_TRIPLE=$ARCH-unknown-linux-cosmo \
-    -DCLANG_DEFAULT_LINKER=lld \
-    -DLLVM_ENABLE_ASSERTIONS=$ASSERTIONS -DLLVM_PARALLEL_LINK_JOBS=1 -DLLVM_INCLUDE_TESTS=OFF \
-    -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_DOCS=OFF \
-    -DCLANG_INCLUDE_TESTS=OFF -DCLANG_INCLUDE_DOCS=OFF \
-    -DLLVM_ENABLE_ZLIB=FORCE_ON -DLLVM_ENABLE_ZSTD=FORCE_ON -DLLVM_USE_STATIC_ZSTD=ON \
-    -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_LIBPFM=OFF \
-    -DLLVM_ENABLE_CURL=OFF -DLLVM_ENABLE_HTTPLIB=OFF -DLLVM_ENABLE_PIC=OFF \
-    -DCLANG_TOOL_CLANG_INSTALLAPI_BUILD=OFF -DCLANG_TOOL_CLANG_SCAN_DEPS_BUILD=OFF \
-    -DCLANG_TOOL_OFFLOAD_ARCH_BUILD=OFF \
-    $(for t in $UNUSED_TOOLS; do echo "-DLLVM_TOOL_${t}_BUILD=OFF"; done)
-  make install-llvm-driver install-clang-resource-headers install-clang-format
+  llvm_config cmake_ "$SRC/llvm/llvm" -DLLVM_HOST_TRIPLE=$ARCH-unknown-linux-cosmo \
+    -DLLVM_ENABLE_PIC=OFF
+  no_crashes "$B/zlib/configure.log" "$B/llvm/CMakeFiles/CMakeConfigureLog.yaml"
+  # all of the build's output in a file, and in the job's log without IR PGO's warnings, which
+  # alone could pass the CI's 4 MB log cap
+  rm -f "$B/llvm-build.rc"
+  { if make install-llvm-driver install-clang-resource-headers install-clang-format; then
+      echo 0 >"$B/llvm-build.rc"
+    else
+      echo $? >"$B/llvm-build.rc"
+    fi
+  } 2>&1 | tee "$B/llvm-build.log" | grep -v -E 'Wbackend-plugin|warnings? generated' || true
+  [ "$(cat "$B/llvm-build.rc")" = 0 ]
+  # IR PGO's own warnings (-Wbackend-plugin): the functions whose code changed since the training
+  # (a hash mismatch), which get no counts. A fresh profile has 2 (main in clang-tblgen and
+  # clang-format: the profile's main is the multicall driver's), plus any comdat ones
+  if [ -n "$PGO_USE" ]; then
+    sed -n 's/.*(hash mismatch) \([^ ]*\) Hash = .*/\1/p' "$B/llvm-build.log" | sort -u \
+      >"$B/llvm-pgo-mismatches"
+    log "IR PGO: $(wc -l <"$B/llvm-pgo-mismatches") functions changed since the training" \
+      "(hash mismatches), $(grep -c 'Wbackend-plugin' "$B/llvm-build.log") warnings in all"
+    head -5 "$B/llvm-pgo-mismatches"
+  fi
 
   # install-llvm-driver links every tool in bin/llvm (clang-cl, lld-link, wasm-ld, ...): keep
   # only the packages' tools
@@ -205,6 +250,7 @@ build() {
   ln -s "clang-format-$v" "$P/bin/clang-format"
 
   runtimes "$P/bin" "$SEED" "$P" "$B"
+  no_crashes "$B"/rt-*/CMakeFiles/CMakeConfigureLog.yaml
 }
 
 tool
