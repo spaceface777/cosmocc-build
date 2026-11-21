@@ -444,8 +444,8 @@ release_version() {
 }
 
 package() {  # package pkg/<amd64|arm64|fat>
+  keys  # first: its variables are the caller's (it sets v, a, t and the plan's RESOLVED)
   v=${1#pkg/}
-  keys
   fetch $(inputs "$1")
   # The archive's BUILD_INFO, and the hash of its other contents (package.sh), are kept beside
   # it as dot files, which are not release assets
