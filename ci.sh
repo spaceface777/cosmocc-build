@@ -15,6 +15,8 @@
 #   <arch>/pgo/<part>                 one training workload's counts (tools-<n>, or a suite
 #                                     part), in jobs train-amd64: [<part>]: artifacts, not stored
 #   <arch>/pgo/profile                their merged profile (pgo.sh profile), in job profile-amd64
+#   <arch>/tools/llvm-boot            with FORCE=boot, the bootstrap (tools/llvm.sh), in job
+#                                     boot-amd64: it builds llvm-instr and llvm instead of the seed
 #   pkg/amd64, pkg/arm64, pkg/fat     package.sh --native on each runner, and package.sh, in
 #                                     jobs package-amd64, package-arm64 and package-fat
 #   release                           the tag of the release that has these packages' files
@@ -26,7 +28,9 @@
 # default branch where a maintainer vouched for it (push option ci.variable="VOUCH=llvm",
 # "VOUCH=profile" or both: the plan stores build-cache/<key>/<output>.vouch, which later plans
 # follow; delete it to undo). NO_VOUCH=1 takes neither: every input counts.
-
+#
+# FORCE (a pipeline variable, a comma-separated list) adds: boot (the bootstrap, which then builds
+# LLVM: a new profile and llvm).
 #
 # Each package archive has a BUILD_INFO: the release's name, commit, pipeline, tool versions and
 # how its LLVM was built (notes). Its pipeline is the one that built the packages. A release
@@ -67,6 +71,7 @@ jobname() {
   esac
   case $1 in
     */libc) echo "libc-$a" ;;
+    */tools/llvm-boot) echo "boot-$a" ;;
     */tools/llvm-instr) echo "instr-$a" ;;
     */tools/*) echo "tool-$a: [${1##*/}]" ;;
     */pgo/profile) echo "profile-$a" ;;
@@ -89,6 +94,12 @@ needs() {  # needs <tool>: the other tools whose outputs <tool>'s job builds wit
   done
 }
 
+forced() {  # forced <step>: is <step> in $FORCE?
+  case ",${FORCE:-}," in
+    *",$1,"*) return 0 ;;
+  esac
+  return 1
+}
 
 inputs() {  # inputs pkg/<amd64|arm64|fat>: the outputs that the package is made from
   for a in x86_64 aarch64; do
@@ -109,6 +120,9 @@ keys() {
   PLAN=$O/plan
   for a in x86_64 aarch64; do
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/libc.sh" >/dev/null
+    if [ "${BUILDER:-}" = boot ]; then
+      O=$PLAN KEY_ONLY=1 ARCH=$a LLVM_BOOT=1 sh "$ROOT/tools/llvm.sh" >/dev/null
+    fi
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo.sh" instr >/dev/null
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo.sh" profile >/dev/null
     settle $a/pgo/profile
@@ -273,18 +287,32 @@ want() {  # want <output> <template> <output>...: emit <output>'s job unless <ou
 }
 
 plan() {
+  for f in $(echo "${FORCE:-}" | tr , ' '); do
+    case $f in
+      boot) ;;
+      *) echo "ci.sh: FORCE: no step '$f' (boot)" >&2; exit 1 ;;
+    esac
+  done
+  if forced boot; then
+    export BUILDER=boot
+  fi
   PLANNING=1 RESOLVED=
   keys
   seed_release >/dev/null  # a pin that prune couldn't keep stops the pipeline here
   # what every job needs to know of the plan: the keys depend on it
-  VARS=", RESOLVED: \"$RESOLVED\""
+  VARS=", BUILDER: \"${BUILDER:-}\", RESOLVED: \"$RESOLVED\""
   : >"$O/child.yml"
   JOBS=
   for a in x86_64 aarch64; do
     want $a/libc .libc
+    boot=
+    if [ "${BUILDER:-}" = boot ]; then
+      boot=$a/tools/llvm-boot
+      want $boot .boot $a/libc
+    fi
     # the training, when the profile's key isn't stored
     if ! stored $a/pgo/profile; then
-      want $a/tools/llvm-instr .instr $a/libc
+      want $a/tools/llvm-instr .instr $a/libc $boot
       parts=
       i=0
       while [ $i -lt $PGO_TOOL_JOBS ]; do
@@ -297,9 +325,9 @@ plan() {
       for p in $parts; do
         emit $p .train $a/libc $a/tools/llvm-instr
       done
-      emit $a/pgo/profile .profile $parts
+      emit $a/pgo/profile .profile $parts $boot
     fi
-    want $a/tools/llvm .tool $a/libc $a/pgo/profile
+    want $a/tools/llvm .tool $a/libc $a/pgo/profile $boot
     for t in $TOOLS; do
       [ "$t" = llvm ] ||
         want $a/tools/$t .tool $a/libc $(for n in $(needs $t); do echo $a/tools/$n; done)
@@ -334,17 +362,28 @@ plan() {
 
 # --- jobs ---------------------------------------------------------------------------------------
 
+# boot: the bootstrap's output, which builds LLVM in place of the seed's (BUILDER=boot), if any
+boot() {
+  if [ "${BUILDER:-}" = boot ]; then
+    echo "$ARCH/tools/llvm-boot"
+  fi
+}
+
 # build <arch>/libc | <arch>/tools/<tool> | <arch>/pgo/profile, for this runner's architecture
 build() {
   keys
   case $1 in
     "$ARCH"/libc) sh "$ROOT/libc.sh" ;;
-    "$ARCH"/tools/llvm-instr)
+    "$ARCH"/tools/llvm-boot)
       fetch "$ARCH/libc"
+      LLVM_BOOT=1 sh "$ROOT/tools/llvm.sh"
+      ;;
+    "$ARCH"/tools/llvm-instr)
+      fetch "$ARCH/libc" $(boot)
       sh "$ROOT/pgo.sh" instr
       ;;
     "$ARCH"/tools/llvm)
-      fetch "$ARCH/libc" "$ARCH/pgo/profile"
+      fetch "$ARCH/libc" "$ARCH/pgo/profile" $(boot)
       sh "$ROOT/tools/llvm.sh"
       ;;
     "$ARCH"/tools/*)
@@ -352,6 +391,7 @@ build() {
       sh "$ROOT/tools/${1##*/}.sh"
       ;;
     "$ARCH"/pgo/profile)  # the parts are the training jobs' artifacts
+      fetch $(boot)
       sh "$ROOT/pgo.sh" profile
       ;;
     *) echo "ci.sh: cannot build $1 on $ARCH" >&2; exit 1 ;;
@@ -510,8 +550,13 @@ EOF
 # any, the release is clean. The keys are the build cache's, which prune keeps for the releases
 # it keeps
 llvm_notes() {
+  if [ "${BUILDER:-}" = boot ]; then
+    builder="the bootstrap (tools/llvm.sh, built by Debian's clang 19)"
+  else
+    builder="the seed release's ($(seed_release))"
+  fi
   echo
-  echo "LLVM is built by the seed release's ($(seed_release)) LLVM, with a profile trained by it:"
+  echo "LLVM is built by $builder LLVM, with a profile trained by it:"
   echo
   echo "| | build cache key |"
   echo "|---|---|"
@@ -568,10 +613,10 @@ prune() {
   keys
   seed=$(seed_release)
   # the current keys, and those that a vouch stands for (.wanted), but not the instrumented
-  # LLVM's (only the training uses it, soon after it's built); and every key that a kept release's
-  # notes name (its LLVM and profile, to rebuild them)
-  find "$O/plan" \( -name .key -o -name .wanted \) ! -path '*/llvm-instr/*' -exec cat {} + \
-    >"$O/current"
+  # LLVM's and the bootstrap's (only the training and FORCE=boot use them, soon after they're
+  # built); and every key that a kept release's notes name (its LLVM and profile, to rebuild them)
+  find "$O/plan" \( -name .key -o -name .wanted \) ! -path '*/llvm-instr/*' \
+    ! -path '*/llvm-boot/*' -exec cat {} + >"$O/current"
   pages "$API/releases?per_page=100" >"$O/releases.json"
   jq -r '.[].tag_name' "$O/releases.json" >"$O/tags"
   { head -n "$KEEP_RELEASES" "$O/tags"; echo "$seed"; } >"$O/keep"

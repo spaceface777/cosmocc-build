@@ -4,7 +4,7 @@
 # release. The plan job computes every output's cache key from the repository. The run job then
 # starts a child pipeline (this file plus the plan's o/child.yml) that has only the jobs whose
 # outputs are not stored yet (ci.sh; NOTES.md, "One pipeline: the seed builds LLVM"). Pipeline
-# variables that the plan reads: VOUCH and NO_VOUCH (ci.sh).
+# variables that the plan reads: VOUCH, NO_VOUCH and FORCE (ci.sh).
 workflow:
   rules:
     - if: $CI_COMMIT_BRANCH
@@ -105,6 +105,16 @@ run:
 .profile:
   extends: .libc
   stage: profile
+
+# FORCE=boot: Debian's clang 19 builds LLVM as a native program, which then builds LLVM in place
+# of the seed release's (tools/llvm.sh, build_boot)
+.boot:
+  extends: .libc
+  stage: instr
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends ca-certificates curl xz-utils bzip2 unzip patch
+      m4 make perl cmake python3 clang-19 lld-19 libstdc++-14-dev zlib1g-dev libzstd-dev
 
 .up-to-date:
   stage: release

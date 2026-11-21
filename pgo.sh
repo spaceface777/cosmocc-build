@@ -22,7 +22,7 @@
 # sources fetched (fetch.sh), or else the pinned commit below, cloned and fetched into $B.
 #
 # The profile's key: this script (the workload) and the seed release, whose LLVM builds the
-# instrumented one, but not lib.sh nor the libc (incidental to
+# instrumented one (or the bootstrap's, BUILDER=boot), but not lib.sh nor the libc (incidental to
 # the training). LLVM's sources and recipe are its weak input (llvm_sources; lib.sh, job): on a
 # branch, a profile from older ones does (ci.sh). To train again with nothing else changed, bump
 # PROFILE_REV.
@@ -150,7 +150,7 @@ suite() {
 # profile: the profile job (lib.sh, job): the parts merged, with their weights
 profile() {
   WEAK=$(llvm_sources)
-  KEY_NOLIB=1 job "$O/$ARCH/pgo/profile"
+  KEY_NOLIB=1 job "$O/$ARCH/pgo/profile" ${LLVM_BUILDER:+"$LLVM_BUILDER/.key"}
 }
 
 build() {

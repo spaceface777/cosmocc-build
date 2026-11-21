@@ -15,6 +15,11 @@ BOOT=$SRC/cosmocc  # cosmocc 4.0.2 (fat APE, runs anywhere): its GCC 14 builds t
 LIBC=$O/$ARCH/libc  # the libc job's output: this pipeline's libc, headers and cosmo tools
 SEED=$B/seed       # the tool jobs' compiler: the pinned seed release with $LIBC (seed_toolchain)
 LTO="-flto=thin"   # tool objects are linked with ThinLTO
+# The LLVM that compiles LLVM (tools/llvm.sh, its instrumented variant): the seed release's, or
+# with BUILDER=boot the bootstrap's (ci.sh, FORCE=boot)
+if [ "${BUILDER:-}" = boot ]; then
+  LLVM_BUILDER=${LLVM_BUILDER-$O/$ARCH/tools/llvm-boot}
+fi
 
 # Tool executables use -Os with cosmo's normal libc, not tiny mode's, so that they have --strace,
 # and with patchable function entries, which the driver leaves out at -Os, so that they have
@@ -155,7 +160,8 @@ seed_toolchain() {
       "$B/assimilate" -ec "$f"
     fi
   done
-  # $COMPILER, an LLVM output (tools/llvm.sh: the llvm job's, the instrumented one): its bin/llvm, which every compiler, linker and binutils name links to, its clang
+  # $COMPILER, an LLVM output (tools/llvm.sh: the llvm job's, the instrumented one, the
+  # bootstrap's): its bin/llvm, which every compiler, linker and binutils name links to, its clang
   # headers, and its runtimes where it has them, in place of the release's
   if [ -n "${COMPILER:-}" ]; then
     cp -f "$COMPILER/bin/llvm" "$1/bin/llvm"
@@ -357,7 +363,7 @@ libc_mode() {
 # tool: run a tools/<name>.sh job: its build() builds <name> with the seed toolchain into
 # $P=$O/$ARCH/tools/<name> (cosmocc directory layout), with private dependencies in $D. Its
 # compiler ($COMPILER, seed_toolchain) is the llvm job's output; LLVM's own is the seed release's
-# (or $LLVM_BUILDER's, if set). The key covers the seed release (USES), the libc and the
+# ($LLVM_BUILDER, if set, in its place). The key covers the seed release (USES), the libc and the
 # compiler's key: a new one of any of them rebuilds every tool. For LLVM the libc is a weak input
 # ($LIBC_WEAK; job). A script's variants may name their own outputs ($TOOL, in place of <name>;
 # tools/llvm.sh), and add the files their outputs also depend on to the key ($KEY_FILES). Their

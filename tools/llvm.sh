@@ -14,11 +14,18 @@ USES="llvm zlib zstd"
 #   is a hard one
 # - LLVM_PGO_GENERATE=<dir>: instrumented, writing its counts to <dir> (pgo.sh, the training's
 #   compiler), as the output llvm-instr
-# The seed release's LLVM compiles them (lib.sh, tool).
+# - LLVM_BOOT=1: the bootstrap, built by the host's clang as a native program (ci.sh, FORCE=boot),
+#   as the output llvm-boot
+# The seed release's LLVM compiles every variant but the bootstrap ($LLVM_BUILDER in its place:
+# the bootstrap's; lib.sh, tool).
 PGO=
 PGO_USE=
 mkdir -p "$B"
-if [ -n "${LLVM_PGO_GENERATE:-}" ]; then
+if [ -n "${LLVM_BOOT:-}" ]; then
+  TOOL=llvm-boot
+  COMPILER=  # the host's
+  USES=llvm  # with the host's zlib and zstd
+elif [ -n "${LLVM_PGO_GENERATE:-}" ]; then
   TOOL=llvm-instr
   PGO="-fprofile-generate=$LLVM_PGO_GENERATE"
   echo "$PGO" >"$B/llvm-instr.pgo"  # the directory is in the binary, so in its key
@@ -157,10 +164,10 @@ rt() {
   env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS make -C "$d" install
 }
 
-# llvm_config <cmake command>...: run it with LLVM's configuration: clang and lld, the three
-# targets, one multicall program targeting cosmo by default, no tests, docs or unused tools, and
-# no version control revision in clang's version (the sources are in this repository's checkout,
-# whose commit would make every build differ)
+# llvm_config <cmake command>...: run it with LLVM's configuration, the packages' LLVM's and the
+# bootstrap's: clang and lld, the three targets, one multicall program targeting cosmo by default,
+# no tests, docs or unused tools, and no version control revision in clang's version (the sources
+# are in this repository's checkout, whose commit would make every build differ)
 llvm_config() {
   "$@" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \
     -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DLLVM_ENABLE_PROJECTS="clang;lld" \
@@ -177,7 +184,31 @@ llvm_config() {
     $(for t in $UNUSED_TOOLS; do echo "-DLLVM_TOOL_${t}_BUILD=OFF"; done)
 }
 
+# build_boot: the bootstrap's LLVM: these sources and patches, built by Debian's clang 19 (the
+# .boot job template installs it) with the host's libraries, as a native program: glibc, with
+# libstdc++, zlib and zstd linked in, so that it runs in any job of the CI image. Its bin/llvm and
+# clang headers compile llvm-instr and llvm in place of the seed release's LLVM (lib.sh,
+# LLVM_BUILDER), whose runtimes they keep (seed_toolchain).
+build_boot() {
+  src llvm
+  h=${LLVM_BOOT_HOST:-/usr/lib/llvm-19/bin}
+  "$h/clang" --version
+  rm -rf "$B/llvm"
+  # the host's compiler and libraries: not the tool jobs' compiler, flags and search paths
+  set -- env -u CC -u CXX -u AR -u NM -u RANLIB -u STRIP -u LD -u CFLAGS -u CXXFLAGS -u CPPFLAGS \
+    -u LDFLAGS -u PKG_CONFIG_PATH -u PKG_CONFIG_LIBDIR
+  llvm_config "$@" cmake -S "$SRC/llvm/llvm" -B "$B/llvm" -DCMAKE_INSTALL_PREFIX="$P" \
+    -DCMAKE_C_COMPILER="$h/clang" -DCMAKE_CXX_COMPILER="$h/clang++" -DLLVM_USE_LINKER=lld \
+    -DLLVM_STATIC_LINK_CXX_STDLIB=ON -DZLIB_USE_STATIC_LIBS=ON
+  "$@" make -C "$B/llvm" install-llvm-driver install-clang-resource-headers
+}
+
 build() {
+  if [ -n "${LLVM_BOOT:-}" ]; then
+    build_boot
+    return
+  fi
+
   # lld reads the x86-64 libc's debug sections, which are zlib-compressed
   src zlib
   rm -rf "$B/zlib"
