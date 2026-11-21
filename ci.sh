@@ -13,7 +13,9 @@
 #                                     release's, compiles every other tool
 #   <arch>/tools/llvm-instr           the instrumented LLVM (pgo.sh instr), in job instr-amd64
 #   <arch>/pgo/<part>                 one training workload's counts (tools-<n>, or a suite
-#                                     part), in jobs train-amd64: [<part>]: artifacts, not stored
+#                                     part), in jobs train-amd64: [<part>]: artifacts for the
+#                                     profile job, and stored as parts-<the profile's key> until
+#                                     prune deletes them (after CACHE_DAYS)
 #   <arch>/pgo/profile                their merged profile (pgo.sh profile), in job profile-amd64
 #   <arch>/tools/llvm-boot            with FORCE=boot, the bootstrap (tools/llvm.sh), in job
 #                                     boot-amd64: it builds llvm-instr and llvm instead of the seed
@@ -22,7 +24,8 @@
 #   pkg/amd64, pkg/arm64, pkg/fat     package.sh --native on each runner, and package.sh, in
 #                                     jobs package-amd64, package-arm64 and package-fat
 #   release                           the tag of the release that has these packages' files
-# The training jobs run only when the profile's key isn't stored.
+# The training jobs run only when the profile's key isn't stored, and only for the parts that
+# aren't stored: a pipeline that failed in the training trains only what it lacked.
 #
 # The keys of llvm and of the profile are <hard>-<weak> (lib.sh, job): the libc is llvm's weak
 # input, LLVM's sources the profile's. Where one isn't stored, the plan takes the newest stored
@@ -143,6 +146,11 @@ keys() {
     fi
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo.sh" instr >/dev/null
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo.sh" profile >/dev/null
+    # a part's key: its profile's own, as a build-cache version of its own that prune doesn't keep
+    for p in $(parts $a); do
+      mkdir -p "$PLAN/$p"
+      echo "parts-$(cat "$PLAN/$a/pgo/profile/.key")" >"$PLAN/$p/.key"
+    done
     settle $a/pgo/profile
     for t in $TOOLS; do  # llvm first
       O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/tools/$t.sh" >/dev/null
@@ -367,21 +375,21 @@ plan() {
       want $boot .boot $a/libc
     fi
     # the training, when the profile's key isn't stored
+    # (the parts that aren't stored yet, with the instrumented LLVM if any is missing)
     if ! stored $a/pgo/profile; then
-      want $a/tools/llvm-instr .instr $a/libc $boot
-      parts=
-      i=0
-      while [ $i -lt $PGO_TOOL_JOBS ]; do
-        i=$((i + 1))
-        parts="$parts $a/pgo/tools-$i"
+      missing=
+      for p in $(parts $a); do
+        if ! stored $p; then
+          missing="$missing $p"
+        fi
       done
-      for p in $(sh "$ROOT/pgo.sh" list parts); do
-        parts="$parts $a/pgo/$p"
-      done
-      for p in $parts; do
+      if [ -n "$missing" ]; then
+        want $a/tools/llvm-instr .instr $a/libc $boot
+      fi
+      for p in $missing; do
         emit $p .train $a/libc $a/tools/llvm-instr
       done
-      emit $a/pgo/profile .profile $parts $boot
+      emit $a/pgo/profile .profile $missing $boot
     fi
     want $a/tools/llvm .tool $a/libc $a/pgo/profile $boot
     for t in $TOOLS; do
@@ -450,8 +458,15 @@ build() {
       fetch "$ARCH/libc" $(for n in $(needs "${1##*/}"); do echo "$ARCH/tools/$n"; done)
       sh "$ROOT/tools/${1##*/}.sh"
       ;;
-    "$ARCH"/pgo/profile)  # the parts are the training jobs' artifacts
+    "$ARCH"/pgo/profile)  # the parts: this pipeline's training jobs' artifacts, else stored
       fetch $(boot)
+      for p in $(parts "$ARCH"); do
+        if [ ! -f "$O/$ARCH/pgo/parts/${p##*/}.profdata.xz" ]; then
+          fetch "$p"
+          mkdir -p "$O/$ARCH/pgo/parts"
+          cp "$O/$p/${p##*/}.profdata.xz" "$O/$ARCH/pgo/parts/"
+        fi
+      done
       sh "$ROOT/pgo.sh" profile
       ;;
     *) echo "ci.sh: cannot build $1 on $ARCH" >&2; exit 1 ;;
@@ -680,10 +695,12 @@ prune() {
   keys
   seed=$(seed_release)
   # the current keys, and those that a vouch stands for (.wanted), but not the instrumented
-  # LLVM's and the bootstrap's (only the training and FORCE=boot use them, soon after they're
-  # built); and every key that a kept release's notes name (its LLVM and profile, to rebuild them)
+  # LLVM's, the bootstrap's and the training parts' (only the training, FORCE=boot and the profile
+  # job use them, soon after they're built); and every key that a kept release's notes name (its
+  # LLVM and profile, to rebuild them)
   find "$O/plan" \( -name .key -o -name .wanted \) ! -path '*/llvm-instr/*' \
-    ! -path '*/llvm-boot/*' -exec cat {} + >"$O/current"
+    ! -path '*/llvm-boot/*' \( ! -path '*/pgo/*' -o -path '*/pgo/profile/*' \) \
+    -exec cat {} + >"$O/current"
   pages "$API/releases?per_page=100" >"$O/releases.json"
   jq -r '.[].tag_name' "$O/releases.json" >"$O/tags"
   { head -n "$KEEP_RELEASES" "$O/tags"; echo "$seed"; } >"$O/keep"
@@ -739,7 +756,21 @@ seed_picolibc() {
   done
 }
 
-train() {  # train <arch>/pgo/<part>: its counts are an artifact for the profile job
+# parts <arch>: the training's parts, as outputs: workload 1's tool jobs, then the suite's parts
+parts() (
+  i=0
+  while [ $i -lt $PGO_TOOL_JOBS ]; do
+    i=$((i + 1))
+    echo "$1/pgo/tools-$i"
+  done
+  for p in $(sh "$ROOT/pgo.sh" list parts); do
+    echo "$1/pgo/$p"
+  done
+)
+
+# train <arch>/pgo/<part>: its counts are an artifact for the profile job, and stored for a later
+# pipeline's, should this one's fail before it
+train() {
   keys
   fetch "$ARCH/libc" "$ARCH/tools/llvm-instr"
   seed_picolibc "$O/$ARCH/tools/llvm-instr"
@@ -748,6 +779,10 @@ train() {  # train <arch>/pgo/<part>: its counts are an artifact for the profile
     tools-*) sh "$ROOT/pgo.sh" tools "$p" $(pgo_tools "${p#tools-}") ;;
     *) sh "$ROOT/pgo.sh" suite "$p" ;;
   esac
+  rm -rf "${O:?}/$1"
+  mkdir -p "$O/$1"
+  cp "$O/$ARCH/pgo/parts/$p.profdata.xz" "$O/$1/"
+  store "$1"
 }
 
 # check <arch>/check/<repro|selfcheck>: build llvm again, with the LLVM that built it (repro) or

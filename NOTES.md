@@ -2152,7 +2152,12 @@ README once the build is stable.
   architecture's `llvm` and profile, any lag or vouch, and the checks that ran. `ci.sh prune`
   keeps every key that a kept release's notes name, besides the current keys, the keys that a
   vouch stands for, and anything younger than 3 days; the instrumented LLVM goes 3 days after
-  its last use. The training's parts are compressed artifacts kept for a day.
+  its last use. The training's parts are compressed artifacts kept for a day, and are also
+  stored (about 6.5 MB each, 11 per architecture) as `build-cache/parts-<profile key>`, which
+  prune deletes after 3 days like the instrumented LLVM. A pipeline that fails during the training
+  (#100: two parts of 22) then trains only the missing parts in the next one, and skips the
+  instrumented LLVM if none is missing; the profile job fetches the stored parts that no job of
+  its own pipeline made.
 - Cost, per architecture: the llvm job 54-88 minutes, the instrumented LLVM 55-80, the training
   about 110 runner-minutes (11 jobs, 2-30 minutes each). A libc change on the default branch
   costs one LLVM build per architecture (or a vouch), on a branch none; a change of LLVM's
