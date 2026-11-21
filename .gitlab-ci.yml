@@ -3,7 +3,8 @@
 # change), then its other tools with that LLVM (lib.sh). Package both native releases and a fat
 # release. The plan job computes every output's cache key from the repository. The run job then
 # starts a child pipeline (this file plus the plan's o/child.yml) that has only the jobs whose
-# outputs are not stored yet (ci.sh; NOTES.md, "One pipeline: the seed builds LLVM").
+# outputs are not stored yet (ci.sh; NOTES.md, "One pipeline: the seed builds LLVM"). Pipeline
+# variables that the plan reads: VOUCH and NO_VOUCH (ci.sh).
 workflow:
   rules:
     - if: $CI_COMMIT_BRANCH
@@ -29,7 +30,7 @@ plan:
     - if: $CI_PIPELINE_SOURCE != "parent_pipeline"
   before_script:
     - apt-get update
-    - apt-get install -y --no-install-recommends ca-certificates curl
+    - apt-get install -y --no-install-recommends ca-certificates curl jq
   script: ./ci.sh plan
   artifacts:
     paths: [o/child.yml]

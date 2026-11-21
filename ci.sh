@@ -21,7 +21,11 @@
 # The training jobs run only when the profile's key isn't stored.
 #
 # The keys of llvm and of the profile are <hard>-<weak> (lib.sh, job): the libc is llvm's weak
-# input, LLVM's sources the profile's.
+# input, LLVM's sources the profile's. Where one isn't stored, the plan takes the newest stored
+# one with the same hard inputs: on a branch other than the default one always (it lags), on the
+# default branch where a maintainer vouched for it (push option ci.variable="VOUCH=llvm",
+# "VOUCH=profile" or both: the plan stores build-cache/<key>/<output>.vouch, which later plans
+# follow; delete it to undo). NO_VOUCH=1 takes neither: every input counts.
 
 #
 # Each package archive has a BUILD_INFO: the release's name, commit, pipeline, tool versions and
@@ -98,7 +102,7 @@ inputs() {  # inputs pkg/<amd64|arm64|fat>: the outputs that the package is made
 
 # keys: write each output's .key under $O/plan without building anything. The libc, tool and
 # training keys come from their own scripts (KEY_ONLY, lib.sh), in the order in which they use
-# each other's keys. A package's key covers
+# each other's keys, the profile's and llvm's settled first (settle). A package's key covers
 # package.sh, dist/, tests/ and the keys of its inputs. The release key is a hash of the three
 # package keys.
 keys() {
@@ -107,8 +111,10 @@ keys() {
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/libc.sh" >/dev/null
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo.sh" instr >/dev/null
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo.sh" profile >/dev/null
+    settle $a/pgo/profile
     for t in $TOOLS; do  # llvm first
       O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/tools/$t.sh" >/dev/null
+      [ "$t" != llvm ] || settle $a/tools/llvm
     done
   done
   USES=
@@ -119,6 +125,78 @@ keys() {
   done
   mkdir -p "$PLAN/release"
   cat "$PLAN"/pkg/*/.key | sha256sum | cut -d' ' -f1 >"$PLAN/release/.key"
+}
+
+# settle <output>: the key that <output> is fetched by, in place of its own where the plan took
+# another (resolve; $RESOLVED, which the plan gives every job, lists them as <output>=<key>:<how>).
+# The key it stands for goes to .wanted, which prune keeps too.
+settle() {
+  case " ${RESOLVED:-} " in
+    *" $1="*)
+      r=${RESOLVED#*"$1="}
+      r=${r%% *}
+      cp "$PLAN/$1/.key" "$PLAN/$1/.wanted"
+      echo "${r%:*}" >"$PLAN/$1/.key"
+      ;;
+    *) if [ -n "${PLANNING:-}" ]; then resolve "$1"; fi ;;
+  esac
+}
+
+# resolve <output>: in the plan, when <output> (llvm or the profile) isn't stored, take the stored
+# one that only its weak inputs differ from, if a vouch or a branch says so (see the top)
+resolve() {
+  if stored "$1" || [ -n "${NO_VOUCH:-}" ]; then
+    return 0
+  fi
+  k=$(cat "$PLAN/$1/.key")
+  n=$(echo "$1" | tr / -)
+  v=$(api "$CACHE/$k/$n.vouch" 2>/dev/null | sed -n 1p) || v=
+  if [ -n "$v" ]; then
+    take "$1" "$v" vouch
+    return 0
+  fi
+  alt=$(latest "$1" "${k%-*}")
+  if [ -z "$alt" ]; then
+    return 0
+  elif [ "$CI_COMMIT_BRANCH" != "$CI_DEFAULT_BRANCH" ]; then
+    take "$1" "$alt" lag
+  elif case ",${VOUCH:-}," in *",${1##*/},"*) true ;; *) false ;; esac; then
+    { echo "$alt"
+      echo "build-cache/$k/$n: vouched for by $GITLAB_USER_LOGIN in pipeline $CI_PIPELINE_ID" \
+        "($CI_COMMIT_SHA, $(date -u +%Y-%m-%d)): build-cache/$alt, which differs in its weak inputs"
+    } >"$O/vouch"
+    api -o /dev/null --upload-file "$O/vouch" "$CACHE/$k/$n.vouch"
+    take "$1" "$alt" vouch
+  else
+    log "$1 is built again: only its weak inputs changed since build-cache/$alt (NOTES.md," \
+      "\"One pipeline: the seed builds LLVM\"). To take that one instead, vouch for it:" \
+      "git push -o ci.variable=\"VOUCH=${1##*/}\""
+  fi
+}
+
+take() {  # take <output> <key> <how>: <output> is fetched by <key> (resolve)
+  cp "$PLAN/$1/.key" "$PLAN/$1/.wanted"
+  echo "$2" >"$PLAN/$1/.key"
+  if ! stored "$1"; then
+    echo "ci.sh: $1: build-cache/$2 ($3) isn't stored" >&2
+    exit 1
+  fi
+  RESOLVED="${RESOLVED:+$RESOLVED }$1=$2:$3"
+  log "$1: build-cache/$2 ($3) for build-cache/$(cat "$PLAN/$1/.wanted")"
+}
+
+# latest <output> <hard>: the newest stored key of <output> whose hard part is <hard>
+latest() {
+  if [ ! -f "$O/versions" ]; then
+    q="package_type=generic&package_name=build-cache&order_by=created_at&sort=desc&per_page=100"
+    pages "$API/packages?$q" | jq -r '.[].version' >"$O/versions"
+  fi
+  grep "^$2-" "$O/versions" | while read -r k; do
+    if exists "$CACHE/$k/$(echo "$1" | tr / -).tar.xz"; then
+      echo "$k"
+      break
+    fi
+  done
 }
 
 url() {  # url <output>: where the build cache stores <output>
@@ -183,8 +261,8 @@ emit() {
       n="$n${n:+, }\"$(jobname "$d")\""
     fi
   done
-  printf '"%s":\n  extends: %s\n  tags: [%s]\n  needs: [%s]\n  variables: {OUTPUT: "%s"}\n' \
-    "$(jobname "$x")" "$t" "$(runner "$x")" "$n" "$x" >>"$O/child.yml"
+  printf '"%s":\n  extends: %s\n  tags: [%s]\n  needs: [%s]\n  variables: {OUTPUT: "%s"%s}\n' \
+    "$(jobname "$x")" "$t" "$(runner "$x")" "$n" "$x" "${VARS:-}" >>"$O/child.yml"
   JOBS="$JOBS|$x|"
 }
 
@@ -195,8 +273,11 @@ want() {  # want <output> <template> <output>...: emit <output>'s job unless <ou
 }
 
 plan() {
+  PLANNING=1 RESOLVED=
   keys
   seed_release >/dev/null  # a pin that prune couldn't keep stops the pipeline here
+  # what every job needs to know of the plan: the keys depend on it
+  VARS=", RESOLVED: \"$RESOLVED\""
   : >"$O/child.yml"
   JOBS=
   for a in x86_64 aarch64; do
@@ -424,8 +505,10 @@ EOF
   llvm_notes
 }
 
-# llvm_notes: how this release's LLVM was built: by which LLVM, with which profile. The keys are
-# the build cache's, which prune keeps for the releases it keeps
+# llvm_notes: how this release's LLVM was built: by which LLVM, with which profile, and whether a
+# weak input of either is older than the release's (a branch's lag, a vouch; resolve). Without
+# any, the release is clean. The keys are the build cache's, which prune keeps for the releases
+# it keeps
 llvm_notes() {
   echo
   echo "LLVM is built by the seed release's ($(seed_release)) LLVM, with a profile trained by it:"
@@ -437,6 +520,23 @@ llvm_notes() {
       echo "| $a ${x#*/} | \`$(cat "$O/plan/$a/$x/.key")\` |"
     done
   done
+  echo
+  if [ -z "${RESOLVED:-}" ]; then
+    echo "Every input of LLVM and its profile is this release's: a clean release."
+  else
+    echo "Built from older weak inputs (NOTES.md, \"One pipeline: the seed builds LLVM\"):"
+    echo
+    for r in $RESOLVED; do
+      o=${r%%=*} k=${r#*=}
+      case ${k#*:} in
+        lag) how="a branch's, whose weak inputs lag" ;;
+        vouch)
+          how="vouched for: build-cache/$(cat "$O/plan/$o/.wanted")/$(echo "$o" | tr / -).vouch"
+          ;;
+      esac
+      echo "- $o: \`${k%:*}\`, $how"
+    done
+  fi
 }
 
 pages() {  # pages <url>: every page of a GitLab list, as a stream of JSON arrays
@@ -467,9 +567,11 @@ seed_release() {
 prune() {
   keys
   seed=$(seed_release)
-  # the current keys, but not the instrumented LLVM's (only the training uses it, soon after it's
-  # built); and every key that a kept release's notes name (its LLVM and profile, to rebuild them)
-  find "$O/plan" -name .key ! -path '*/llvm-instr/*' -exec cat {} + >"$O/current"
+  # the current keys, and those that a vouch stands for (.wanted), but not the instrumented
+  # LLVM's (only the training uses it, soon after it's built); and every key that a kept release's
+  # notes name (its LLVM and profile, to rebuild them)
+  find "$O/plan" \( -name .key -o -name .wanted \) ! -path '*/llvm-instr/*' -exec cat {} + \
+    >"$O/current"
   pages "$API/releases?per_page=100" >"$O/releases.json"
   jq -r '.[].tag_name' "$O/releases.json" >"$O/tags"
   { head -n "$KEEP_RELEASES" "$O/tags"; echo "$seed"; } >"$O/keep"
