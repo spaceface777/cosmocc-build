@@ -47,7 +47,5 @@ changing code; read the actual source and host state rather than trusting older 
   training suite is its own repository (`../quercus-train-suite`, NOTES.md "LLVM's PGO profile").
 
 ## macOS gotchas
-- Overwriting an APE in place after it has run gets the new one SIGKILLed (the loader signed the
-  old file); write a new file instead.
 - The installed seed release lacks what `seed_toolchain` overlays in the container (libc
   headers such as 0038, the `-E` wrappers); NOTES.md "macOS: what the native benchmark found".
