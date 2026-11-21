@@ -198,6 +198,7 @@ resolve() {
   fi
   alt=$(latest "$1" "${k%-*}")
   if [ -z "$alt" ]; then
+    log "$1 is built again: nothing is stored with its hard inputs (build-cache/${k%-*}-*)"
     return 0
   elif [ "$CI_COMMIT_BRANCH" != "$CI_DEFAULT_BRANCH" ]; then
     take "$1" "$alt" lag
@@ -231,15 +232,24 @@ take() {  # take <output> <key> <how>: <output> is fetched by <key> (resolve)
   log "$1: build-cache/$2 ($3) for build-cache/$(cat "$PLAN/$1/.wanted")"
 }
 
-# latest <output> <hard>: the newest stored key of <output> whose hard part is <hard>
+# latest <output> <hard>: the newest stored key of <output> whose hard part is <hard>, or the
+# key that a vouch stored under such a key names
 latest() {
   if [ ! -f "$O/versions" ]; then
     q="package_type=generic&package_name=build-cache&order_by=created_at&sort=desc&per_page=100"
     pages "$API/packages?$q" | jq -r '.[].version' >"$O/versions"
   fi
+  n=$(echo "$1" | tr / -)
   grep "^$2-" "$O/versions" | while read -r k; do
-    if exists "$CACHE/$k/$(echo "$1" | tr / -).tar.xz"; then
+    if exists "$CACHE/$k/$n.tar.xz"; then
       echo "$k"
+      break
+    fi
+    # an entry with only a vouch (one made by hand, as for release 2026.11.21-110's profile)
+    # stands for the build that its vouch names
+    v=$(api "$CACHE/$k/$n.vouch" 2>/dev/null | sed -n 1p) || v=
+    if [ -n "$v" ] && exists "$CACHE/$v/$n.tar.xz"; then
+      echo "$v"
       break
     fi
   done
