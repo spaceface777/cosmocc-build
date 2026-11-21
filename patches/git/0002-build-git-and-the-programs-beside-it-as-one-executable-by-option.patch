@@ -1,0 +1,166 @@
+Subject: Build git and the programs beside it as one executable, by option
+
+Besides git itself, a build has a dozen programs of its own (git-daemon, git-http-backend,
+git-imap-send, git-shell, git-sh-i18n--envsubst, git-http-fetch, the curl remote helper and its
+names, scalar), and each one links most of libgit statically, the curl ones curl and TLS too.
+In cosmocc-build's fat package they were 72 MB in libexec/git-core, beside a 10 MB git.
+
+MULTICALL builds them all into git$X: each program's object is compiled with its cmd_main()
+renamed to <program>_main() (-Dcmd_main=..., per object), multicall.c's cmd_main() runs the one
+that the executable's file name (without a directory and ".exe") names, and any other name runs
+git's own cmd_main(), as git_main(), which goes on to handle dashed built-ins as before. The
+programs are then links to git$X, or copies of it, as the curl remote helper's other names
+already are. common-main.c's main() still does the setup for every program first. Without the
+option nothing changes.
+
+--- a/Makefile
++++ b/Makefile
+@@ -2682,9 +2682,30 @@
+ 	'-DGIT_MAN_PATH="$(mandir_relative_SQ)"' \
+ 	'-DGIT_INFO_PATH="$(infodir_relative_SQ)"'
+ 
+-git$X: git.o GIT-LDFLAGS $(BUILTIN_OBJS) $(GITLIBS)
++# MULTICALL: one executable for git and the programs beside it (the helpers of
++# PROGRAM_OBJS, the curl remote helper, scalar), which each link most of
++# libgit. Each one's cmd_main() gets its own name, multicall.c's cmd_main()
++# runs the one that the name the executable runs as says, and the other
++# programs are links to git$X, or copies of it.
++ifdef MULTICALL
++MULTICALL_MAINS = $(PROGRAM_OBJS) scalar.o
++ifndef NO_CURL
++MULTICALL_MAINS += remote-curl.o
++MULTICALL_OBJS += http.o http-walker.o
++MULTICALL_LIBS += $(CURL_LIBCURL) $(EXPAT_LIBEXPAT)
++endif
++MULTICALL_OBJS += $(sort $(MULTICALL_MAINS)) $(IMAP_SEND_BUILDDEPS) multicall.o
++MULTICALL_LIBS += $(IMAP_SEND_LDFLAGS)
++multicall.sp multicall.s multicall.o: EXTRA_CPPFLAGS += \
++	$(patsubst %.o,-DMULTICALL_%,$(subst -,_,$(MULTICALL_MAINS)))
++git.sp git.s git.o: EXTRA_CPPFLAGS += -Dcmd_main=git_main
++$(MULTICALL_MAINS) $(MULTICALL_MAINS:.o=.s) $(MULTICALL_MAINS:.o=.sp): \
++	EXTRA_CPPFLAGS += -Dcmd_main=$(subst -,_,$(basename $@))_main
++endif
++
++git$X: git.o GIT-LDFLAGS $(BUILTIN_OBJS) $(MULTICALL_OBJS) $(GITLIBS)
+ 	$(QUIET_LINK)$(CC) $(ALL_CFLAGS) -o $@ $(ALL_LDFLAGS) \
+-		$(filter %.o,$^) $(LIBS)
++		$(filter %.o,$^) $(MULTICALL_LIBS) $(LIBS)
+ 
+ help.sp help.s help.o: command-list.h
+ builtin/bugreport.sp builtin/bugreport.s builtin/bugreport.o: hook-list.h
+@@ -2876,6 +2897,9 @@
+ GIT_OBJS += $(BUILTIN_OBJS)
+ GIT_OBJS += common-main.o
+ GIT_OBJS += git.o
++ifdef MULTICALL
++GIT_OBJS += multicall.o
++endif
+ .PHONY: git-objs
+ git-objs: $(GIT_OBJS)
+ 
+@@ -3007,6 +3031,13 @@
+ headless-git$X: headless-git.o git.res GIT-LDFLAGS
+ 	$(QUIET_LINK)$(CC) $(ALL_CFLAGS) $(ALL_LDFLAGS) -mwindows -o $@ $< git.res
+ 
++ifdef MULTICALL
++$(patsubst %.o,git-%$X,$(PROGRAM_OBJS)) $(REMOTE_CURL_NAMES) scalar$X: git$X
++	$(QUIET_LNCP)$(RM) $@ && \
++	ln $< $@ 2>/dev/null || \
++	ln -s $< $@ 2>/dev/null || \
++	cp $< $@
++else
+ git-%$X: %.o GIT-LDFLAGS $(GITLIBS)
+ 	$(QUIET_LINK)$(CC) $(ALL_CFLAGS) -o $@ $(ALL_LDFLAGS) $(filter %.o,$^) $(LIBS)
+ 
+@@ -3034,6 +3065,7 @@
+ scalar$X: scalar.o GIT-LDFLAGS $(GITLIBS)
+ 	$(QUIET_LINK)$(CC) $(ALL_CFLAGS) -o $@ $(ALL_LDFLAGS) \
+ 		$(filter %.o,$^) $(LIBS)
++endif
+ 
+ $(LIB_FILE): $(LIB_OBJS)
+ 	$(QUIET_AR)$(RM) $@ && $(AR) $(ARFLAGS) $@ $^
+--- /dev/null
++++ b/multicall.c
+@@ -0,0 +1,43 @@
++/*
++ * MULTICALL (Makefile): one executable for git and the programs beside it.
++ * Each program's cmd_main() is compiled as <program>_main(), and this
++ * cmd_main() runs the one that the executable's name says: its file name,
++ * without a directory and without ".exe". Any other name is git, which runs
++ * its own dashed built-ins ("git-upload-pack") as before.
++ */
++#include "git-compat-util.h"
++
++typedef int (*multicall_main_fn)(int argc, const char **argv);
++
++int git_main(int argc, const char **argv);
++#define MULTICALL_PROGRAM(name, fn) \
++	int fn(int argc, const char **argv);
++#include "multicall-programs.h"
++#undef MULTICALL_PROGRAM
++
++static const struct {
++	const char *name;
++	multicall_main_fn fn;
++} programs[] = {
++#define MULTICALL_PROGRAM(name, fn) { name, fn },
++#include "multicall-programs.h"
++#undef MULTICALL_PROGRAM
++};
++
++int cmd_main(int argc, const char **argv)
++{
++	const char *name = argc > 0 && argv[0] ? argv[0] : "git";
++	const char *slash = find_last_dir_sep(name);
++	size_t len;
++
++	if (slash)
++		name = slash + 1;
++	len = strlen(name);
++	if (len > 4 && !strcasecmp(name + len - 4, ".exe"))
++		len -= 4;
++	for (size_t i = 0; i < ARRAY_SIZE(programs); i++)
++		if (strlen(programs[i].name) == len &&
++		    !strncmp(programs[i].name, name, len))
++			return programs[i].fn(argc, argv);
++	return git_main(argc, argv);
++}
+--- /dev/null
++++ b/multicall-programs.h
+@@ -0,0 +1,35 @@
++/*
++ * The programs of a MULTICALL git (multicall.c): the name each one runs as,
++ * and its cmd_main() under its own name. The Makefile defines MULTICALL_<x>
++ * for each <x>.o that the executable has.
++ */
++#ifdef MULTICALL_daemon
++MULTICALL_PROGRAM("git-daemon", daemon_main)
++#endif
++#ifdef MULTICALL_http_backend
++MULTICALL_PROGRAM("git-http-backend", http_backend_main)
++#endif
++#ifdef MULTICALL_imap_send
++MULTICALL_PROGRAM("git-imap-send", imap_send_main)
++#endif
++#ifdef MULTICALL_sh_i18n__envsubst
++MULTICALL_PROGRAM("git-sh-i18n--envsubst", sh_i18n__envsubst_main)
++#endif
++#ifdef MULTICALL_shell
++MULTICALL_PROGRAM("git-shell", shell_main)
++#endif
++#ifdef MULTICALL_scalar
++MULTICALL_PROGRAM("scalar", scalar_main)
++#endif
++#ifdef MULTICALL_http_fetch
++MULTICALL_PROGRAM("git-http-fetch", http_fetch_main)
++#endif
++#ifdef MULTICALL_http_push
++MULTICALL_PROGRAM("git-http-push", http_push_main)
++#endif
++#ifdef MULTICALL_remote_curl
++MULTICALL_PROGRAM("git-remote-http", remote_curl_main)
++MULTICALL_PROGRAM("git-remote-https", remote_curl_main)
++MULTICALL_PROGRAM("git-remote-ftp", remote_curl_main)
++MULTICALL_PROGRAM("git-remote-ftps", remote_curl_main)
++#endif

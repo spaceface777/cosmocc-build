@@ -12,7 +12,7 @@ that run on Linux, macOS and Windows, on x86_64 and arm64.
 | ninja      | 1.13.2           | |
 | ccache     | 4.14.3           | |
 | CMake      | 4.4.5            | libuv ported to its POSIX backend; on Windows, drive-letter paths get the libc's `/D/...` spelling; `cmake`, `ctest` and `cpack` are one program (`patches/cmake/`) |
-| git        | 2.56.1           | with HTTPS (curl 8.23 + OpenSSL 4.1 + zlib 1.4) |
+| git        | 2.56.1           | with HTTPS (curl 8.23 + OpenSSL 4.1 + zlib 1.4); git and its helper programs are one program (`patches/git/0002`) |
 | bash       | 5.3              | |
 | Python     | 3.15.2           | static, its library in `bin/python`'s zip; the packages that `west build -b native_sim` imports (west 1.5.0, jsonschema, PyYAML, pyelftools, …), pure Python; `bin/west` launcher (`patches/python/`) |
 | bsdtar     | libarchive 3.8.11 | also a release asset, to unpack the tarball where the system's unpacker is too old |

@@ -979,7 +979,9 @@ README once the build is stable.
   prints the amount. Wine: a reduced bundle with 218 aliases took 673 MiB as copies.
 - Byte-identical programs in one directory become aliases too (`ld.bfd`, `<arch>-g++`, git's
   `*-pack` and `git-remote-*`; 11 files, 70 MiB installed). xz already stores those almost
-  free. Identical programs in different directories are not merged: 25 files, 82 MiB installed
+  free. Identical programs in different directories are not merged (git's are links since its
+  multicall build, "Multicall programs"; RUNTIME_PREFIX strips `bin` and `libexec/git-core`
+  alike, so a link and a Windows hard link find the same prefix): 25 files, 82 MiB installed
   and about 27 MB of the 246 MB archive (they are more than xz's 64 MiB window apart), e.g.
   `<triple>/bin/as` and `bin/<triple>-as`, `libexec/git-core/git` and `bin/git`. A symbolic
   link changes how such a program finds its files: GCC's and bfd's `make_relative_prefix`
@@ -2371,3 +2373,11 @@ README once the build is stable.
   directory, `.exe` or `.com`) is ctest or cpack. `tools/cmake.sh` links ctest and cpack to it,
   which become aliases (`layout.sh`). FindCMakeResources() takes the running program's
   directory, where all three names are.
+- git already is one program for its built-ins; the dozen programs beside it each linked most of
+  libgit (the curl ones curl and TLS too): 72 MB in `libexec/git-core` of the fat package, and
+  `bin/git`, `bin/scalar` and `bin/git-shell` were copies of `libexec/git-core`'s, more than
+  xz's window apart (4.6 MB of the fat archive). patches/git/0002 adds `MULTICALL`: each
+  program's object is compiled with its cmd_main() renamed (`-Dcmd_main=<program>_main`, per
+  object), `multicall.c` runs the one that the file name names and git's own otherwise, and the
+  programs are links to git. `tools/git.sh` makes `bin/`'s copies links to
+  `libexec/git-core/git`. RUNTIME_PREFIX strips `bin` or `libexec/git-core` alike.
