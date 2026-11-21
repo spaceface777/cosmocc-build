@@ -67,11 +67,15 @@ run:
 .package:
   stage: package
   script: ./ci.sh package "$OUTPUT"
+  allow_failure:  # ci.sh's build warnings (warn): the job did its work
+    exit_codes: [3]
 
 # Smoke-test the fat archive on arm64.
 .release:
   stage: release
   script: ./ci.sh release
+  allow_failure:  # ci.sh's build warnings (warn): the job did its work
+    exit_codes: [3]
 
 # On the default branch, also publish the packages.
 .publish:

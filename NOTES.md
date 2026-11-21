@@ -2094,6 +2094,16 @@ README once the build is stable.
 
   The plan hands its choices to every job (`RESOLVED`), the release notes list them, and a
   release without any is clean.
+- A package job replaces a stored copy of its package, with a build warning. A package names the
+  pipeline that built it (BUILD_INFO), and the plan builds all three packages again when one is
+  missing, but `store` used to keep any stored output, which is right only where the key fixes
+  the contents. Pipeline #102 stored the fat package and failed in the native ones; #104 built
+  all three, kept #102's fat package, and its release stopped: the packages named releases -102
+  and -104. Now `store` deletes the stored package (the job token may delete packages, as prune
+  does) and uploads its own, and the release job warns where the packages still name different
+  releases (left from before this, or two pipelines at once) and takes the fat package's name.
+  A warning (`warn`) lets the job go on and end with exit status 3, which the package and
+  release jobs allow, so GitLab shows them as passed with warnings.
 - The plan's job variables (`RESOLVED`, `CHECKS`, `BUILDER`) are kept out of the builds'
   environment (`ci.sh` unexports them at its top; `BUILDER` stays exported when it is `boot`,
   because `lib.sh` reads it). The first default-branch pipeline with them (#98) failed both libc

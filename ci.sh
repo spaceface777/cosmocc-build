@@ -264,8 +264,15 @@ fetch() {  # fetch <output>...: replace o/<output> with its stored copy
 # ran beside this one stored it first: the first stays, and the jobs after this one fetch it
 store() {
   if stored "$1"; then
-    log "$1 is stored already: $(url "$1")"
-    return
+    case $1 in
+      pkg/*) ;;
+      *) log "$1 is stored already: $(url "$1")"; return ;;
+    esac
+    # A package names the pipeline that built it (BUILD_INFO), and a release takes all three from
+    # one pipeline: the plan builds all three again when one is missing, so this one replaces a
+    # stored copy, which another pipeline made (one that stored it and failed in another package)
+    warn "$1 was stored already, by another pipeline: replacing it with this one's"
+    unstore "$1"
   fi
   log "store $1"
   XZ_OPT=-T0 tar -C "$O/$1" -cJf "$O/store.tar.xz" .
@@ -274,6 +281,22 @@ store() {
 }
 
 # --- plan ---------------------------------------------------------------------------------------
+
+unstore() {  # unstore <output>: delete <output>'s build-cache entry (the package of its key)
+  api "$API/packages?package_type=generic&package_name=build-cache&package_version=$(cat \
+    "$O/plan/$1/.key")" >"$O/unstore.json"
+  for id in $(python3 -c 'import json, sys
+for p in json.load(open(sys.argv[1])): print(p["id"])' "$O/unstore.json"); do
+    api -o /dev/null -X DELETE "$API/packages/$id"
+  done
+}
+
+# warn <message>: a build warning: the job goes on, and ends with exit status 3, which the
+# package and release jobs allow (.gitlab-ci.yml): GitLab shows them as passed with warnings
+warn() {
+  printf '\033[1;33mWARNING: %s\033[0m\n' "$*" >&2
+  WARNED=1
+}
 
 planned() {  # planned <output>: is <output>'s job in the child pipeline?
   case $JOBS in
@@ -482,13 +505,14 @@ release() {
   (cd "$d" && sha256sum -- *) >"$O/SHA256SUMS"
   mv "$O/SHA256SUMS" "$d/"
 
-  # The packages name their release: the tag and the description come from their BUILD_INFO.
+  # The packages name their release: the tag and the description come from their BUILD_INFO,
+  # the fat package's. Packages of two pipelines (stored before store replaced a stored package,
+  # or by two pipelines at once) have the same contents, by their keys, but name different ones
   r=$O/pkg/fat/.build-info
   for v in amd64 arm64; do
     if ! cmp -s "$r" "$O/pkg/$v/.build-info"; then
-      echo "ci.sh: pkg/$v and pkg/fat name different releases:" >&2
-      head -1 "$O/pkg/$v/.build-info" "$r" >&2
-      exit 1
+      warn "pkg/$v names another release than pkg/fat, whose name the release takes:" \
+        "$(head -1 "$O/pkg/$v/.build-info") and $(head -1 "$r")"
     fi
   done
   V=$(sed -n '1s/^# cosmocc //p' "$r")
@@ -758,3 +782,6 @@ case ${1:-} in
   check) check "$2" ;;
   *) echo "usage: $0 plan | build|train|check|package <output> | release | prune" >&2; exit 2 ;;
 esac
+if [ -n "${WARNED:-}" ]; then
+  exit 3
+fi
