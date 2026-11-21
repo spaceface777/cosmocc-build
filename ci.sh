@@ -632,7 +632,12 @@ llvm_notes() {
     builder="the seed release's ($(seed_release))"
   fi
   echo
-  echo "LLVM is built by $builder LLVM, with a profile trained by it:"
+  # a vouched or lagging profile was trained with another LLVM or builder (listed below)
+  case " ${RESOLVED:-} " in
+    *"/pgo/profile="*) trained="a profile of an earlier pipeline" ;;
+    *) trained="a profile trained by it" ;;
+  esac
+  echo "LLVM is built by $builder LLVM, with $trained:"
   echo
   echo "| | build cache key |"
   echo "|---|---|"
