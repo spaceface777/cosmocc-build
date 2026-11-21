@@ -14,7 +14,7 @@ trap 'rm -rf "$t"' EXIT
 for a in x86_64 aarch64; do
   "$T/bin/$a-unknown-cosmo-cc" -Os -mftrace -Wall -Werror -o "$t/cosmocc.$a" "$DIST/fatcosmocc.c"
 done
-"$T/bin/apelink" -V linux+mac+windows -l "$T/bin/ape-x86_64.elf" -l "$T/bin/ape-aarch64.elf" \
+"$T/bin/apelink" -0 -V linux+mac+windows -l "$T/bin/ape-x86_64.elf" -l "$T/bin/ape-aarch64.elf" \
   -M "$T/bin/ape-m1.c" -o "$T/bin/cosmocc" "$t/cosmocc.x86_64" "$t/cosmocc.aarch64"
 
 # The installer program.

@@ -33,7 +33,8 @@ build): xz packs it far better than zlib. There is no `dbg` mode: `-mdbg` links 
 libraries, with a warning. Fat APE binaries combine architecture slices and are independent of the fat/slim LTO
 object format.
 The executables carry their symbol tables, which name the functions in backtraces and in
-`--ftrace` output. The release asset `symtabs.tar.xz` also has them for all three archives, as
+`--ftrace` output. Their zip assets (the symbol tables, the time zone data, Python's library) are
+stored uncompressed (`apelink -0`), which the archive's xz compresses far better than DEFLATE. The release asset `symtabs.tar.xz` also has them for all three archives, as
 `symtabs/<file>/symtab.{amd64,arm64}`: the `.symtab.<arch>` zip assets that apelink embeds.
 
 ## Usage

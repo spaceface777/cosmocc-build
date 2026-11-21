@@ -2341,3 +2341,24 @@ README once the build is stable.
 - The simulator's crash reports read DWARF (libbacktrace, `<exe>.dbg`), but only the
   application's own: its crash tests run in the world, linked `-mtiny`, which has no libc DWARF
   at all.
+
+## Zip assets stored uncompressed (2026-11-21)
+- The programs' zip assets were DEFLATE-compressed, each on its own: apelink's symbol tables
+  (`.symtab.<arch>`), the libc's time zone data and `.cosmo` (zipobj), Python's library
+  (`package.sh`). xz can't compress DEFLATE's output any further, nor see that the ~30 copies of
+  the time zone data are the same. Release 2026.11.21-110: the symbol tables were 22.6 MB of the
+  fat archive as deflated assets and 9.5 MB as xz'd raw tables (`symtabs.tar.xz`); the time zone
+  data 5.7 MB and Python's library 10.4 MB deflated.
+- `apelink -0` (patches/cosmopolitan/0046) stores them: the symbol table raw, and each deflated
+  asset of the inputs inflated (checked against its size and crc) before the duplicate check, so
+  the two slices' identical assets still become one. `package.sh` and `dist/bundle.sh` pass it,
+  and Python's library zip is `ZIP_STORED`. Programs that users build are as before: the drivers
+  don't pass it, and nothing changes the libc's zipobj. The zip file system maps a stored asset
+  in place (`__zipos_load`), with nothing to inflate.
+- Tested on coreutils' aarch64 slice (`../tmp/apelink0/`): all 621 assets stored, every crc
+  right; `TZ=Europe/Amsterdam date -d @0` gives CET from the stored time zone data, `--ftrace`
+  names functions from the stored symbol table. 2.37 MB -> 2.87 MB on disk, 932 KB -> 851 KB
+  xz'd alone. Python with its library stored (2,579 entries, 44.7 MB instead of 21.7 MB on disk)
+  passes `tests/python.sh`.
+- The installer program `cosmocc-env.exe` is linked by the fat driver, which doesn't pass `-0`: its
+  assets stay deflated (about 0.3 MB).

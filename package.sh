@@ -158,7 +158,8 @@ python_library() {
   python3 -I - "$OUT" "$O/python-lib.zip" <<'EOF'
 import os, stat, sys, zipfile
 root, out = sys.argv[1], sys.argv[2]
-with zipfile.ZipFile(out, "a", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+# stored, as apelink -0 stores the program's own assets: the archive's compressor gets them raw
+with zipfile.ZipFile(out, "a", zipfile.ZIP_STORED) as z:
     for directory, dirs, files in os.walk(os.path.join(root, "lib", "python3.15")):
         dirs.sort()
         prefix = os.path.relpath(directory, root)
@@ -171,7 +172,7 @@ with zipfile.ZipFile(out, "a", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             info = zipfile.ZipInfo(os.path.join(prefix, name), (1980, 1, 1, 0, 0, 0))
             info.external_attr = (stat.S_IFREG | 0o644) << 16  # /zip reports this mode
             with open(os.path.join(directory, name), "rb") as f:
-                z.writestr(info, f.read(), zipfile.ZIP_DEFLATED)
+                z.writestr(info, f.read(), zipfile.ZIP_STORED)
 EOF
   "$LIBC/bin/zipcopy" "$O/python-lib.zip" "$OUT/bin/python"
   rm -rf "$OUT/lib/python3.15" "$O/python-lib.zip"
@@ -224,6 +225,9 @@ case "${1:-}" in
 esac
 
 OUT=$O/cosmocc
+# -0 (patches/cosmopolitan/0046): the programs' zip assets stored, not deflated (the symbol
+# tables, the libc's time zone data), so that the archive's compressor gets them raw, and the zip
+# file system maps them in place (NOTES.md, "Zip assets stored uncompressed")
 APELINK=$LIBC/bin/apelink
 rm -rf "$OUT"
 
@@ -265,8 +269,8 @@ is_slice() {
 }
 
 # Executables ship with apelink's symbol tables, for now: --ftrace and backtraces read them
-# (NOTES.md, "Tools with --strace and --ftrace"). As zip assets, each DEFLATE-compressed on its
-# own, they are about 15% of the fat archive. The fat package also collects them into
+# (NOTES.md, "Tools with --strace and --ftrace"). As zip assets, stored (apelink -0), they are
+# the archive compressor's to compress. The fat package also collects them into
 # symtabs.tar.xz, as symtabs/<file>/symtab.{amd64,arm64}, as when executables shipped without
 # them (-s). The native packages link the same slices, so the archive covers their executables
 # too.
@@ -307,7 +311,7 @@ fat_or_copy() {
     set -- -V linux+mac+windows -l "$O/x86_64/libc/bin/ape-x86_64.elf" \
       -l "$O/aarch64/libc/bin/ape-aarch64.elf" -M "$O/aarch64/libc/bin/ape-m1.c"
     # with the symbol tables, which symtabs.tar.xz also gets
-    "$APELINK" "$@" -o "$OUT/$name" "$x" "$a"
+    "$APELINK" -0 "$@" -o "$OUT/$name" "$x" "$a"
     save_symtabs "$OUT/$name" "$name"
   else
     echo "package: no x86_64 slice for $1" >&2
@@ -364,7 +368,7 @@ package_native() {
         set -- -V linux+mac+windows -l "$OUT/bin/ape-$ARCH.elf"
       fi
       echo "apelink ${f#"$OUT"/}"
-      "$APELINK" "$@" -o "$f.ape-tmp" "$f"
+      "$APELINK" -0 "$@" -o "$f.ape-tmp" "$f"
       mv "$f.ape-tmp" "$f"
     fi
   done
