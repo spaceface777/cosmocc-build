@@ -16,8 +16,10 @@ USES="llvm zlib zstd"
 #   compiler), as the output llvm-instr
 # - LLVM_BOOT=1: the bootstrap, built by the host's clang as a native program (ci.sh, FORCE=boot),
 #   as the output llvm-boot
+# - LLVM_CHECK=repro|selfcheck: the llvm job's build again, as the output llvm-<check>, which ci.sh
+#   compares with the stored llvm output and never stores
 # The seed release's LLVM compiles every variant but the bootstrap ($LLVM_BUILDER in its place:
-# the bootstrap's; lib.sh, tool).
+# the bootstrap's, or for the self-check the llvm output itself; lib.sh, tool).
 PGO=
 PGO_USE=
 mkdir -p "$B"
@@ -31,7 +33,7 @@ elif [ -n "${LLVM_PGO_GENERATE:-}" ]; then
   echo "$PGO" >"$B/llvm-instr.pgo"  # the directory is in the binary, so in its key
   KEY_FILES=$B/llvm-instr.pgo
 else
-  TOOL=llvm
+  TOOL=llvm${LLVM_CHECK:+-$LLVM_CHECK}
   LIBC_WEAK=1
   PGO_USE=$O/$ARCH/pgo/profile/llvm.profdata
   KEY_FILES=$O/$ARCH/pgo/profile/.key
@@ -203,10 +205,26 @@ build_boot() {
   "$@" make -C "$B/llvm" install-llvm-driver install-clang-resource-headers
 }
 
+# seed_sources: the self-check (LLVM_CHECK=selfcheck) compares this LLVM with itself rebuilt by
+# itself, which only matches if the seed that built it is from the same sources: the seed's
+# release notes name them (ci.sh, notes)
+seed_sources() {
+  s=$(sed -n 's/^| LLVM | .*sources `\([0-9a-f]*\)`.*/\1/p' "$SRC/seed-$ARCH/BUILD_INFO" \
+    2>/dev/null) || s=
+  if [ "$s" != "$(llvm_sources)" ]; then
+    echo "llvm.sh: the seed release's LLVM is from other sources (${s:-unknown}) than these" \
+      "($(llvm_sources)): the self-check needs a seed built from these; bump the seed first" >&2
+    exit 1
+  fi
+}
+
 build() {
   if [ -n "${LLVM_BOOT:-}" ]; then
     build_boot
     return
+  fi
+  if [ "${LLVM_CHECK:-}" = selfcheck ]; then
+    seed_sources
   fi
 
   # lld reads the x86-64 libc's debug sections, which are zlib-compressed

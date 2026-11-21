@@ -116,6 +116,12 @@ run:
     - apt-get install -y --no-install-recommends ca-certificates curl xz-utils bzip2 unzip patch
       m4 make perl cmake python3 clang-19 lld-19 libstdc++-14-dev zlib1g-dev libzstd-dev
 
+# FORCE=llvm or selfcheck: build llvm again and compare (ci.sh check)
+.check:
+  extends: .libc
+  stage: tool
+  script: ./ci.sh check "$OUTPUT"
+
 .up-to-date:
   stage: release
   before_script: []

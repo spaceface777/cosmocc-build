@@ -17,6 +17,8 @@
 #   <arch>/pgo/profile                their merged profile (pgo.sh profile), in job profile-amd64
 #   <arch>/tools/llvm-boot            with FORCE=boot, the bootstrap (tools/llvm.sh), in job
 #                                     boot-amd64: it builds llvm-instr and llvm instead of the seed
+#   <arch>/check/<check>              with FORCE=llvm or selfcheck, llvm built again and compared,
+#                                     in job check-amd64: [<check>]: not stored
 #   pkg/amd64, pkg/arm64, pkg/fat     package.sh --native on each runner, and package.sh, in
 #                                     jobs package-amd64, package-arm64 and package-fat
 #   release                           the tag of the release that has these packages' files
@@ -30,7 +32,9 @@
 # follow; delete it to undo). NO_VOUCH=1 takes neither: every input counts.
 #
 # FORCE (a pipeline variable, a comma-separated list) adds: boot (the bootstrap, which then builds
-# LLVM: a new profile and llvm).
+# LLVM: a new profile and llvm), llvm (build llvm again and compare it with the stored one) and
+# selfcheck (build llvm again with itself, and compare). A NO_VOUCH=1 pipeline on the default
+# branch has the self-check too, and the release waits for the checks. A check implies NO_VOUCH=1.
 #
 # Each package archive has a BUILD_INFO: the release's name, commit, pipeline, tool versions and
 # how its LLVM was built (notes). Its pipeline is the one that built the packages. A release
@@ -39,6 +43,7 @@
 #   ci.sh plan              write the child pipeline, o/child.yml
 #   ci.sh build <output>    build a libc, a tool, llvm-instr or the profile, and store it
 #   ci.sh train <output>    run one workload of the training (<arch>/pgo/<part>)
+#   ci.sh check <output>    build llvm again and compare it with the stored one (<arch>/check/*)
 #   ci.sh package <output>  build a package from the stored libcs and tools, and store it
 #   ci.sh release           smoke-test the fat package. With PUBLISH set, also publish all
 #                           packages, unless the latest release has identical files.
@@ -76,6 +81,7 @@ jobname() {
     */tools/*) echo "tool-$a: [${1##*/}]" ;;
     */pgo/profile) echo "profile-$a" ;;
     */pgo/*) echo "train-$a: [${1##*/}]" ;;
+    */check/*) echo "check-$a: [${1##*/}]" ;;
   esac
 }
 
@@ -289,20 +295,35 @@ want() {  # want <output> <template> <output>...: emit <output>'s job unless <ou
 plan() {
   for f in $(echo "${FORCE:-}" | tr , ' '); do
     case $f in
-      boot) ;;
-      *) echo "ci.sh: FORCE: no step '$f' (boot)" >&2; exit 1 ;;
+      boot|llvm|selfcheck) ;;
+      *) echo "ci.sh: FORCE: no step '$f' (boot, llvm, selfcheck)" >&2; exit 1 ;;
     esac
   done
   if forced boot; then
     export BUILDER=boot
   fi
+  # the checks: llvm built again by its builder (FORCE=llvm), or by itself (FORCE=selfcheck, and
+  # every NO_VOUCH=1 pipeline of the default branch); the release waits for them
+  CHECKS=
+  if forced llvm; then
+    CHECKS=repro
+  fi
+  if forced selfcheck ||
+    { [ -n "${NO_VOUCH:-}" ] && [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; }; then
+    CHECKS="${CHECKS:+$CHECKS }selfcheck"
+  fi
+  # a check builds llvm from this pipeline's inputs, so llvm must be built from them too
+  if [ -n "$CHECKS" ]; then
+    NO_VOUCH=1
+  fi
   PLANNING=1 RESOLVED=
   keys
   seed_release >/dev/null  # a pin that prune couldn't keep stops the pipeline here
-  # what every job needs to know of the plan: the keys depend on it
-  VARS=", BUILDER: \"${BUILDER:-}\", RESOLVED: \"$RESOLVED\""
+  # what every job needs to know of the plan: the keys depend on the first two, notes on all
+  VARS=", BUILDER: \"${BUILDER:-}\", RESOLVED: \"$RESOLVED\", CHECKS: \"$CHECKS\""
   : >"$O/child.yml"
   JOBS=
+  checks=
   for a in x86_64 aarch64; do
     want $a/libc .libc
     boot=
@@ -332,6 +353,10 @@ plan() {
       [ "$t" = llvm ] ||
         want $a/tools/$t .tool $a/libc $(for n in $(needs $t); do echo $a/tools/$n; done)
     done
+    for c in $CHECKS; do
+      emit $a/check/$c .check $a/libc $a/pgo/profile $a/tools/llvm $boot
+      checks="$checks $a/check/$c"
+    done
   done
   # All three packages or none: each names the pipeline that built it in its BUILD_INFO, and a
   # release must not mix packages of two pipelines (one that stored some and then failed).
@@ -347,7 +372,7 @@ plan() {
   # The default branch publishes each new set of packages once. Other branches smoke-test
   # each new fat package.
   if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
-    want release .publish pkg/amd64 pkg/arm64 pkg/fat
+    want release .publish pkg/amd64 pkg/arm64 pkg/fat $checks
     if [ -n "$JOBS" ]; then
       emit prune .prune release
     fi
@@ -535,7 +560,7 @@ Built from commit [$CI_COMMIT_SHORT_SHA: $title]($CI_COMMIT_SHA) by pipeline [#$
 | tool | version |
 |---|---|
 | Cosmopolitan libc | [\`$(echo "$cosmo" | cut -c1-9)\`](https://github.com/jart/cosmopolitan/commit/$cosmo) |
-| LLVM | $(version llvm) |
+| LLVM | $(version llvm), sources \`$(llvm_sources)\` |
 | CMake | $(version cmake) |
 | Ninja | $(version ninja) |
 | GNU Make | $(version make) |
@@ -582,6 +607,12 @@ llvm_notes() {
       echo "- $o: \`${k%:*}\`, $how"
     done
   fi
+  for c in ${CHECKS:-}; do
+    case $c in
+      repro) echo; echo "Checked: llvm built again is identical, file for file." ;;
+      selfcheck) echo; echo "Checked: llvm built again by itself is identical, file for file." ;;
+    esac
+  done
 }
 
 pages() {  # pages <url>: every page of a GitLab list, as a stream of JSON arrays
@@ -644,7 +675,7 @@ prune() {
   done <"$O/packages"
 }
 
-# --- training ------------------------------------------------------------------------------------
+# --- training and checks -----------------------------------------------------------------------
 
 PGO_TOOL_JOBS=4  # workload 1's tool jobs, split round robin (in $TOOLS' longest-first order)
 
@@ -666,6 +697,28 @@ train() {  # train <arch>/pgo/<part>: its counts are an artifact for the profile
   esac
 }
 
+# check <arch>/check/<repro|selfcheck>: build llvm again, with the LLVM that built it (repro) or
+# with itself (selfcheck), and compare every file with the stored output's. Nothing is stored
+check() {
+  keys
+  c=${1##*/}
+  fetch "$ARCH/libc" "$ARCH/pgo/profile" "$ARCH/tools/llvm" $(boot)
+  if [ "$c" = selfcheck ]; then
+    LLVM_BUILDER=$O/$ARCH/tools/llvm LLVM_CHECK=$c sh "$ROOT/tools/llvm.sh"
+  else
+    LLVM_CHECK=$c sh "$ROOT/tools/llvm.sh"
+  fi
+  for d in llvm "llvm-$c"; do
+    (cd "$O/$ARCH/tools/$d" && find . -type f ! -name '.*' | sort | xargs sha256sum) >"$O/$d.sums"
+  done
+  if ! diff "$O/llvm.sums" "$O/llvm-$c.sums"; then
+    echo "ci.sh: $c: llvm built again differs from the stored one," \
+      "build-cache/$(cat "$O/plan/$ARCH/tools/llvm/.key")" >&2
+    exit 1
+  fi
+  log "$c: llvm built again is identical, file for file ($(wc -l <"$O/llvm.sums") files)"
+}
+
 case ${1:-} in
   plan) plan ;;
   build) build "$2" ;;
@@ -673,5 +726,6 @@ case ${1:-} in
   release) release ;;
   prune) prune ;;
   train) train "$2" ;;
-  *) echo "usage: $0 plan | build|train|package <output> | release | prune" >&2; exit 2 ;;
+  check) check "$2" ;;
+  *) echo "usage: $0 plan | build|train|check|package <output> | release | prune" >&2; exit 2 ;;
 esac
