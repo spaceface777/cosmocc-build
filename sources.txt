@@ -5,8 +5,8 @@
 # every tool job's toolchain has (its version is the release that ci.sh prune always keeps; both
 # lines name the same one; NOTES.md, "The pinned seed release" and "One pipeline: the seed builds
 # LLVM"). Bump it after a release that changes LLVM or has a libc fix that LLVM needs
-seed-x86_64  https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distribution-builder-test/packages/generic/cosmocc/2026.11.19-90/cosmocc-amd64.tar.xz b752f2ba13bc8158b577474bef2767bfb6ee6a609e2847202e3e916716ea3876
-seed-aarch64 https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distribution-builder-test/packages/generic/cosmocc/2026.11.19-90/cosmocc-arm64.tar.xz b213099713225619cd03ce063ca0d8275cbe3ea635c22caf7108fb2d2bfd0f91
+seed-x86_64  https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distribution-builder-test/packages/generic/cosmocc/2026.11.21-102/cosmocc-amd64.tar.xz e138cb68bb2cd7fd3a48a82d6cc4961b570b325ecb7d935a84805e67c7d50a60
+seed-aarch64 https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distribution-builder-test/packages/generic/cosmocc/2026.11.21-102/cosmocc-arm64.tar.xz cc2a5cdb2186109c926e937b32e50a3460ba158146fb460a817c1e1ff989a553
 
 # libc: cosmocc 4.0.2's GCC builds it
 cosmocc      https://github.com/jart/cosmopolitan/releases/download/4.0.2/cosmocc-4.0.2.zip                            85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44

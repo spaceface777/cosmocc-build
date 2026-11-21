@@ -2145,7 +2145,8 @@ README once the build is stable.
   misconfigured LLVM is never stored; a crash in a compile or a link fails the build anyway.
   The check stays for any future seed. The tools are compiled by the `llvm` output, whose
   libc is the pipeline's. The first release built this way becomes the seed (see the migration
-  below), after which the builder's lld has the fixes too.
+  below), after which the builder's lld has the fixes too: since 2026-11-21 the seed is
+  2026.11.21-102.
 - The libc in the shipped `bin/llvm` may lag the release's on a vouch (accepted: libc fixes that
   matter to LLVM are rare, and the notes say so); on the default branch the default is a rebuild.
   `llvm_config` sets `LLVM_APPEND_VC_REV=OFF`: the sources sit inside this checkout, whose commit
@@ -2174,6 +2175,15 @@ README once the build is stable.
   seed is in the profile's key), rebuilds LLVM with the new seed, self-checks it, and publishes a
   clean release that says so. Before relying on `FORCE=boot`, run it once on a branch and
   cancel the pipeline once its boot jobs pass.
+  Done otherwise (2026-11-21): the seed is 2026.11.21-102, the first release built this way,
+  and the profile was not trained again. The old seed (2026.11.19-90) and the new one are LLVM
+  22.1.8 whose sources differ only in clang's front end (patches/llvm/0001, the file ID lookup),
+  beside their build configuration: none of it is in the passes after which IR PGO hashes each
+  function. A maintainer's vouch file per architecture (`build-cache/<new profile key>/<arch>-
+  pgo-profile.vouch`, which the plan follows whatever key it names) took the stored profiles, and
+  the llvm jobs' hash mismatch counts ("IR PGO: N functions changed since the training") check
+  that against those of pipeline #102. The self-check waits for the next seed bump: moving
+  picolibc into `tools/llvm.sh` changed `llvm_sources` since 2026.11.21-102.
 
 ## lld's intermittent crashes: two libc races (2026-11-20)
 - The seed's lld, and every lld that our pipeline links, crashed with SIGSEGV now and then: twice in
