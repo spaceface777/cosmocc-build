@@ -1899,6 +1899,8 @@ README once the build is stable.
   Intel Mac: the simulator's `macos-*-intel` jobs will, with a release that has the patch.
 
 ## The pinned seed release
+- Since 2026-11-21 the seed's LLVM builds only LLVM; every other tool compiles with the llvm
+  job's output, over the seed's layout ("One pipeline: the seed builds LLVM").
 - Decision (2026-11-20): no GCC or binutils of ours anymore. Until now the seed job built
   binutils 2.47 + GCC 16 (stage1) with cosmocc 4.0.2, for two reasons that are gone: the packages
   shipped them until the switch to LLVM (most of `patches/gcc` and `patches/binutils` were for
@@ -1957,32 +1959,29 @@ README once the build is stable.
   posix_spawn(); only APEs needed assimilating.
 
 ## LLVM's PGO profile
-- Decisions (2026-11-20): `tools/llvm.sh` builds with ThinLTO and, once one is pinned, IR PGO.
-  The profile is uploaded to the package registry and pinned by sha256 in `sources.txt` as
-  `llvm-profile-<arch>` (`.profdata.xz`), so that the llvm job's key covers it. One profile per
-  architecture. A profile from older sources only loses precision: its mismatch warnings stay
-  warnings.
-- The profiles are trained in CI, by the PGO pipeline: a pipeline run by hand (web or API) with
-  the variable `PIPELINE=pgo`, never on a push. Its plan (`ci.sh plan`) has, per architecture:
-  the libc, from the build cache like any pipeline's; the instrumented LLVM (`llvm-instr`,
-  `pgo.sh instr`: the llvm job with `LLVM_PGO_GENERATE`), stored in the build cache too; then the
-  workloads in parallel jobs, each keeping only its counts, merged and weighted into one part
-  (`<arch>/pgo/parts/<part>.profdata`, an artifact); then their merge into the profile, uploaded
-  as `llvm-profile/<version>` with the `sources.txt` line in the job log; then LLVM built with it
-  (`llvm-pgo`, `LLVM_PGO_USE`), uploaded as `llvm-pgo/<version>`. The version is LLVM's, the day
-  and the pipeline's number (`22.1.8-20261121-<iid>`). Each upload is checked: the registry's
-  SHA-256, then an anonymous download's. `pgo.sh train` runs the same steps one after another,
-  outside CI. On the MiniPC (4 Intel N100 cores, at most 3 for this) the instrumented LLVM alone
-  was going to take hours; on the runners the llvm job takes 76-88 minutes (amd64) and 60
-  (arm64), and the workloads run side by side.
+- Decisions (2026-11-20, revised 2026-11-21): `tools/llvm.sh` builds with ThinLTO and IR PGO,
+  one profile per architecture. The profile is an output of the pipeline like any other (since
+  2026-11-21; before, a separate PGO pipeline uploaded it and `sources.txt` pinned it): "One
+  pipeline: the seed builds LLVM" has the keys, the weak inputs and the checks.
+- The profiles are trained in CI, in the pipeline of any push whose profile key isn't stored
+  (`ci.sh plan`), per architecture: the instrumented LLVM (`llvm-instr`, `pgo.sh instr`: the
+  llvm job with `LLVM_PGO_GENERATE`), stored in the build cache; then the workloads in parallel
+  jobs (`train-<arch>: [<part>]`), each keeping only its counts, merged and weighted into one
+  part (`<arch>/pgo/parts/<part>.profdata.xz`, an artifact kept for a day); then their merge into
+  the profile (`profile-<arch>`, `pgo.sh profile`), stored in the build cache as the output
+  `<arch>/pgo/profile`; then the llvm job builds with it. `pgo.sh train` runs the same steps one
+  after another, outside CI. On the MiniPC (4 Intel N100 cores, at most 3 for this) the
+  instrumented LLVM alone was going to take hours; on the runners the llvm job takes 76-88
+  minutes (amd64) and 60 (arm64), and the workloads run side by side.
 - The instrumented LLVM writes its counts to `/tmp/llvm-pgo-counts` (`-fprofile-generate=<dir>`:
   the directory is in the binary, and its key, so that only LLVM's processes write there, not,
   say, Python's instrumented interpreter during its own PGO build). Each workload starts with it
-  empty. The merges use the seed release's `llvm-profdata` as it is (not instrumented), with one
-  thread: its libc predates 0039/0040.
+  empty. The merges use the seed release's `llvm-profdata` as it is (not instrumented, and of
+  the LLVM that built the instrumented one, so of the counts' format), with one thread: the
+  seed's libc may predate 0039/0040.
 - Workload 1: the tool jobs but llvm (too slow instrumented; the suite covers clang's C++) and
   picolibc (it needs the llvm job's output), built from scratch with the instrumented LLVM as
-  the seed toolchain's `bin/llvm` (`PGO_LLVM`), split round robin over 4 jobs (`tools-<n>`), at
+  the seed toolchain's compiler (`COMPILER`), split round robin over 4 jobs (`tools-<n>`), at
   weight 1. Workload 2: the quercus suite's parts, one job each (below). `pgo.sh` pins the
   suite's commit and lists its parts; a suite whose `train.sh --parts` differs stops the job.
 - The workload that weights the profile is the quercus training suite (its `train.sh`): clean
@@ -2008,23 +2007,29 @@ README once the build is stable.
   tree (`/o/pgo-train/src/llvm`), and is used at `<checkout>/o/src/llvm`: all 55,889 of its
   file-local functions, 32% of its 176,902, never apply (a test file trained in one directory and
   compiled in another: "no profile data available for function f"). Its arm64 gains (below)
-  came without them. The PGO pipeline builds `llvm-instr` and `llvm-pgo` from the same `$O/src`
-  in the same build directory (lib.sh: `$TOOL` names a variant's output, not its build
-  directory), and `tools/llvm.sh` counts a profile's file-local functions from other paths: a
-  fresh profile (`LLVM_PGO_USE`) with any is refused, a pinned one gets a log line.
-- The arm64 profile (trained 2026-11-20; 6214 s, 176902 functions) is the generic package
-  `llvm-profile`, version `<llvm version>-<training date>` (`22.1.8-20261120`), one file per
-  architecture. `ci.sh prune` deletes only `cosmocc` and `build-cache` packages, so it stays.
+  came without them. CI builds `llvm-instr` and `llvm` from the same `$O/src` in the same build
+  directory (lib.sh: `$TOOL` names a variant's output, not its build directory), and
+  `tools/llvm.sh` refuses a profile with file-local functions from other paths. The path is
+  `$CI_PROJECT_DIR/o/src/llvm`: a renamed project or another runner layout needs a new
+  training (bump `PROFILE_REV` in `pgo.sh`).
+- The earlier profiles (`22.1.8-20261120`, `pgo-train.sh`; `22.1.8-20261120-96`, the PGO
+  pipeline's first run) and that run's LLVMs (`llvm-pgo/22.1.8-20261120-96`) are the generic
+  packages `llvm-profile` and `llvm-pgo`. Nothing uses them any more; `ci.sh prune` deletes only
+  `cosmocc` and `build-cache` packages, so they stay until deleted by hand.
 - The suite is its own repository, gitlab.tue.nl/20223853/quercus-train-suite (public since
   2026-11-20; `main` at `edeabfa` trained the first arm64 profile; `abbbccd` splits `train.sh`
-  into the PGO pipeline's weighted parts): the Quercus sources and their port commits, and
+  into weighted parts, one CI job each): the Quercus sources and their port commits, and
   `fetch.sh`, which adds Zephyr, its modules and the simulator's dependencies at pinned commits
   and SHA-256s, with q_sdk's patches. Fetched, it is identical, file for file, to the tree that
   trained the profile. A new run trains the same workload, not the same bytes.
 - Checking that a build uses the profile: `-Wno-profile-instr-*` are clang's frontend-PGO
   warnings and say nothing about IR PGO. The IR profile's own diagnostics come from LLVM's
-  `PGOInstrumentationUse` as `-Wbackend-plugin`: hash mismatches by default, and functions without
-  counts with `-mllvm -pgo-warn-missing-function`. For the pinned profile: 0 mismatches in
+  `PGOInstrumentationUse` as `-Wbackend-plugin`: hash mismatches by default (but not those of
+  comdat and weak functions, C++'s inline functions and templates, without
+  `-mllvm -no-pgo-warn-mismatch-comdat-weak=false`, which the llvm job passes), and functions
+  without counts with `-mllvm -pgo-warn-missing-function`. The llvm job's log ends with the number
+  of functions whose hash mismatched (its full output is in `$B/llvm-build.log`, the job's log
+  leaves IR PGO's warnings out). For the first pinned profile: 0 mismatches in
   ScalarEvolution.cpp, InstructionSimplify.cpp and ValueTracking.cpp; their 81-117 functions
   without counts are code the workload never ran (a file outside the profile warns, so the check
   works).
@@ -2047,6 +2052,96 @@ README once the build is stable.
 - Context-sensitive PGO (a second instrumented round, after inlining) can come later, if it
   measurably beats IR PGO on that workload. BOLT doesn't work on APEs ("BOLT on an APE");
   Propeller is x86-64 only for us (it needs LBR; Apple's cores have no branch records).
+
+## One pipeline: the seed builds LLVM (2026-11-21)
+- Decision: one pipeline. Every push plans the whole chain, per architecture `libc` ->
+  [`llvm-instr` -> `train-*` -> `profile`] -> `llvm` -> the other tools -> packages -> release,
+  and each step runs only when its output's key isn't stored (`ci.sh`). The separate PGO
+  pipeline (`PIPELINE=pgo`) and the `sources.txt` pins of profiles and LLVMs are gone. Most
+  pushes change neither the profile's inputs nor LLVM's, and build neither.
+- The seed release's LLVM builds LLVM: the instrumented one and the optimized one, so the
+  profile's instrumentation and its use run the same compiler's passes (IR PGO hashes each
+  function after the builder's pre-inliner), and the seed's `llvm-profdata` reads the counts.
+  Every other tool, picolibc and the packages' compiler is the `llvm` job's output
+  (`seed_toolchain` with `COMPILER`: its `bin/llvm`, clang headers and runtimes over the seed's
+  layout). The seed is the pinned stage 0, as Rust's and Go's bootstrap compilers are: bump it
+  after a release that changes LLVM or carries a libc fix that LLVM needs, which is also how
+  libc fixes reach the compiler that builds LLVM.
+- Keys, all computed from the repository at plan time:
+
+  | output | key | not in it |
+  |---|---|---|
+  | `llvm-instr` | `lib.sh`, `tools/llvm.sh`, the llvm, zlib, zstd and seed pins and patches, the libc | |
+  | profile | `pgo.sh` (the workload, `PROFILE_REV`), the seed pin; weak: LLVM's sources, patches and `tools/llvm.sh` | `lib.sh`, the libc, the tools' sources (incidental to the training) |
+  | `llvm` | as `llvm-instr`, and the profile's key; weak: the libc | |
+  | each tool | as before, and the `llvm` key in place of the seed's LLVM | |
+
+  An output with a weak input has the key `<hard>-<weak>` (lib.sh, `job`), so that the plan can
+  find a stored one that differs from it in the weak inputs alone. `PROFILE_REV` (`pgo.sh`)
+  trains again with nothing else changed.
+- Weak inputs: where `llvm` or the profile isn't stored, the plan takes the newest stored one
+  with the same hard part (it lists `build-cache`'s versions):
+  - on a branch other than the default one, always: the branch's LLVM lags its libc, and its
+    profile lags LLVM's sources. A burst of libc patches, or of LLVM patches under debugging, on
+    a branch rebuilds the tools (and LLVM for LLVM patches), not the training, and asks for
+    nothing. Branches don't publish.
+  - on the default branch, only where a maintainer vouched for it, with the push option
+    `ci.variable="VOUCH=llvm"` (or `profile`, or `llvm,profile`): the plan stores
+    `build-cache/<key>/<output>.vouch` (the key it stands for, who, which pipeline and commit,
+    when), which later plans follow; delete it to undo. Without one it rebuilds, and its log names
+    the push option that would have saved that.
+  - with `NO_VOUCH=1`, never: every input counts.
+
+  The plan hands its choices to every job (`RESOLVED`), the release notes list them, and a
+  release without any is clean.
+- Checks, which build `llvm` again from the same inputs, compare every file and store nothing:
+  `FORCE=llvm` with the seed (reproducibility), `FORCE=selfcheck` with the `llvm` output itself
+  as the compiler: a compiler that reproduces itself bit for bit, which a miscompile or
+  nondeterminism in it would break. The self-check is sound only when the seed was built from
+  the same LLVM sources, patches and recipe (`llvm_sources`, in every release's notes since this
+  change): it stops with "bump the seed first" otherwise. A `NO_VOUCH=1` pipeline of the default
+  branch runs it, and the release waits for it. A check implies `NO_VOUCH=1`. The release notes
+  name the checks only when that pipeline built the packages (they are BUILD_INFO): run
+  `NO_VOUCH=1` with a change that rebuilds them, such as the seed bump.
+- Bootstrap, only when forced (`FORCE=boot`): Debian trixie's own `clang-19`/`lld-19` (no extra
+  repository or key; LLVM 22 needs Clang 5 or later) build our LLVM as a native glibc program
+  (`llvm-boot`, with clang's headers from our sources), which then builds that pipeline's
+  `llvm-instr` and `llvm` instead of the seed's (its key is in theirs, so the profile is trained
+  again). Pin that pipeline's release as the seed, and the chain is self-hosting again. Nothing
+  bootstraps by deleting anything: prune always keeps the seed.
+- The seed's lld is the one in 2026.11.19-90, linked before 0039, 0040 and 0044: it crashes now
+  and then in threaded links and fails ~0.6% of renames with EFAULT ("lld's intermittent
+  crashes", "lld's 'Invalid memory address'"). A crash in a configure probe only turns a
+  feature off. `tools/llvm.sh` therefore fails when a configure log (zlib's, LLVM's and
+  compiler-rt's `CMakeConfigureLog.yaml`) shows a crash (LLVM's crash handler, a linker that
+  "failed due to signal", "Segmentation fault", "Invalid memory address"), so a silently
+  misconfigured LLVM is never stored; a crash in a compile or a link fails the build anyway.
+  The check stays for any future seed. The tools are compiled by the `llvm` output, whose
+  libc is the pipeline's. The first release built this way becomes the seed (see the migration
+  below), after which the builder's lld has the fixes too.
+- The libc in the shipped `bin/llvm` may lag the release's on a vouch (accepted: libc fixes that
+  matter to LLVM are rare, and the notes say so); on the default branch the default is a rebuild.
+  `llvm_config` sets `LLVM_APPEND_VC_REV=OFF`: the sources sit inside this checkout, whose commit
+  would otherwise be in clang's version wherever git is on the PATH.
+- Traceability: each release's notes (and every package's BUILD_INFO) name the LLVM sources'
+  hash, the builder (the seed release, or the bootstrap), the build cache keys of each
+  architecture's `llvm` and profile, any lag or vouch, and the checks that ran. `ci.sh prune`
+  keeps every key that a kept release's notes name, besides the current keys, the keys that a
+  vouch stands for, and anything younger than 3 days; the instrumented LLVM goes 3 days after
+  its last use. The training's parts are compressed artifacts kept for a day.
+- Cost, per architecture: the llvm job 54-88 minutes, the instrumented LLVM 55-80, the training
+  about 110 runner-minutes (11 jobs, 2-30 minutes each). A libc change on the default branch
+  costs one LLVM build per architecture (or a vouch), on a branch none; a change of LLVM's
+  sources costs one LLVM build per push on a branch, and the training plus one LLVM build when it
+  reaches the default branch; a seed bump the same. Stored: about 40 MB per `llvm` output and
+  6 MB per profile.
+- Migration (2026-11-21, branch `unified-pipeline`): the first pipelines bootstrap nothing; the
+  seed builds LLVM with the crash check. Once the default branch has published a release built
+  this way (its LLVM linked against the libc with 0039, 0040 and 0044, and its notes naming
+  `llvm_sources`), bump the seed to it, pushed with `NO_VOUCH=1`: that pipeline trains again (the
+  seed is in the profile's key), rebuilds LLVM with the new seed, self-checks it, and publishes a
+  clean release that says so. Before relying on `FORCE=boot`, run it once on a branch and
+  cancel the pipeline once its boot jobs pass.
 
 ## lld's intermittent crashes: two libc races (2026-11-20)
 - The seed's lld, and every lld that our pipeline links, crashed with SIGSEGV now and then: twice in

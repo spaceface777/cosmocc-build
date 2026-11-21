@@ -20,8 +20,9 @@ that run on Linux, macOS and Windows, on x86_64 and arm64.
 | clang-format | 22.1.8      | also installed as `clang-format-22` |
 | picolibc   | 1.8.12           | the pico boards' C library, built by the shipped clang for the same three variants, in `lib/clang-runtimes/<variant>`; C only, no libc++ |
 
-Tool builds use the clang of a pinned earlier release, the *seed* (`sources.txt`, `seed-<arch>`),
-against this build's libc, and `-Os -flto=thin` (LLVM without LTO for now) with patchable
+LLVM is built by the LLVM of a pinned earlier release, the *seed* (`sources.txt`, `seed-<arch>`),
+with ThinLTO and a PGO profile that CI trains when its inputs change; every other tool is built
+by that LLVM. Tool builds are against this build's libc, with `-Os -flto=thin` and patchable
 function entries (`-fpatchable-function-entry=18,16` on x86-64, `7,6` on AArch64) and
 Cosmopolitan's normal libc, not tiny mode's: every tool has `--strace` and `--ftrace`, without
 debug information. cosmocc 4.0.2's GCC 14 builds the libc and cosmo's own tools (`apelink`,
@@ -37,12 +38,12 @@ The executables carry their symbol tables, which name the functions in backtrace
 
 ```sh
 ./libc.sh           # the libc in every mode, headers and cosmo's tools (cosmocc 4.0.2's GCC)
-./tools/llvm.sh     # clang, lld and compiler-rt (the seed's clang)
+./pgo.sh train      # train LLVM's PGO profile here, and build LLVM with it (clang, lld and
+                    # compiler-rt, by the seed's clang); ./tools/llvm.sh rebuilds LLVM
 ./tools/picolibc.sh # picolibc for the pico boards (with tools/llvm.sh's clang)
-./tools/<name>.sh   # build one tool job (see tools/), with the seed's clang and libc.sh's libc
+./tools/<name>.sh   # build one tool job (see tools/), with tools/llvm.sh's clang and libc.sh's libc
 ./package.sh        # join both architectures into o/cosmocc.tar.xz (and o/bsdtar)
 ./package.sh --native  # package the host architecture as cosmocc-amd64.tar.xz or cosmocc-arm64.tar.xz
-./pgo.sh train      # train LLVM's PGO profile here, and build LLVM with it (CI: the PGO pipeline)
 ```
 
 Each script builds the slice for the host architecture (`ARCH=x86_64|aarch64`, default
@@ -52,32 +53,48 @@ outputs and imports the other target's runtime files for linking.
 
 In CI, a `plan` job computes every output's key (see **Caching**) and starts a child pipeline
 with only the jobs whose outputs are not stored yet (`ci.sh`). Its stages: `libc` (one job per
-architecture), then `tool` (each tool job needs its architecture's libc), `package` and
-`release`. Each native package waits for its host's tools and both architectures' libc. The fat package waits for both builds. If one
+architecture); when the PGO profile's key isn't stored, `instr` (the instrumented LLVM), `train`
+(the training workloads, in parallel) and `profile` (their merge); then `tool` (LLVM first, the
+other tools with it), `package` and `release`. Each native package waits for its host's tools and both architectures' libc. The fat package waits for both builds. If one
 package is missing, all three are built again. The release job tests the fat archive on arm64.
 On the default branch, it publishes all three archives, `symtabs.tar.xz`, one fat `bsdtar`
 extractor and `SHA256SUMS`, under the tag that the packages name. If the latest release has the
 same contents (apart from `BUILD_INFO`), it publishes nothing. A `prune` job keeps the latest
 two releases and the seed release. Release tags do not start another pipeline.
 
-The PGO pipeline runs only by hand: a pipeline run (web or API) with the variable `PIPELINE=pgo`.
-For each architecture it builds an instrumented LLVM, runs the training workloads with it in
-parallel jobs (the tool jobs, and the parts of the quercus training suite), merges their counts
-into LLVM's PGO profile, and builds LLVM with that profile. It uploads the profile as
-`llvm-profile/<version>` and that LLVM as `llvm-pgo/<version>`; the merge job's log has the
-`sources.txt` line that pins the profile (NOTES.md, "LLVM's PGO profile"). For example:
+The libc is a *weak* input of LLVM, and LLVM's sources are one of the profile (NOTES.md, "One
+pipeline: the seed builds LLVM"): on a branch, a change of one reuses the stored LLVM or profile
+built from the older one; on the default branch it rebuilds, unless a maintainer vouches for the
+stored one. Pipeline variables (push options `-o ci.variable="..."`, or a run by hand) that the
+plan reads:
+
+| variable | effect |
+|---|---|
+| `VOUCH=llvm`, `profile` or `llvm,profile` | on the default branch, reuse the stored LLVM or profile whose only changed input is weak; recorded in the build cache (delete `build-cache/<key>/<output>.vouch` to undo) and in the release notes |
+| `NO_VOUCH=1` | every input counts: a clean release; on the default branch, with the self-check |
+| `FORCE=llvm` | build LLVM again and compare it with the stored one |
+| `FORCE=selfcheck` | build LLVM again with itself and compare (needs a seed from the same LLVM sources) |
+| `FORCE=boot` | build LLVM with a bootstrap from Debian's clang 19 instead of the seed's |
+
+For example:
 
 ```sh
-glab ci run -b <branch> --variables PIPELINE:pgo
+git push -o ci.variable="VOUCH=llvm"
+glab ci run -b main --variables NO_VOUCH:1
 ```
+
+To train the profile again with nothing else changed, bump `PROFILE_REV` in `pgo.sh`.
 
 Each archive has a `BUILD_INFO` file: the release that it is (`# cosmocc 2026.11.18-47`: the
 day its pipeline started and the pipeline's number), the commit and pipeline that built it, and
-the tool versions, as in the release description. A local `package.sh` writes none.
+the tool versions and how its LLVM was built (the builder, the build cache keys of LLVM and its
+profile, any reused weak input, the checks), as in the release description. A local
+`package.sh` writes none.
 
 Host requirements (Debian/Ubuntu): `ca-certificates curl xz-utils bzip2 unzip patch m4 make perl
 cmake python3 meson ninja-build` (meson and ninja for picolibc). No host compiler is needed: the
-libc's compiler is the pinned cosmocc 4.0.2 release, and the tools' is the pinned seed release.
+libc's compiler is the pinned cosmocc 4.0.2 release, LLVM's the pinned seed release, and the
+other tools' that LLVM.
 
 ## Layout
 
@@ -88,7 +105,7 @@ libc's compiler is the pinned cosmocc 4.0.2 release, and the tools' is the pinne
 | `patches/<name>/NNNN-*.patch` | ordered changes applied when the source is unpacked |
 | `lib.sh` | shared settings and helpers (download, configure, cache keys, libc recipes, the seed toolchain) |
 | `libc.sh`, `tools/*.sh`, `package.sh` | one per CI job |
-| `pgo.sh` | LLVM's PGO training: the instrumented LLVM, the workloads, the merge, the optimized LLVM |
+| `pgo.sh` | LLVM's PGO training: the instrumented LLVM, the workloads, their merge into the profile |
 | `ci.sh` | CI driver: plans the pipeline, stores and fetches outputs, releases, prunes |
 | `tests/` | driver tests that `package.sh` runs |
 
@@ -100,9 +117,10 @@ libc's compiler is the pinned cosmocc 4.0.2 release, and the tools' is the pinne
    patched `fixupobj`, then the libc in all six modes (default, tiny, sysv, dbg, optlinux,
    tinylinux) with the pinned time zone data, the headers and cosmo's own tools.
 2. **tool**: the seed release's clang, with the libc job's libc, headers and tools in place of
-   its own, builds every tool, including LLVM, as `$ARCH` ELF slices (normal libc, patchable
-   function entries). One clang targets everything, so each runner builds LLVM once, and then
-   compiler-rt with it.
+   its own, builds LLVM (with the PGO profile, which the instrumented LLVM's training jobs make
+   when its inputs change), and then compiler-rt with it; that LLVM builds every other tool, as
+   `$ARCH` ELF slices (normal libc, patchable function entries). One clang targets everything,
+   so each runner builds LLVM once.
 3. **package**: merges libc + tools per architecture. It uses `apelink` to combine
    executable slices into fat APE binaries. Native packages contain one host slice per tool.
    Both compiler targets are included. `cosmocc` and `cosmoc++` produce fat APEs in every
@@ -116,7 +134,7 @@ libc's compiler is the pinned cosmocc 4.0.2 release, and the tools' is the pinne
 
 **Caching**: each job's output carries a `.key`, a hash of `lib.sh`, its own script, and the
 `sources.txt` lines and patches of every source in its `USES` list (tools also include the
-libc's key and the seed release's `sources.txt` line). A package's key covers `package.sh`,
+libc's key, the seed release's `sources.txt` line and the `llvm` job's key; LLVM the profile's). A package's key covers `package.sh`,
 `dist/`, `tests/` and its inputs' keys. Keys depend only on the repository, so CI computes them
 all before it runs anything. It stores each output once, in the project's package registry, as
 `build-cache/<key>/<output>.tar.xz`. A job runs only if its output is missing. `src` refuses
@@ -130,7 +148,7 @@ the programs that need it (`/zip/usr/share/ssl/cert.pem`, from `sources.txt`'s `
 profile when it exits (`default_<n>.profraw`, or `$LLVM_PROFILE_FILE`). `llvm-profdata merge -o
 prog.profdata *.profraw` indexes the profiles, and `-fprofile-use=prog.profdata` compiles with
 them. A training run only profiles the slice that ran, so train on both architectures (with
-separate profiles) to optimize both. Tool jobs build Python this way, with the seed's clang.
+separate profiles) to optimize both. Tool jobs build Python this way, and LLVM itself (`pgo.sh`).
 
 `clang` takes its target from its name: `x86_64-unknown-cosmo-cc` and `aarch64-unknown-cosmo-cc`
 (and `-c++`) are links to it, and clang's Cosmopolitan toolchain (`patches/llvm/0007`) links

@@ -421,3 +421,37 @@ for this work: every job under `taskset -c 1-3`).
   byte-identical to the upload): every suite part, then ctest 46/47, `applet.conveyor.timeout`
   failing in lld with "Invalid memory address": the mremap() race of NOTES.md (`0044`). Rerun:
   20 of 20 and 47/47 twice.
+
+## One pipeline instead of the PGO pipeline (2026-11-21)
+- The phase-2 plan (promoted LLVM pinned in `sources.txt`, a bootstrap from apt.llvm.org's clang
+  22, keys on builder hashes and a fixed point reached over several pipelines) went through an
+  adversarial review: keys that the plan can't compute, races in the registry, a stale-profile
+  loop, and the boot-to-cosmo comparison crossing C libraries. Its simplified replacement is
+  NOTES.md, "One pipeline: the seed builds LLVM" (branch `unified-pipeline`, from `efaadbd`;
+  `pgo-pipeline` keeps the superseded commits).
+- Tested without CI (`../tmp/unified-pipeline/`): `dash -n` on every script; `ci.sh plan`
+  simulated with a fake registry (`bin/curl`: HEAD, GET, upload and the package list over a
+  directory), `scenarios.sh`, results in `results.txt`:
+
+  | change | jobs | LLVM builds | training |
+  |---|---:|---:|---:|
+  | none (all stored) | 1 (up to date) | 0 | 0 |
+  | libc, default branch | 49 | 2 (log names the vouch) | 0 |
+  | libc, branch | 46 | 0 (lags) | 0 |
+  | libc, `VOUCH=llvm`, then a rerun | 47, 47 | 0 (vouch stored, then followed) | 0 |
+  | libc, `NO_VOUCH=1` | 51 | 2, + 2 self-checks before the release | 0 |
+  | `tools/llvm.sh`, default branch | 73 | 2 | 22 + 2 instr |
+  | `tools/llvm.sh`, branch | 46 | 2 | 0 (profile lags) |
+  | `lib.sh` | 49 | 2 | 0 |
+  | `PROFILE_REV` | 71 | 2 | 22 |
+  | `FORCE=boot` | 75 | 2 + 2 boot | 22 + 2 instr |
+  | `FORCE=llvm`, `FORCE=selfcheck` | 3 each | 2 checks | 0 |
+  | `FORCE=profile` | refused | | |
+
+  A job's keys, recomputed from the plan's `RESOLVED`, equal the plan's. The release notes render
+  with the builder, keys, vouches and checks. The self-check's seed comparison passes for a seed
+  whose notes name these sources and stops otherwise. A read-only plan against the real registry
+  (anonymous HEADs and the package list, 213 versions over 3 pages) plans 74 jobs on a branch.
+- Not tested, CI only: the jobs themselves (the profile job, the overlay of the llvm output in
+  the tool jobs, the crash check on real configure logs, the checks' rebuilds, the bootstrap
+  with Debian's clang 19), uploads of vouches, and prune.
