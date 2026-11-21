@@ -59,6 +59,8 @@ run:
   timeout: 4h
   interruptible: true  # a newer pipeline of the branch cancels it, with auto-cancel turned on
   script: ./ci.sh build "$OUTPUT"
+  allow_failure:  # ci.sh's build warnings (warn), such as a vouched profile that lost counts
+    exit_codes: [3]
 
 .tool:
   extends: .libc

@@ -472,7 +472,69 @@ build() {
     *) echo "ci.sh: cannot build $1 on $ARCH" >&2; exit 1 ;;
   esac
   store "$1"
+  if [ "$1" = "$ARCH/tools/llvm" ]; then
+    pgo_record
+  fi
 }
+
+# pgo_record: after an llvm build with a profile, store the functions whose IR PGO hash mismatched
+# (tools/llvm.sh: they got no counts) beside the llvm output, and beside the profile where this was
+# its own build (its own key, not one that resolve took): the reference that pgo_verdict checks
+# later builds against. With a profile that resolve took, check it (a build warning for a vouch)
+pgo_record() {
+  m=$B/llvm-pgo-mismatches
+  [ -f "$m" ] || return 0
+  api -o /dev/null --upload-file "$m" \
+    "$CACHE/$(cat "$O/plan/$ARCH/tools/llvm/.key")/$ARCH-tools-llvm.mismatches"
+  case " ${RESOLVED:-} " in
+    *" $ARCH/pgo/profile="*)
+      r=${RESOLVED#*"$ARCH/pgo/profile="}
+      r=${r%% *}
+      if verdict=$(pgo_verdict "$ARCH"); then
+        log "$ARCH/pgo/profile (${r##*:}): $verdict"
+      else
+        if [ "${r##*:}" = vouch ]; then
+          warn "$ARCH/pgo/profile, vouched for: $verdict"
+        else
+          log "$ARCH/pgo/profile (${r##*:}): $verdict"
+        fi
+        head -20 "$O/pgo-new.mismatches"  # the newly changed functions, mangled
+      fi
+      ;;
+    *)
+      u=$CACHE/$(cat "$O/plan/$ARCH/pgo/profile/.key")/$ARCH-pgo-profile.mismatches
+      if ! exists "$u"; then
+        api -o /dev/null --upload-file "$m" "$u"
+      fi
+      ;;
+  esac
+}
+
+# pgo_verdict <arch>: whether the profile that <arch>'s llvm took from an earlier pipeline (resolve)
+# lost counts there: the functions newly changed since the training, whose hash mismatched in that
+# llvm's build but not in the profile's own build (pgo_record), as sets of names, not counts. Exit
+# status 1 if there are any; their names are in $O/pgo-new.mismatches.
+pgo_verdict() (
+  p=$CACHE/$(cat "$O/plan/$1/pgo/profile/.key")/$1-pgo-profile.mismatches
+  l=$CACHE/$(cat "$O/plan/$1/tools/llvm/.key")/$1-tools-llvm.mismatches
+  if ! api -o "$O/pgo-ref.mismatches" "$p" 2>/dev/null; then
+    echo "unverified: the profile's own build recorded no hash mismatches"
+  elif ! api -o "$O/pgo-llvm.mismatches" "$l" 2>/dev/null; then
+    echo "unverified: this llvm's build recorded no hash mismatches"
+  else
+    comm -13 "$O/pgo-ref.mismatches" "$O/pgo-llvm.mismatches" >"$O/pgo-new.mismatches"
+    n=$(wc -l <"$O/pgo-new.mismatches")
+    c=$(wc -l <"$O/pgo-llvm.mismatches")
+    if [ "$n" -eq 0 ]; then
+      echo "✅ verified: no newly changed functions since the training (its $c hash mismatches" \
+        "all mismatched in the profile's own build too)"
+    else
+      echo "⚠️ $n newly changed functions since the training, which lost their counts (hash" \
+        "mismatches not in the profile's own build; $c in all)"
+      exit 1
+    fi
+  fi
+)
 
 # release_version: the release's tag, the same in every job of a pipeline: the day the parent
 # pipeline started (UTC) and its number. This child pipeline has its own.
@@ -659,6 +721,9 @@ llvm_notes() {
         vouch)
           how="vouched for: build-cache/$(cat "$O/plan/$o/.wanted")/$(echo "$o" | tr / -).vouch"
           ;;
+      esac
+      case $o in
+        */pgo/profile) how="$how. $(pgo_verdict "${o%%/*}" || true)" ;;
       esac
       echo "- $o: \`${k%:*}\`, $how"
     done

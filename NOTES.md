@@ -2116,6 +2116,20 @@ README once the build is stable.
   releases (left from before this, or two pipelines at once) and takes the fat package's name.
   A warning (`warn`) lets the job go on and end with exit status 3, which the package and
   release jobs allow, so GitLab shows them as passed with warnings.
+- Vouches for the profile check themselves. Each llvm job stores the functions whose IR PGO hash
+  mismatched (they get no counts; `tools/llvm.sh`) beside its output, as
+  `<arch>-tools-llvm.mismatches`, and, when it used the profile's own key, beside the profile too,
+  as its reference (`<arch>-pgo-profile.mismatches`, the first such build's). With a profile that
+  resolve took, the llvm job compares the two lists by name, not their lengths (`pgo_verdict`):
+  ✅ when there are no newly changed functions since the training (each mismatch now also
+  mismatched in the reference build), ⚠️ with their number otherwise (the job's log lists the
+  first 20), which for a
+  vouch is a build warning (the job ends with exit status 3, allowed: it shows as failed with a
+  warning, and the pipeline goes on); a branch's lag only logs it. Without either list the vouch
+  is "unverified". The release notes give each such profile its verdict. Strict on purpose: a
+  vouch across an LLVM source change loses the counts of the functions it changed, and the notes
+  say how many. The profiles that 2026.11.21-110 vouched for have no reference (their own builds,
+  in pipeline #102, predate this): 175 and 174 mismatches then and with the new seed, by the logs.
 - The plan's job variables (`RESOLVED`, `CHECKS`, `BUILDER`) are kept out of the builds'
   environment (`ci.sh` unexports them at its top; `BUILDER` stays exported when it is `boot`,
   because `lib.sh` reads it). The first default-branch pipeline with them (#98) failed both libc
