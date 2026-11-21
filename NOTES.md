@@ -2097,7 +2097,9 @@ README once the build is stable.
 - Not the vDSO arithmetic in `__get_main_stack()` (`bot += vdso + pagesz * 2` should be `bot =`):
   that branch needs the vDSO between the stack's bottom and argv, and the kernel maps it far below
   the stack; a rename() of stack buffers at the top and 2 MiB deeper got ENOENT in 5000 of 5000
-  runs. A bug, but not this one.
+  runs. A bug, but not this one: had it run, the stack's registered interval would have been
+  nonsense and every stack buffer "unmapped" to kisdangerous(). `patches/cosmopolitan/0045`
+  fixes the assignment; untested, as no host we have maps the vDSO there.
 - The profiles trained by that pipeline don't depend on the libc; its two `llvm-pgo` builds do:
   they were linked before 0044.
 
