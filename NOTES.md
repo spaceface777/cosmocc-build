@@ -2123,8 +2123,8 @@ README once the build is stable.
   `prune` keeps and the LLVM sources hash that `tools/llvm.sh` (`seed_sources`) reads from a
   seed's BUILD_INFO, is in an HTML comment at the end, which GitLab doesn't show, in the line
   formats those tools already parse. Hashes in the text are their first 8 hex digits. The text:
-  the commit and pipeline, the tool versions (LLVM's with its sources hash), then, only where
-  there are any, the vouches (each with what it reused for what, its `VOUCH_MESSAGE`, who and
+  the commit and pipeline, the tool versions (LLVM's as "22.1.8 (build <hash>)", the hash of its
+  sources, patches and recipe, `llvm_sources`), then, only where there are any, the vouches (each with what it reused for what, its `VOUCH_MESSAGE`, who and
   when, and for a profile the verdict: ✅ 0 functions changed since training, ⚠️ N functions
   changed since training, ❔ nothing to compare with) and the checks that the release waited
   for. A vouch needs `VOUCH_MESSAGE` (the plan stops without one): it is the vouch's commit

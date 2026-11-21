@@ -689,7 +689,7 @@ Built from commit [$CI_COMMIT_SHORT_SHA: $title]($CI_COMMIT_SHA) by pipeline [#$
 | tool | version |
 |---|---|
 | Cosmopolitan libc | [\`$(short "$cosmo")\`](https://github.com/jart/cosmopolitan/commit/$cosmo) |
-| LLVM | $(version llvm) + \`$(short "$(llvm_sources)")\` |
+| LLVM | $(version llvm) (build \`$(short "$(llvm_sources)")\`) |
 | CMake | $(version cmake) |
 | Ninja | $(version ninja) |
 | GNU Make | $(version make) |
