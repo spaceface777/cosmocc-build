@@ -208,7 +208,7 @@ new file mode 100644
 index 000000000..681eee0d5
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -0,0 +1,360 @@
+@@ -0,0 +1,361 @@
 +//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -227,6 +227,7 @@ index 000000000..681eee0d5
 +#include "llvm/ProfileData/InstrProf.h"
 +#include "llvm/Support/Path.h"
 +#include "llvm/Support/Process.h"
++#include "llvm/Support/VirtualFileSystem.h"
 +
 +using namespace clang::driver;
 +using namespace clang::driver::tools;
