@@ -1,36 +1,40 @@
 #!/bin/sh
-# CI driver (.gitlab-ci.yml). Each job output is stored once, in this project's generic package
-# registry as build-cache/<key>/<output>.tar.xz, where <key> is the output's .key (lib.sh). Keys
-# depend only on the repository, so the plan job computes all of them first. It then starts a
-# child pipeline with only the jobs whose outputs are missing. If every output is stored, the
-# child pipeline has one placeholder job: GitLab refuses an empty one.
+# CI driver (.gitlab-ci.yml; NOTES.md, "One pipeline: the seed builds LLVM"). Each job output is
+# stored once, in this project's generic package registry as build-cache/<key>/<output>.tar.xz,
+# where <key> is the output's .key (lib.sh). Keys depend only on the repository, so the plan job
+# computes all of them first. It then starts a child pipeline with only the jobs whose outputs are
+# missing. If every output is stored, the child pipeline has one placeholder job: GitLab refuses
+# an empty one.
 #
-# Outputs are named by their path under o/, and their jobs by jobname:
-#   <arch>/libc, <arch>/tools/<tool>  libc.sh and tools/<tool>.sh (arch x86_64 or aarch64), in
-#                                     jobs libc-amd64 and tool-amd64: [<tool>] (or arm64)
+# Outputs are named by their path under o/, and their jobs by jobname (arch x86_64 or aarch64,
+# jobs for amd64 or arm64):
+#   <arch>/libc, <arch>/tools/<tool>  libc.sh and tools/<tool>.sh, in jobs libc-amd64 and
+#                                     tool-amd64: [<tool>]. The llvm job's LLVM, built by the seed
+#                                     release's, compiles every other tool
+#   <arch>/tools/llvm-instr           the instrumented LLVM (pgo.sh instr), in job instr-amd64
+#   <arch>/pgo/<part>                 one training workload's counts (tools-<n>, or a suite
+#                                     part), in jobs train-amd64: [<part>]: artifacts, not stored
+#   <arch>/pgo/profile                their merged profile (pgo.sh profile), in job profile-amd64
 #   pkg/amd64, pkg/arm64, pkg/fat     package.sh --native on each runner, and package.sh, in
 #                                     jobs package-amd64, package-arm64 and package-fat
 #   release                           the tag of the release that has these packages' files
-# and, in the PGO pipeline (PIPELINE=pgo, pgo.sh):
-#   <arch>/tools/llvm-instr           the instrumented LLVM, in job pgo-instr-<amd64|arm64>
-#   <arch>/pgo/<part>                 one workload's counts (tools-<n>, or a suite part), in
-#                                     jobs pgo-<amd64|arm64>: [<part>]: artifacts, not stored
-#   <arch>/pgo/profile                their merged profile, in job pgo-merge-<amd64|arm64>
-#   <arch>/tools/llvm-pgo             LLVM built with it, in job pgo-llvm-<amd64|arm64>
+# The training jobs run only when the profile's key isn't stored.
 #
-# Each package archive has a BUILD_INFO: the release's name, commit, pipeline and tool versions
-# (notes). Its pipeline is the one that built the packages. A release whose contents, without
-# BUILD_INFO, equal the latest release's publishes nothing.
+# The keys of llvm and of the profile are <hard>-<weak> (lib.sh, job): the libc is llvm's weak
+# input, LLVM's sources the profile's.
+
+#
+# Each package archive has a BUILD_INFO: the release's name, commit, pipeline, tool versions and
+# how its LLVM was built (notes). Its pipeline is the one that built the packages. A release
+# whose contents, without BUILD_INFO, equal the latest release's publishes nothing.
 #
 #   ci.sh plan              write the child pipeline, o/child.yml
-#   ci.sh build <output>    build a libc or a tool and store it
+#   ci.sh build <output>    build a libc, a tool, llvm-instr or the profile, and store it
+#   ci.sh train <output>    run one workload of the training (<arch>/pgo/<part>)
 #   ci.sh package <output>  build a package from the stored libcs and tools, and store it
 #   ci.sh release           smoke-test the fat package. With PUBLISH set, also publish all
 #                           packages, unless the latest release has identical files.
 #   ci.sh prune             delete old releases and stale build-cache entries
-#   ci.sh pgo-train <output>  run one workload of the PGO pipeline (<arch>/pgo/<part>)
-#   ci.sh pgo-merge <output>  merge its parts, and upload the profile (<arch>/pgo/profile)
-#   ci.sh pgo-llvm <output>   build LLVM with that profile, and upload it (<arch>/tools/llvm-pgo)
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
@@ -59,11 +63,10 @@ jobname() {
   esac
   case $1 in
     */libc) echo "libc-$a" ;;
-    */tools/llvm-instr) echo "pgo-instr-$a" ;;
-    */tools/llvm-pgo) echo "pgo-llvm-$a" ;;
+    */tools/llvm-instr) echo "instr-$a" ;;
     */tools/*) echo "tool-$a: [${1##*/}]" ;;
-    */pgo/profile) echo "pgo-merge-$a" ;;
-    */pgo/*) echo "pgo-$a: [${1##*/}]" ;;
+    */pgo/profile) echo "profile-$a" ;;
+    */pgo/*) echo "train-$a: [${1##*/}]" ;;
   esac
 }
 
@@ -74,9 +77,14 @@ runner() {  # runner <output>: the tag of the runner that runs <output>'s job
   esac
 }
 
-needs() {  # needs <tool>: the other tools whose outputs <tool>'s job builds with (its NEEDS)
-  sed -n 's/^NEEDS="\(.*\)".*/\1/p' "$ROOT/tools/$1.sh"
+needs() {  # needs <tool>: the other tools whose outputs <tool>'s job builds with: llvm, its
+  # compiler (but llvm's own), and its NEEDS
+  [ "$1" = llvm ] || echo llvm
+  for n in $(sed -n 's/^NEEDS="\(.*\)".*/\1/p' "$ROOT/tools/$1.sh"); do
+    [ "$n" = llvm ] || echo "$n"
+  done
 }
+
 
 inputs() {  # inputs pkg/<amd64|arm64|fat>: the outputs that the package is made from
   for a in x86_64 aarch64; do
@@ -88,39 +96,45 @@ inputs() {  # inputs pkg/<amd64|arm64|fat>: the outputs that the package is made
   done
 }
 
-# keys: write each output's .key without building anything. The libc and tool keys come from
-# their own scripts (KEY_ONLY, lib.sh). A package's key covers package.sh, dist/, tests/ and the
-# keys of its inputs. The release key is a hash of the three package keys.
-keys() (
-  # Planning stamps live separately from completed build outputs.
-  export O="$O/plan"
+# keys: write each output's .key under $O/plan without building anything. The libc, tool and
+# training keys come from their own scripts (KEY_ONLY, lib.sh), in the order in which they use
+# each other's keys. A package's key covers
+# package.sh, dist/, tests/ and the keys of its inputs. The release key is a hash of the three
+# package keys.
+keys() {
+  PLAN=$O/plan
   for a in x86_64 aarch64; do
-    KEY_ONLY=1 ARCH=$a sh "$ROOT/libc.sh" >/dev/null
-    for t in $TOOLS; do
-      KEY_ONLY=1 ARCH=$a sh "$ROOT/tools/$t.sh" >/dev/null
+    O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/libc.sh" >/dev/null
+    O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo.sh" instr >/dev/null
+    O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo.sh" profile >/dev/null
+    for t in $TOOLS; do  # llvm first
+      O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/tools/$t.sh" >/dev/null
     done
-    KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo.sh" instr >/dev/null  # llvm-instr
   done
   USES=
   for v in amd64 arm64 fat; do
-    mkdir -p "$O/pkg/$v"
+    mkdir -p "$PLAN/pkg/$v"
     key "$ROOT/package.sh" $(find "$ROOT/dist" "$ROOT/tests" -type f | sort) \
-      $(for i in $(inputs pkg/$v); do echo "$O/$i/.key"; done) >"$O/pkg/$v/.key"
+      $(for i in $(inputs pkg/$v); do echo "$PLAN/$i/.key"; done) >"$PLAN/pkg/$v/.key"
   done
-  mkdir -p "$O/release"
-  cat "$O"/pkg/*/.key | sha256sum | cut -d' ' -f1 >"$O/release/.key"
-)
+  mkdir -p "$PLAN/release"
+  cat "$PLAN"/pkg/*/.key | sha256sum | cut -d' ' -f1 >"$PLAN/release/.key"
+}
 
 url() {  # url <output>: where the build cache stores <output>
   echo "$CACHE/$(cat "$O/plan/$1/.key")/$(echo "$1" | tr / -).tar.xz"
 }
 
 stored() {  # stored <output>: is <output> in the build cache?
-  c=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I -H "JOB-TOKEN: $CI_JOB_TOKEN" "$(url "$1")")
+  exists "$(url "$1")"
+}
+
+exists() {  # exists <url>: is it in the registry?
+  c=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I -H "JOB-TOKEN: $CI_JOB_TOKEN" "$1")
   case $c in
     2??|3??) return 0 ;;
     404) return 1 ;;
-    *) echo "ci.sh: HEAD $(url "$1"): HTTP $c" >&2; exit 1 ;;
+    *) echo "ci.sh: HEAD $1: HTTP $c" >&2; exit 1 ;;
   esac
 }
 
@@ -136,7 +150,13 @@ fetch() {  # fetch <output>...: replace o/<output> with its stored copy
   done
 }
 
-store() {  # store <output>: upload o/<output>, with its .key, to the build cache
+# store <output>: upload o/<output>, with its .key, to the build cache, unless a pipeline that
+# ran beside this one stored it first: the first stays, and the jobs after this one fetch it
+store() {
+  if stored "$1"; then
+    log "$1 is stored already: $(url "$1")"
+    return
+  fi
   log "store $1"
   XZ_OPT=-T0 tar -C "$O/$1" -cJf "$O/store.tar.xz" .
   api -o /dev/null --upload-file "$O/store.tar.xz" "$(url "$1")"
@@ -175,18 +195,33 @@ want() {  # want <output> <template> <output>...: emit <output>'s job unless <ou
 }
 
 plan() {
-  if [ "${PIPELINE:-}" = pgo ]; then
-    pgo_plan
-    return
-  fi
   keys
   seed_release >/dev/null  # a pin that prune couldn't keep stops the pipeline here
   : >"$O/child.yml"
   JOBS=
   for a in x86_64 aarch64; do
     want $a/libc .libc
+    # the training, when the profile's key isn't stored
+    if ! stored $a/pgo/profile; then
+      want $a/tools/llvm-instr .instr $a/libc
+      parts=
+      i=0
+      while [ $i -lt $PGO_TOOL_JOBS ]; do
+        i=$((i + 1))
+        parts="$parts $a/pgo/tools-$i"
+      done
+      for p in $(sh "$ROOT/pgo.sh" list parts); do
+        parts="$parts $a/pgo/$p"
+      done
+      for p in $parts; do
+        emit $p .train $a/libc $a/tools/llvm-instr
+      done
+      emit $a/pgo/profile .profile $parts
+    fi
+    want $a/tools/llvm .tool $a/libc $a/pgo/profile
     for t in $TOOLS; do
-      want $a/tools/$t .tool $a/libc $(for n in $(needs $t); do echo $a/tools/$n; done)
+      [ "$t" = llvm ] ||
+        want $a/tools/$t .tool $a/libc $(for n in $(needs $t); do echo $a/tools/$n; done)
     done
   done
   # All three packages or none: each names the pipeline that built it in its BUILD_INFO, and a
@@ -218,7 +253,8 @@ plan() {
 
 # --- jobs ---------------------------------------------------------------------------------------
 
-build() {  # build <arch>/libc | <arch>/tools/<tool>, for this runner's architecture
+# build <arch>/libc | <arch>/tools/<tool> | <arch>/pgo/profile, for this runner's architecture
+build() {
   keys
   case $1 in
     "$ARCH"/libc) sh "$ROOT/libc.sh" ;;
@@ -226,9 +262,16 @@ build() {  # build <arch>/libc | <arch>/tools/<tool>, for this runner's architec
       fetch "$ARCH/libc"
       sh "$ROOT/pgo.sh" instr
       ;;
+    "$ARCH"/tools/llvm)
+      fetch "$ARCH/libc" "$ARCH/pgo/profile"
+      sh "$ROOT/tools/llvm.sh"
+      ;;
     "$ARCH"/tools/*)
       fetch "$ARCH/libc" $(for n in $(needs "${1##*/}"); do echo "$ARCH/tools/$n"; done)
       sh "$ROOT/tools/${1##*/}.sh"
+      ;;
+    "$ARCH"/pgo/profile)  # the parts are the training jobs' artifacts
+      sh "$ROOT/pgo.sh" profile
       ;;
     *) echo "ci.sh: cannot build $1 on $ARCH" >&2; exit 1 ;;
   esac
@@ -378,6 +421,22 @@ Built from commit [$CI_COMMIT_SHORT_SHA: $title]($CI_COMMIT_SHA) by pipeline [#$
 | Git | $(version git) |
 | Python | $(version python) |
 EOF
+  llvm_notes
+}
+
+# llvm_notes: how this release's LLVM was built: by which LLVM, with which profile. The keys are
+# the build cache's, which prune keeps for the releases it keeps
+llvm_notes() {
+  echo
+  echo "LLVM is built by the seed release's ($(seed_release)) LLVM, with a profile trained by it:"
+  echo
+  echo "| | build cache key |"
+  echo "|---|---|"
+  for a in x86_64 aarch64; do
+    for x in tools/llvm pgo/profile; do
+      echo "| $a ${x#*/} | \`$(cat "$O/plan/$a/$x/.key")\` |"
+    done
+  done
 }
 
 pages() {  # pages <url>: every page of a GitLab list, as a stream of JSON arrays
@@ -403,14 +462,21 @@ seed_release() {
 }
 
 # prune: keep the latest $KEEP_RELEASES releases, the seed release, and their cosmocc package
-# versions. Keep each build-cache entry that the current keys use or that is younger than
-# $CACHE_DAYS days.
+# versions. Keep each build-cache entry that the current keys use, that a kept release's notes
+# name, or that is younger than $CACHE_DAYS days.
 prune() {
   keys
   seed=$(seed_release)
-  find "$O" -name .key -exec cat {} + | sort -u >"$O/current"
-  pages "$API/releases?per_page=100" | jq -r '.[].tag_name' >"$O/tags"
+  # the current keys, but not the instrumented LLVM's (only the training uses it, soon after it's
+  # built); and every key that a kept release's notes name (its LLVM and profile, to rebuild them)
+  find "$O/plan" -name .key ! -path '*/llvm-instr/*' -exec cat {} + >"$O/current"
+  pages "$API/releases?per_page=100" >"$O/releases.json"
+  jq -r '.[].tag_name' "$O/releases.json" >"$O/tags"
   { head -n "$KEEP_RELEASES" "$O/tags"; echo "$seed"; } >"$O/keep"
+  jq -r --rawfile keep "$O/keep" '.[] | select(.tag_name as $t | $keep | split("\n") | index($t))
+    | .description' "$O/releases.json" | grep -oE '[0-9a-f]{64}(-[0-9a-f]{64})?' >>"$O/current" ||
+    true
+  sort -u -o "$O/current" "$O/current"
   tail -n +"$((KEEP_RELEASES + 1))" "$O/tags" | while read -r t; do
     [ "$t" != "$seed" ] || continue
     log "delete release $t"
@@ -431,12 +497,7 @@ prune() {
   done <"$O/packages"
 }
 
-# --- the PGO pipeline ---------------------------------------------------------------------------
-# Run by hand only, with the variable PIPELINE=pgo (on a web or API run; NOTES.md, "LLVM's PGO
-# profile"): for each architecture, the instrumented LLVM (stored like any output, so a rerun
-# reuses it), then the workloads in parallel, each keeping only its counts (pgo.sh), then their
-# merge into the profile, then LLVM built with it. The profile and that LLVM are uploaded as
-# llvm-profile/<version> and llvm-pgo/<version>.
+# --- training ------------------------------------------------------------------------------------
 
 PGO_TOOL_JOBS=4  # workload 1's tool jobs, split round robin (in $TOOLS' longest-first order)
 
@@ -448,55 +509,7 @@ pgo_tools() {  # pgo_tools <n>: the tool jobs of the workload-1 job tools-<n>
   done
 }
 
-pgo_plan() {
-  keys
-  : >"$O/child.yml"
-  JOBS=
-  for a in x86_64 aarch64; do
-    want $a/libc .libc
-    want $a/tools/llvm-instr .pgo-instr $a/libc
-    parts=
-    i=0
-    while [ $i -lt $PGO_TOOL_JOBS ]; do
-      i=$((i + 1))
-      parts="$parts $a/pgo/tools-$i"
-    done
-    for p in $(sh "$ROOT/pgo.sh" list parts); do
-      parts="$parts $a/pgo/$p"
-    done
-    for p in $parts; do
-      emit $p .pgo-train $a/libc $a/tools/llvm-instr
-    done
-    emit $a/pgo/profile .pgo-merge $parts
-    emit $a/tools/llvm-pgo .pgo-llvm $a/libc $a/pgo/profile
-  done
-  cat "$O/child.yml"
-}
-
-# pgo_version: the uploads' version, the same in every job of a pipeline: LLVM's version, the
-# day the parent pipeline started (UTC) and its number
-pgo_version() {
-  d=${PARENT_PIPELINE_CREATED_AT%%T*}
-  echo "$(version llvm)-$(echo "$d" | tr -d -)-$PARENT_PIPELINE_IID"
-}
-
-# upload <file> <package> <version>: upload <file> as <package>/<version>/<its name>, check the
-# registry's SHA-256, then download it anonymously and check it again; print its URL
-upload() {
-  u=$PKG/$2/$3/${1##*/}
-  sum=$(sha256sum "$1" | cut -d' ' -f1)
-  log "upload $1 ($sum) to $u"
-  api -o "$O/upload.json" --upload-file "$1" "$u?select=package_file"
-  grep -q "\"file_sha256\":\"$sum\"" "$O/upload.json" || {
-    echo "ci.sh: the registry has another SHA-256 for $u: $(cat "$O/upload.json")" >&2
-    exit 1
-  }
-  curl -fsSL --retry 3 -o "$O/download" "$u"
-  echo "$sum  $O/download" | sha256sum -c
-  rm "$O/download"
-}
-
-pgo_train() {  # pgo_train <arch>/pgo/<part>
+train() {  # train <arch>/pgo/<part>: its counts are an artifact for the profile job
   keys
   fetch "$ARCH/libc" "$ARCH/tools/llvm-instr"
   p=${1##*/}
@@ -506,32 +519,12 @@ pgo_train() {  # pgo_train <arch>/pgo/<part>
   esac
 }
 
-pgo_merge() {  # pgo_merge <arch>/pgo/profile: the parts are the workload jobs' artifacts
-  sh "$ROOT/pgo.sh" merge
-  f=$O/$ARCH/pgo/llvm-profile-$ARCH.profdata.xz
-  upload "$f" llvm-profile "$(pgo_version)"
-  log "sources.txt:"
-  echo "llvm-profile-$ARCH $PKG/llvm-profile/$(pgo_version)/${f##*/} $(sha256sum "$f" | cut -d' ' -f1)"
-}
-
-pgo_llvm() {  # pgo_llvm <arch>/tools/llvm-pgo: the profile is the merge job's artifact
-  keys
-  fetch "$ARCH/libc"
-  sh "$ROOT/pgo.sh" llvm
-  f=$O/llvm-pgo-$ARCH.tar.xz
-  XZ_OPT=-T0 tar -C "$O/$ARCH/tools/llvm-pgo" -cJf "$f" .
-  upload "$f" llvm-pgo "$(pgo_version)"
-}
-
 case ${1:-} in
   plan) plan ;;
   build) build "$2" ;;
   package) package "$2" ;;
   release) release ;;
   prune) prune ;;
-  pgo-train) pgo_train "$2" ;;
-  pgo-merge) pgo_merge "$2" ;;
-  pgo-llvm) pgo_llvm "$2" ;;
-  *) echo "usage: $0 plan | build <output> | package <output> | release | prune |" \
-    "pgo-train|pgo-merge|pgo-llvm <output>" >&2; exit 2 ;;
+  train) train "$2" ;;
+  *) echo "usage: $0 plan | build|train|package <output> | release | prune" >&2; exit 2 ;;
 esac

@@ -71,12 +71,15 @@ src() {
   done
 }
 
-# key <file>...: hash of everything a job's output depends on: lib.sh, the given files, and
-# the pins and the patch series and sidecars of every source in $USES
+# key <file>...: hash of everything a job's output depends on: lib.sh (unless KEY_NOLIB=1), the
+# given files, and the pins and the patch series and sidecars of every source in $USES
 key() (
   key_input=$(mktemp)
   trap 'rm -f "$key_input"' EXIT
-  cat "$ROOT/lib.sh" "$@" >"$key_input" || exit 1
+  if [ -z "${KEY_NOLIB:-}" ]; then
+    cat "$ROOT/lib.sh" >"$key_input" || exit 1
+  fi
+  cat "$@" >>"$key_input" || exit 1
   for n in $USES; do
     grep "^$n " "$ROOT/sources.txt" >>"$key_input" || exit 1
     for source_file in "$ROOT/patches/$n"/*; do
@@ -91,11 +94,13 @@ key() (
 
 # job <dir> [extra input file...]: (re)create <dir> with the calling script's build() (after
 # $SETUP, if set), unless it was already built from identical inputs (see key). KEY_ONLY=1
-# writes <dir>/.key and builds nothing (ci.sh plans the pipeline with it).
+# writes <dir>/.key and builds nothing (ci.sh plans the pipeline with it). With $WEAK, the hash
+# of the output's weak inputs, the key is <hard>-<weak>: ci.sh can then find a stored output that
+# differs from this one in its weak inputs alone (NOTES.md, "One pipeline: the seed builds LLVM")
 job() {
   P=$1
   shift
-  K=$(key "$0" "$@")
+  K=$(key "$0" "$@")${WEAK:+-$WEAK}
   if [ -n "${KEY_ONLY:-}" ]; then
     mkdir -p "$P"
     echo "$K" >"$P/.key"
@@ -135,9 +140,10 @@ is_ape() {
 # seed_toolchain <dir>: the tool jobs' compiler in <dir>: the pinned seed release for $ARCH
 # (sources.txt, seed-$ARCH: a native package of an earlier release, never pruned; NOTES.md, "The
 # pinned seed release"), with this pipeline's libc, headers and cosmo tools ($LIBC) in place of
-# its own. Its aliases come from its installer, as on any install. Its programs become native
-# ELF executables (assimilate), which execve() runs without binfmt_misc: posix_spawn(), as ninja
-# and cmake use it, doesn't fall back to sh for an APE's shell script the way execvp() does.
+# its own, and with $COMPILER, if set, as its compiler. Its aliases come from its installer, as on
+# any install. Its programs become native ELF executables (assimilate), which execve() runs
+# without binfmt_misc: posix_spawn(), as ninja and cmake use it, doesn't fall back to sh for an
+# APE's shell script the way execvp() does.
 seed_toolchain() {
   src seed-$ARCH
   rm -rf "$1"
@@ -149,8 +155,18 @@ seed_toolchain() {
       "$B/assimilate" -ec "$f"
     fi
   done
-  # PGO training (pgo.sh): an instrumented bin/llvm in place of the release's, which every
-  # compiler, linker and binutils name links to
+  # $COMPILER, an LLVM output (tools/llvm.sh: the llvm job's, the instrumented one): its bin/llvm, which every compiler, linker and binutils name links to, its clang
+  # headers, and its runtimes where it has them, in place of the release's
+  if [ -n "${COMPILER:-}" ]; then
+    cp -f "$COMPILER/bin/llvm" "$1/bin/llvm"
+    rm -rf "$1"/lib/clang/*/include
+    cp -a "$COMPILER/lib/clang/." "$1/lib/clang/"
+    if [ -d "$COMPILER/lib/clang-runtimes" ]; then
+      rm -rf "$1/lib/clang-runtimes"
+      cp -a "$COMPILER/lib/clang-runtimes" "$1/lib/"
+    fi
+  fi
+  # a development override (../tmp/clang-port/devtc.sh): another bin/llvm alone
   if [ -n "${PGO_LLVM:-}" ]; then
     cp -f "$PGO_LLVM" "$1/bin/llvm"
   fi
@@ -339,15 +355,30 @@ libc_mode() {
 # --- tools --------------------------------------------------------------------------------------
 
 # tool: run a tools/<name>.sh job: its build() builds <name> with the seed toolchain into
-# $P=$O/$ARCH/tools/<name> (cosmocc directory layout), with private dependencies in $D. The key
-# covers the pinned seed release (USES) and the libc: a new one of either rebuilds every tool.
-# A script's variants may name their own outputs ($TOOL, in place of <name>; tools/llvm.sh), and
-# add the files their outputs also depend on to the key ($KEY_FILES). Their build directories
-# stay <name>'s: the paths that a build compiles its sources at are the same in every variant.
+# $P=$O/$ARCH/tools/<name> (cosmocc directory layout), with private dependencies in $D. Its
+# compiler ($COMPILER, seed_toolchain) is the llvm job's output; LLVM's own is the seed release's
+# (or $LLVM_BUILDER's, if set). The key covers the seed release (USES), the libc and the
+# compiler's key: a new one of any of them rebuilds every tool. For LLVM the libc is a weak input
+# ($LIBC_WEAK; job). A script's variants may name their own outputs ($TOOL, in place of <name>;
+# tools/llvm.sh), and add the files their outputs also depend on to the key ($KEY_FILES). Their
+# build directories stay <name>'s: the paths that a build compiles its sources at are the same in
+# every variant.
 tool() {
   T=$(basename "$0" .sh)
   D=$B/deps-$T
   USES="$USES seed-$ARCH"
+  if [ -z "${COMPILER+set}" ]; then
+    if [ "$T" = llvm ]; then
+      COMPILER=${LLVM_BUILDER:-}
+    else
+      COMPILER=$O/$ARCH/tools/llvm
+    fi
+  fi
+  libc_key=$LIBC/.key
+  if [ -n "${LIBC_WEAK:-}" ]; then
+    WEAK=$(cat "$LIBC/.key")
+    libc_key=
+  fi
 
   toolchain "$SEED"
   # cosmo's errno, signal, poll, ... constants are variables, so C++'s brace initializers narrow
@@ -357,10 +388,17 @@ tool() {
   export CPPFLAGS="-I$D/include" PKG_CONFIG_PATH="$D/lib/pkgconfig" PKG_CONFIG_LIBDIR="$D/lib/pkgconfig"
 
   log "${TOOL:-$T} ($ARCH)"
-  # a tool built by an instrumented compiler (PGO_LLVM) is never up to date for a release build
-  SETUP=tool_setup job "$O/$ARCH/tools/${TOOL:-$T}" "$LIBC/.key" ${PGO_LLVM:+"$PGO_LLVM"} \
-    ${KEY_FILES:-}
+  # a tool built by another compiler (an instrumented one in PGO training) is another output
+  SETUP=tool_setup job "$O/$ARCH/tools/${TOOL:-$T}" ${libc_key:+"$libc_key"} \
+    ${COMPILER:+"$COMPILER/.key"} ${PGO_LLVM:+"$PGO_LLVM"} ${KEY_FILES:-}
 }
+
+# llvm_sources: the hash of what decides the code that an LLVM generates: its sources and patches
+# and its build recipe (tools/llvm.sh). The profile's weak input, and in each release's notes
+llvm_sources() (
+  USES=llvm KEY_NOLIB=1
+  key "$ROOT/tools/llvm.sh"
+)
 
 # tool_setup: what a tool job's build() starts from (job runs it first): the toolchain, and an
 # empty deps directory

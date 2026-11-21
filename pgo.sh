@@ -1,28 +1,36 @@
 #!/bin/sh
-# pgo.sh <command>: train the PGO profile of this architecture's LLVM, and build LLVM with it
-# (NOTES.md, "LLVM's PGO profile"). The PGO pipeline (ci.sh, PIPELINE=pgo) runs each command in
-# its own job, the workloads in parallel; `pgo.sh train` runs them all here, one after another.
+# pgo.sh <command>: train the PGO profile of this architecture's LLVM (NOTES.md, "LLVM's PGO
+# profile"), which the llvm job (tools/llvm.sh) builds with. CI (ci.sh) runs each command in its
+# own job when the profile's key isn't stored, the workloads in parallel; `pgo.sh train` runs them
+# all here, one after another, and then builds LLVM with the profile.
 #
 #   pgo.sh instr                the instrumented LLVM: $O/$ARCH/tools/llvm-instr (tools/llvm.sh
 #                               with LLVM_PGO_GENERATE)
 #   pgo.sh tools <part> <tool>...  workload 1: the instrumented LLVM builds those tool jobs from
-#                               scratch, as their compiler, linker and binutils (PGO_LLVM)
+#                               scratch, as their compiler, linker and binutils (COMPILER)
 #   pgo.sh suite <part>...      workload 2: those parts of the quercus training suite (its
 #                               train.sh), with the instrumented LLVM in the seed toolchain
-#   pgo.sh merge                every part into $O/$ARCH/pgo/llvm-profile-$ARCH.profdata.xz
-#   pgo.sh llvm                 LLVM optimized with it: $O/$ARCH/tools/llvm-pgo (tools/llvm.sh with
-#                               LLVM_PGO_USE)
+#   pgo.sh profile              every part merged into the profile, the output
+#                               $O/$ARCH/pgo/profile (llvm.profdata)
 #   pgo.sh list tools|parts     the tool jobs of workload 1, or the suite parts of workload 2
 #   pgo.sh train                all of the above (workload 1: every tool job but llvm and
-#                               picolibc, as the part "tools"; workload 2: every suite part)
+#                               picolibc, as the part "tools"; workload 2: every suite part),
+#                               then tools/llvm.sh
 #
-# Each workload's counts become one part, $O/$ARCH/pgo/parts/<part>.profdata, with the suite's
-# weights applied; merge sums the parts. The suite is $PGO_SUITE, a checkout with its sources
-# fetched (fetch.sh), or else the pinned commit below, cloned and fetched into $B.
+# Each workload's counts become one part, $O/$ARCH/pgo/parts/<part>.profdata.xz, with the suite's
+# weights applied; the profile sums the parts. The suite is $PGO_SUITE, a checkout with its
+# sources fetched (fetch.sh), or else the pinned commit below, cloned and fetched into $B.
+#
+# The profile's key: this script (the workload) and the seed release, whose LLVM builds the
+# instrumented one, but not lib.sh nor the libc (incidental to
+# the training). LLVM's sources and recipe are its weak input (llvm_sources; lib.sh, job): on a
+# branch, a profile from older ones does (ci.sh). To train again with nothing else changed, bump
+# PROFILE_REV.
 set -eu
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 USES="seed-$ARCH"
+PROFILE_REV=1
 
 # The training suite: the workload that weights the profile, so part of what the profile means
 SUITE_URL=https://gitlab.tue.nl/20223853/quercus-train-suite.git
@@ -39,11 +47,12 @@ PGO_TOOLS="cmake git python coreutils bsdtar ccache findutils bash diffutils gre
 COUNTS=/tmp/llvm-pgo-counts
 INSTR=$O/$ARCH/tools/llvm-instr
 PARTS=$O/$ARCH/pgo/parts
-PROFILE=$O/$ARCH/pgo/llvm-profile-$ARCH.profdata
+PROFILE=$O/$ARCH/pgo/profile/llvm.profdata
 
 # profdata <llvm-profdata argument>...: the seed release's llvm-profdata, as it is: not
-# instrumented, and single-threaded (its libc predates patches 0039 and 0040, whose races crash
-# LLVM's thread pools now and then)
+# instrumented, of the LLVM that wrote the counts' format (it built the instrumented one), and
+# single-threaded (the seed's libc may predate patches 0039 and 0040, whose races crash LLVM's
+# thread pools now and then)
 profdata() {
   src "seed-$ARCH"
   "$SRC/seed-$ARCH/bin/ape-$ARCH.elf" "$SRC/seed-$ARCH/bin/llvm" llvm-profdata "$@"
@@ -76,7 +85,8 @@ part() {
   [ -n "$args" ] || { echo "pgo.sh: part $1 has no counts" >&2; exit 1; }
   profdata merge --num-threads=1 -o "$3" $args
   rm -rf "$2"
-  ls -l "$3"
+  xz -T0 -f "$3"  # a CI artifact until the profile job: 5-10 times smaller
+  ls -l "$3.xz"
 }
 
 instr() {
@@ -96,7 +106,7 @@ tools() {
     # every tool is built from scratch: its output's key covers the instrumented LLVM, but not
     # this training
     rm -f "$O/$ARCH/tools/$t/.key"
-    PGO_LLVM=$INSTR/bin/llvm sh "$ROOT/tools/$t.sh"
+    COMPILER=$INSTR sh "$ROOT/tools/$t.sh"
     for f in "$COUNTS"/*.profraw; do
       [ -f "$f" ] || { echo "pgo.sh: building $t wrote no counts to $COUNTS" >&2; exit 1; }
       mv "$f" "$raw/tools/$t-${f##*/}"
@@ -109,7 +119,7 @@ suite() {
   [ -x "$INSTR/bin/llvm" ] || { echo "pgo.sh: no instrumented LLVM in $INSTR" >&2; exit 1; }
   tc=$B/pgo-toolchain
   mkdir -p "$B"  # a fresh job's: no tool job made it
-  PGO_LLVM=$INSTR/bin/llvm seed_toolchain "$tc"
+  COMPILER=$INSTR seed_toolchain "$tc"
   s=${PGO_SUITE:-}
   if [ -z "$s" ]; then
     # with the toolchain's git, which has HTTPS (the CI image has no git)
@@ -137,26 +147,21 @@ suite() {
   done
 }
 
-merge() {
-  log "merge: $(ls "$PARTS")"
-  profdata merge --num-threads=1 -o "$PROFILE" "$PARTS"/*.profdata
-  profdata show "$PROFILE" | head -20
-  xz -T0 -9 -kf "$PROFILE"
-  log "$PROFILE.xz: $(sha256sum "$PROFILE.xz" | cut -d' ' -f1)"
+# profile: the profile job (lib.sh, job): the parts merged, with their weights
+profile() {
+  WEAK=$(llvm_sources)
+  KEY_NOLIB=1 job "$O/$ARCH/pgo/profile"
 }
 
-# llvm: LLVM with the profile. IR PGO's own diagnostics come as -Wbackend-plugin warnings: a
-# function whose code changed since the training (hash mismatch) loses its counts. There should be
-# none, as the profile was trained on these sources.
-llvm() {
-  [ -f "$PROFILE" ] || xz -dk "$PROFILE.xz"
-  mkdir -p "$B"
-  rm -f "$B/llvm-pgo.rc"
-  { LLVM_PGO_USE=$PROFILE sh "$ROOT/tools/llvm.sh"; echo $? >"$B/llvm-pgo.rc"; } 2>&1 |
-    tee "$B/llvm-pgo.log"
-  [ "$(cat "$B/llvm-pgo.rc")" = 0 ]
-  log "IR PGO warnings in the build: $(grep -c 'hash mismatch' "$B/llvm-pgo.log") hash mismatches," \
-    "$(grep -c 'Wbackend-plugin' "$B/llvm-pgo.log") in all"
+build() {
+  log "merge: $(ls "$PARTS")"
+  rm -rf "$B/parts"
+  mkdir -p "$B/parts"
+  for f in "$PARTS"/*.profdata.xz; do
+    xz -dc "$f" >"$B/parts/$(basename "$f" .xz)"
+  done
+  profdata merge --num-threads=1 -o "$PROFILE" "$B/parts"/*.profdata
+  profdata show "$PROFILE" | head -20
 }
 
 train() {
@@ -164,12 +169,12 @@ train() {
   instr
   tools tools $PGO_TOOLS
   suite $SUITE_PARTS
-  merge
-  llvm
+  profile
+  sh "$ROOT/tools/llvm.sh"
 }
 
 usage() {
-  echo "usage: $0 instr | tools <part> <tool>... | suite <part>... | merge | llvm | list tools|parts |" \
+  echo "usage: $0 instr | tools <part> <tool>... | suite <part>... | profile | list tools|parts |" \
     "train" >&2
   exit 2
 }
@@ -177,7 +182,7 @@ usage() {
 cmd=${1:-}
 [ $# -eq 0 ] || shift
 case $cmd in
-  instr|merge|llvm|train) "$cmd" ;;
+  instr|profile|train) "$cmd" ;;
   list)
     case ${1:-} in
       tools) echo $PGO_TOOLS ;;

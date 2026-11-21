@@ -8,14 +8,13 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 USES="llvm zlib zstd"
 
-# PGO (NOTES.md, "LLVM's PGO profile"), IR PGO, one of:
+# The variant, one of (NOTES.md, "LLVM's PGO profile" and "One pipeline: the seed builds LLVM"):
+# - the llvm job's: optimized with this pipeline's profile ($O/$ARCH/pgo/profile, IR PGO), as
+#   the output llvm. The libc is a weak input of its key (lib.sh, tool), and the profile's key
+#   is a hard one
 # - LLVM_PGO_GENERATE=<dir>: instrumented, writing its counts to <dir> (pgo.sh, the training's
 #   compiler), as the output llvm-instr
-# - LLVM_PGO_USE=<profile>: optimized with that profile (pgo.sh, from a fresh training), as the
-#   output llvm-pgo
-# - otherwise sources.txt's profile for this architecture, when one is pinned
-# Without any, ThinLTO alone. A profile from older sources only loses precision, so its mismatch
-# warnings stay warnings.
+# The seed release's LLVM compiles them (lib.sh, tool).
 PGO=
 PGO_USE=
 mkdir -p "$B"
@@ -24,15 +23,11 @@ if [ -n "${LLVM_PGO_GENERATE:-}" ]; then
   PGO="-fprofile-generate=$LLVM_PGO_GENERATE"
   echo "$PGO" >"$B/llvm-instr.pgo"  # the directory is in the binary, so in its key
   KEY_FILES=$B/llvm-instr.pgo
-elif [ -n "${LLVM_PGO_USE:-}" ]; then
-  TOOL=llvm-pgo
-  PGO_USE=$LLVM_PGO_USE
-  KEY_FILES=$PGO_USE
-elif grep -q "^llvm-profile-$ARCH " "$ROOT/sources.txt"; then
-  USES="$USES llvm-profile-$ARCH"
-  PGO_USE=$SRC/llvm-profile-$ARCH/llvm.profdata
-fi
-if [ -n "$PGO_USE" ]; then
+else
+  TOOL=llvm
+  LIBC_WEAK=1
+  PGO_USE=$O/$ARCH/pgo/profile/llvm.profdata
+  KEY_FILES=$O/$ARCH/pgo/profile/.key
   # comdat and weak functions' mismatches too, which clang leaves out by default: C++'s inline
   # functions and templates (build, the IR PGO summary)
   PGO="-fprofile-use=$PGO_USE -mllvm -no-pgo-warn-mismatch-comdat-weak=false"
@@ -42,7 +37,7 @@ fi
 # pgo_paths <profile>: IR PGO names each file-local function (static, or in an anonymous
 # namespace) by the path of its source file, as the compiler got it. A profile trained on LLVM's
 # sources elsewhere than $SRC/llvm has none of their counts here: a third of its functions.
-# Count them, and refuse a fresh profile (LLVM_PGO_USE) that has any.
+# Refuse a profile that has any.
 pgo_paths() {
   "$SEED/bin/llvm-profdata" show --all-functions "$1" | sed -n 's/^  \(.*\);.*:$/\1/p' |
     sort | uniq -c | sort -rn >"$B/llvm-pgo-paths"
@@ -51,10 +46,8 @@ pgo_paths() {
   log "profile: $total file-local functions, $other of them from sources elsewhere than $SRC/llvm"
   if [ "$other" -gt 0 ]; then
     grep -v " $SRC/llvm/" "$B/llvm-pgo-paths" | head -3
-    if [ -n "${LLVM_PGO_USE:-}" ]; then
-      echo "llvm.sh: the profile was trained on sources at another path" >&2
-      exit 1
-    fi
+    echo "llvm.sh: the profile was trained on sources at another path" >&2
+    exit 1
   fi
 }
 
@@ -199,9 +192,6 @@ build() {
   make ZSTD_NO_ASM=1 PREFIX="$D" install-static install-includes
 
   src llvm
-  case " $USES " in
-    *" llvm-profile-$ARCH "*) src "llvm-profile-$ARCH" ;;
-  esac
   if [ -n "$PGO_USE" ]; then
     pgo_paths "$PGO_USE"
   fi

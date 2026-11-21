@@ -1,10 +1,9 @@
-# Each architecture builds its libc (libc.sh, with cosmocc 4.0.2's GCC), then its tools with the
-# pinned seed release's clang (lib.sh). Package both native releases and a fat release.
-# The plan job computes every output's cache key from the repository. The run job then starts a
-# child pipeline (this file plus the plan's o/child.yml) that has only the jobs whose outputs are
-# not stored yet (ci.sh).
-# A pipeline run by hand with the variable PIPELINE=pgo is the PGO pipeline instead: it trains
-# LLVM's PGO profiles and builds LLVM with them (ci.sh, pgo.sh; NOTES.md, "LLVM's PGO profile").
+# Each architecture builds its libc (libc.sh, with cosmocc 4.0.2's GCC), then LLVM with the
+# pinned seed release's (tools/llvm.sh, with a PGO profile that pgo.sh trains when its inputs
+# change), then its other tools with that LLVM (lib.sh). Package both native releases and a fat
+# release. The plan job computes every output's cache key from the repository. The run job then
+# starts a child pipeline (this file plus the plan's o/child.yml) that has only the jobs whose
+# outputs are not stored yet (ci.sh; NOTES.md, "One pipeline: the seed builds LLVM").
 workflow:
   rules:
     - if: $CI_COMMIT_BRANCH
@@ -21,7 +20,7 @@ default:
     - apt-get install -y --no-install-recommends ca-certificates curl xz-utils bzip2 unzip patch
       m4 make perl cmake python3 meson ninja-build
 
-stages: [plan, run, libc, tool, package, release, pgo-train, pgo-merge, pgo-llvm]
+stages: [plan, run, libc, instr, train, profile, tool, package, release]
 
 plan:
   stage: plan
@@ -57,6 +56,7 @@ run:
 .libc:
   stage: libc
   timeout: 4h
+  interruptible: true  # a newer pipeline of the branch cancels it, with auto-cancel turned on
   script: ./ci.sh build "$OUTPUT"
 
 .tool:
@@ -86,30 +86,24 @@ run:
     - apt-get install -y --no-install-recommends ca-certificates curl jq
   script: ./ci.sh prune
 
-# The PGO pipeline's templates. Each workload keeps only its counts, as an artifact for the merge.
-.pgo-instr:
+# LLVM's training (pgo.sh), when its profile's key isn't stored: the instrumented LLVM, the
+# workloads, each keeping only its counts as an artifact for the profile job, which merges them.
+.instr:
   extends: .libc
-  stage: tool
+  stage: instr
 
-.pgo-train:
-  stage: pgo-train
+.train:
+  stage: train
   timeout: 4h
-  script: ./ci.sh pgo-train "$OUTPUT"
+  interruptible: true
+  script: ./ci.sh train "$OUTPUT"
   artifacts:
     paths: [o/*/pgo/parts/]
-    expire_in: 1 week
+    expire_in: 1 day
 
-.pgo-merge:
-  stage: pgo-merge
-  script: ./ci.sh pgo-merge "$OUTPUT"
-  artifacts:
-    paths: [o/*/pgo/llvm-profile-*.profdata.xz]
-    expire_in: 1 week
-
-.pgo-llvm:
-  stage: pgo-llvm
-  timeout: 4h
-  script: ./ci.sh pgo-llvm "$OUTPUT"
+.profile:
+  extends: .libc
+  stage: profile
 
 .up-to-date:
   stage: release

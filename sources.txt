@@ -1,9 +1,10 @@
 # Pinned sources: <name> <url> <sha256>. src() unpacks each into $O/src/<name> and applies
 # the series patches/<name>/*.patch. Bumping a line only invalidates the jobs whose USES list it.
 
-# seed: the tool jobs' compiler, a native package of an earlier release of ours (its version is
-# the release that ci.sh prune always keeps; both lines name the same one, NOTES.md "The pinned
-# seed release")
+# seed: a native package of an earlier release of ours, whose LLVM builds LLVM and whose layout
+# every tool job's toolchain has (its version is the release that ci.sh prune always keeps; both
+# lines name the same one; NOTES.md, "The pinned seed release" and "One pipeline: the seed builds
+# LLVM"). Bump it after a release that changes LLVM or has a libc fix that LLVM needs
 seed-x86_64  https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distribution-builder-test/packages/generic/cosmocc/2026.11.19-90/cosmocc-amd64.tar.xz b752f2ba13bc8158b577474bef2767bfb6ee6a609e2847202e3e916716ea3876
 seed-aarch64 https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distribution-builder-test/packages/generic/cosmocc/2026.11.19-90/cosmocc-arm64.tar.xz b213099713225619cd03ce063ca0d8275cbe3ea635c22caf7108fb2d2bfd0f91
 
@@ -20,9 +21,6 @@ ccache       https://github.com/ccache/ccache/releases/download/v4.14.3/ccache-4
 cmake        https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5.tar.gz                              a0c54c88abb8078dd8eccadb717fc6bb194bf18e7d44c86309910288886e04e2
 git          https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz                                    f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
 llvm         https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/llvm-project-22.1.8.src.tar.xz      922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888
-# llvm's IR PGO profile per architecture, trained by the PGO pipeline (pgo.sh) on the quercus
-# suite (NOTES.md, "LLVM's PGO profile"); an architecture without one builds with ThinLTO alone
-llvm-profile-aarch64 https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distribution-builder-test/packages/generic/llvm-profile/22.1.8-20261120/llvm-profile-aarch64.profdata.xz 40e6e67dbb6e97cb4ea81e9b956f58a2ffcc5c85892619d5384cd6dc51dc1dec
 picolibc     https://github.com/picolibc/picolibc/releases/download/1.8.12/picolibc-1.8.12.tar.xz                      64e8c412e1c40fa6eb1a72d2b5cdbcbfe6ceca4cbea454edbad54557ffc747fa
 bash         https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz                                                              0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba
 libarchive   https://github.com/libarchive/libarchive/releases/download/v3.8.11/libarchive-3.8.11.tar.xz               a3dc0872b1b39da34dc18ef1b944f0f11ffd37425d70ae04be679279f1cf43d2
