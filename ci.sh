@@ -699,9 +699,26 @@ pgo_tools() {  # pgo_tools <n>: the tool jobs of the workload-1 job tools-<n>
   done
 }
 
+# seed_picolibc <llvm>: a workaround, until lib.sh's next change: add the seed release's picolibc
+# (lib/clang-runtimes/<variant>/{include,lib}) to a fetched LLVM output, which has only its own
+# builtins there. seed_toolchain puts that LLVM's clang-runtimes in place of the seed's, and the
+# suite's pico parts build firmware against the toolchain's picolibc ("'string.h' file not
+# found"). This changes no key: ci.sh is in none, and the fetched copy is never stored. The fix
+# belongs in seed_toolchain (keep the seed's picolibc), which rebuilds everything.
+seed_picolibc() {
+  USES=seed-$ARCH src seed-$ARCH
+  for v in "$SRC/seed-$ARCH"/lib/clang-runtimes/*/; do
+    d=$1/lib/clang-runtimes/$(basename "$v")
+    if [ -d "$d" ]; then
+      cp -Rn "$v." "$d/"  # the LLVM's own builtins and multilib.yaml stay
+    fi
+  done
+}
+
 train() {  # train <arch>/pgo/<part>: its counts are an artifact for the profile job
   keys
   fetch "$ARCH/libc" "$ARCH/tools/llvm-instr"
+  seed_picolibc "$O/$ARCH/tools/llvm-instr"
   p=${1##*/}
   case $p in
     tools-*) sh "$ROOT/pgo.sh" tools "$p" $(pgo_tools "${p#tools-}") ;;

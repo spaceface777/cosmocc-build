@@ -2102,6 +2102,12 @@ README once the build is stable.
   Makefile defines `CHECKS` as every check target, 223 KB (measured with the pinned sources). That
   is over Linux's 128 KiB limit for one argument or environment string (`MAX_ARG_STRLEN`), so
   every `execve()` failed with E2BIG. macOS has no such limit, so the bug doesn't show there.
+- Open: `seed_toolchain` with `COMPILER` replaces the seed's `lib/clang-runtimes` with the
+  LLVM output's, which has the builtins but not picolibc, so the suite's `pico` and `picolto`
+  parts failed in pipeline #100 ("'string.h' file not found"). Since then, `ci.sh train` adds the
+  seed's picolibc to the fetched instrumented LLVM (`seed_picolibc`). It is a workaround that
+  changes no key. The fix is for `seed_toolchain` to keep the seed's picolibc, with the next
+  change to `lib.sh`, which rebuilds everything anyway. Then remove `seed_picolibc`.
 - Checks, which build `llvm` again from the same inputs, compare every file and store nothing:
   `FORCE=llvm` with the seed (reproducibility), `FORCE=selfcheck` with the `llvm` output itself
   as the compiler: a compiler that reproduces itself bit for bit, which a miscompile or
