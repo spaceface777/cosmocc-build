@@ -148,9 +148,9 @@ install_aliases() {
 
 # python_library: move the Python job's library into bin/python's zip, where the interpreter finds
 # it as /zip/lib/python3.15 (NOTES.md). Run it after apelink. In a fat package the library has
-# both slices' _sysconfigdata modules; the rest is the same. zipcopy writes the copied zip's central
-# directory over the executable's, so that zip starts with the executable's own entries: the
-# libc's time zone data and .cosmo.
+# both slices' _sysconfigdata modules; the rest is the same. The library zip starts with the
+# executable's own entries (the libc's time zone data, .cosmo, the symbol tables), and replaces
+# the executable's zip: one zip, whose central directory zipcopy writes at the end.
 python_library() {
   [ -d "$OUT/lib/python3.15" ] || return 0
   rm -f "$O/python-lib.zip"
@@ -174,6 +174,20 @@ with zipfile.ZipFile(out, "a", zipfile.ZIP_STORED) as z:
             with open(os.path.join(directory, name), "rb") as f:
                 z.writestr(info, f.read(), zipfile.ZIP_STORED)
 EOF
+  # Cut the executable's own zip off first: its entries are the library zip's first ones now, and
+  # zipcopy appends. Left in place it was dead weight (830 KB in release 2026.11.21-110's fat
+  # python, 2.75 MB once stored). A new file, not a truncation: loaders before
+  # patches/cosmopolitan/0043 kill an APE that changed in place after it ran (on OpenZFS).
+  python3 -I -c '
+import os, shutil, sys, zipfile
+p = sys.argv[1]
+with zipfile.ZipFile(p) as z:
+    start = min(i.header_offset for i in z.infolist())
+with open(p, "rb") as f, open(p + ".cut-tmp", "wb") as out:
+    out.write(f.read(start))
+shutil.copymode(p, p + ".cut-tmp")
+os.replace(p + ".cut-tmp", p)
+' "$OUT/bin/python"
   "$LIBC/bin/zipcopy" "$O/python-lib.zip" "$OUT/bin/python"
   rm -rf "$OUT/lib/python3.15" "$O/python-lib.zip"
 }
