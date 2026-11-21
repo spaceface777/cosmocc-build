@@ -420,9 +420,12 @@ if [ -n "${BUILD_INFO:-}" ]; then
   cp "$BUILD_INFO" "$OUT/BUILD_INFO"
 fi
 
-# xz: BCJ filters for both architectures' code (about 7% smaller); as many threads as fit in
-# half the memory, since -9e needs several hundred MB each
-export XZ_OPT="-T0 --memlimit-compress=50% $filters --lzma2=preset=9e"
+# xz: BCJ filters for both architectures' code (about 7% smaller); one thread, so one block,
+# with a 256 MiB dictionary, which reaches the repeats between programs and between the libc's
+# modes: 7.8% smaller than -T0's 9e (64 MiB, 192 MiB blocks), in about twice the time, 2.7 GB
+# to compress and 264 MB to decompress (NOTES.md, "Release compression"). No memory limit:
+# xz would shrink the dictionary to meet one, and the archive would depend on the runner.
+export XZ_OPT="-T1 $filters --lzma2=preset=9,dict=256MiB"
 tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cJf "$O/$archive" cosmocc
 if tar -tvf "$O/$archive" | grep '^[hl]'; then
   echo "package: the archive holds links" >&2

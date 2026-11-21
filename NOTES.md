@@ -2381,3 +2381,37 @@ README once the build is stable.
   object), `multicall.c` runs the one that the file name names and git's own otherwise, and the
   programs are links to git. `tools/git.sh` makes `bin/`'s copies links to
   `libexec/git-core/git`. RUNTIME_PREFIX strips `bin` or `libexec/git-core` alike.
+
+## Release compression (2026-11-21)
+- Measured natively on the M1 (`../tmp/compress-bench/`, `bench.sh`), on a fat tar that applies
+  this round's changes by hand to release 2026.11.21-110 (`scripts/emulate.sh`: no dbg libc, its
+  debug sections uncompressed, every zip asset stored, one cmake and one git, Python's dead zip
+  gone; 967 MB). It predicted release 2026.11.21-120's fat archive within 0.8% (138.2 MB against
+  139.3 MB, with -120's settings). At most 4 threads, as the runners have. One run each.
+
+  | settings | MB | compress | compress RAM | decompress | decompress RAM |
+  |---|---|---|---|---|---|
+  | xz 9e, 64 MiB, 192 MiB blocks, -T4 (-120's) | 138.2 | 156 s | 2.7 GB | 2.7 s | 1.4 GB |
+  | xz 9e, 64 MiB, 384 MiB blocks, -T4 | 136.6 | 168 s | 2.6 GB | 4.0 s | 1.3 GB |
+  | xz 9e, 64 MiB, -T1 | 134.3 | 352 s | 0.7 GB | 7.7 s | 66 MB |
+  | xz 9e, 128 MiB, 384 MiB blocks, -T3 | 133.6 | 212 s | 3.2 GB | 3.6 s | 1.5 GB |
+  | xz 9e, 128 MiB, 512 MiB blocks, -T2 | 129.7 | 233 s | 2.9 GB | 4.9 s | 1.3 GB |
+  | **xz 9, 256 MiB, -T1 (now)** | **127.4** | **304 s** | **2.7 GB** | **7.8 s** | **264 MB** |
+  | xz 9e, 256 MiB, -T1 | 126.0 | 393 s | 2.6 GB | 7.4 s | 264 MB |
+  | zstd 19 --long=27, -T4 | 145.8 | 90 s | 1.0 GB | 0.7 s | 136 MB |
+  | zstd 22 --long=27, -T4 | 142.5 | 214 s | 2.0 GB | 0.8 s | 136 MB |
+  | zstd 19, -T4 | 184.8 | 90 s | 0.6 GB | 0.8 s | 13 MB |
+
+- The limits: under 6 GB to compress, 2 GB to decompress, at most about twice -120's compression
+  time. The dictionary decides: 256 MiB reaches the repeats between programs and between the
+  libc's modes, which 64 MiB (and -T0's 192 MiB blocks, each with an empty dictionary) miss. 9e
+  with it took 2.5x; 9, 1.95x. Two threads with 192 or 256 MiB don't fit in 6 GB: xz dropped to
+  one under `--memlimit-compress=6GiB` (wall time = CPU time, 2.7 GB peak). One block also
+  decompresses on one thread, in 264 MB.
+- On the old contents (release -110: deflated assets, compressed DWARF) zstd 19 --long=27 was
+  2% smaller than xz -T0 and won everywhere; on the new ones xz is 5.5% smaller: raw DWARF and
+  stored assets suit LZMA, and the BCJ filters help with the code. zstd unpacks 4-10x faster.
+  --long=27 is zstd's default decoder limit (128 MiB); a larger window needs `--long=N` or
+  `--memory` on every decompressor, plain `tar -x` included.
+- No `--memlimit-compress`: with one thread it can only shrink the dictionary, which would make
+  the archive depend on the runner's memory. The same runners link LLVM with ThinLTO.
