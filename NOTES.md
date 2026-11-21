@@ -2116,6 +2116,19 @@ README once the build is stable.
   releases (left from before this, or two pipelines at once) and takes the fat package's name.
   A warning (`warn`) lets the job go on and end with exit status 3, which the package and
   release jobs allow, so GitLab shows them as passed with warnings.
+- Release notes are for people. The release description (also each package's BUILD_INFO;
+  `ci.sh`, `notes`) is read by end users first: short, friendly, nothing to decode. Data for tools
+  (build cache keys, full hashes, IR PGO mismatch counts and names) belongs in the build logs,
+  which stay visible. The little that tools read back from a release, the build cache keys that
+  `prune` keeps and the LLVM sources hash that `tools/llvm.sh` (`seed_sources`) reads from a
+  seed's BUILD_INFO, is in an HTML comment at the end, which GitLab doesn't show, in the line
+  formats those tools already parse. Hashes in the text are their first 8 hex digits. The text:
+  the commit and pipeline, the tool versions (LLVM's with its sources hash), then, only where
+  there are any, the vouches (each with what it reused for what, its `VOUCH_MESSAGE`, who and
+  when, and for a profile the verdict: ✅ 0 functions changed since training, ⚠️ N functions
+  changed since training, ❔ nothing to compare with) and the checks that the release waited
+  for. A vouch needs `VOUCH_MESSAGE` (the plan stops without one): it is the vouch's commit
+  message.
 - Vouches for the profile check themselves. Each llvm job stores the functions whose IR PGO hash
   mismatched (they get no counts; `tools/llvm.sh`) beside its output, as
   `<arch>-tools-llvm.mismatches`, and, when it used the profile's own key, beside the profile too,

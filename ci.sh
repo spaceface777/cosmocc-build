@@ -30,9 +30,10 @@
 # The keys of llvm and of the profile are <hard>-<weak> (lib.sh, job): the libc is llvm's weak
 # input, LLVM's sources the profile's. Where one isn't stored, the plan takes the newest stored
 # one with the same hard inputs: on a branch other than the default one always (it lags), on the
-# default branch where a maintainer vouched for it (push option ci.variable="VOUCH=llvm",
-# "VOUCH=profile" or both: the plan stores build-cache/<key>/<output>.vouch, which later plans
-# follow; delete it to undo). NO_VOUCH=1 takes neither: every input counts.
+# default branch where a maintainer vouched for it (push options ci.variable="VOUCH=llvm",
+# "VOUCH=profile" or both, and ci.variable="VOUCH_MESSAGE=<why>": the plan stores
+# build-cache/<key>/<output>.vouch, which later plans follow and the release notes show; delete it
+# to undo). NO_VOUCH=1 takes neither: every input counts.
 #
 # FORCE (a pipeline variable, a comma-separated list) adds: boot (the bootstrap, which then builds
 # LLVM: a new profile and llvm), llvm (build llvm again and compare it with the stored one) and
@@ -201,16 +202,21 @@ resolve() {
   elif [ "$CI_COMMIT_BRANCH" != "$CI_DEFAULT_BRANCH" ]; then
     take "$1" "$alt" lag
   elif case ",${VOUCH:-}," in *",${1##*/},"*) true ;; *) false ;; esac; then
+    # a vouch file: the key it stands for, who vouched, when, where, and why (VOUCH_MESSAGE),
+    # which the release notes show (vouch_notes)
     { echo "$alt"
-      echo "build-cache/$k/$n: vouched for by $GITLAB_USER_LOGIN in pipeline $CI_PIPELINE_ID" \
-        "($CI_COMMIT_SHA, $(date -u +%Y-%m-%d)): build-cache/$alt, which differs in its weak inputs"
+      echo "$GITLAB_USER_LOGIN"
+      date -u '+%Y-%m-%d %H:%M UTC'
+      echo "pipeline $CI_PIPELINE_ID, commit $CI_COMMIT_SHA"
+      printf '%s\n' "$VOUCH_MESSAGE"
     } >"$O/vouch"
     api -o /dev/null --upload-file "$O/vouch" "$CACHE/$k/$n.vouch"
     take "$1" "$alt" vouch
   else
     log "$1 is built again: only its weak inputs changed since build-cache/$alt (NOTES.md," \
       "\"One pipeline: the seed builds LLVM\"). To take that one instead, vouch for it:" \
-      "git push -o ci.variable=\"VOUCH=${1##*/}\""
+      "git push -o ci.variable=\"VOUCH=${1##*/}\"" \
+      "-o ci.variable=\"VOUCH_MESSAGE=<why it still fits, for the release notes>\""
   fi
 }
 
@@ -336,6 +342,11 @@ want() {  # want <output> <template> <output>...: emit <output>'s job unless <ou
 }
 
 plan() {
+  if [ -n "${VOUCH:-}" ] && [ -z "${VOUCH_MESSAGE:-}" ]; then
+    echo "ci.sh: VOUCH needs VOUCH_MESSAGE, why the reused build still fits, which the release" \
+      "notes show: git push -o ci.variable=\"VOUCH=$VOUCH\" -o ci.variable=\"VOUCH_MESSAGE=...\"" >&2
+    exit 1
+  fi
   for f in $(echo "${FORCE:-}" | tr , ' '); do
     case $f in
       boot|llvm|selfcheck) ;;
@@ -490,7 +501,12 @@ pgo_record() {
     *" $ARCH/pgo/profile="*)
       r=${RESOLVED#*"$ARCH/pgo/profile="}
       r=${r%% *}
-      if verdict=$(pgo_verdict "$ARCH"); then
+      verdict=$(pgo_verdict "$ARCH") && ok=1 || ok=
+      if [ -f "$O/pgo-ref.mismatches" ] && [ -f "$O/pgo-llvm.mismatches" ]; then
+        log "IR PGO hash mismatches: $(wc -l <"$O/pgo-llvm.mismatches") in this build," \
+          "$(wc -l <"$O/pgo-ref.mismatches") in the profile's own build"
+      fi
+      if [ -n "$ok" ]; then
         log "$ARCH/pgo/profile (${r##*:}): $verdict"
       else
         if [ "${r##*:}" = vouch ]; then
@@ -518,19 +534,17 @@ pgo_verdict() (
   p=$CACHE/$(cat "$O/plan/$1/pgo/profile/.key")/$1-pgo-profile.mismatches
   l=$CACHE/$(cat "$O/plan/$1/tools/llvm/.key")/$1-tools-llvm.mismatches
   if ! api -o "$O/pgo-ref.mismatches" "$p" 2>/dev/null; then
-    echo "unverified: the profile's own build recorded no hash mismatches"
+    echo "❔ not verified: no record of the profile's own build to compare with"
   elif ! api -o "$O/pgo-llvm.mismatches" "$l" 2>/dev/null; then
-    echo "unverified: this llvm's build recorded no hash mismatches"
+    echo "❔ not verified: no record of this LLVM's build to compare with"
   else
     comm -13 "$O/pgo-ref.mismatches" "$O/pgo-llvm.mismatches" >"$O/pgo-new.mismatches"
     n=$(wc -l <"$O/pgo-new.mismatches")
-    c=$(wc -l <"$O/pgo-llvm.mismatches")
     if [ "$n" -eq 0 ]; then
-      echo "✅ verified: no newly changed functions since the training (its $c hash mismatches" \
-        "all mismatched in the profile's own build too)"
+      echo "✅ 0 functions changed since training"
     else
-      echo "⚠️ $n newly changed functions since the training, which lost their counts (hash" \
-        "mismatches not in the profile's own build; $c in all)"
+      [ "$n" -eq 1 ] && f=function || f=functions
+      echo "⚠️ verification failed: $n $f changed since training"
       exit 1
     fi
   fi
@@ -660,9 +674,11 @@ version() {  # version <source>: the version in its sources.txt URL
   echo "${2##*/}" | sed -E 's/(\.src)?\.(tar\.[a-z0-9]+|zip)$//; s/.*[^0-9.]//'
 }
 
-# notes: the release description, in GitLab Markdown, also in each package's BUILD_INFO. A commit
-# hash as a link target and a link relative to the repository (-/blob/<ref>/) both resolve in
-# whichever project has the release; in BUILD_INFO they are only text.
+# notes: the release description, in GitLab Markdown, also each package's BUILD_INFO.
+# FOR PEOPLE, END USERS FIRST: short, friendly, and nothing to decode. Data for tools (build cache
+# keys, full hashes, mismatch counts) belongs in the build logs, and the little that tools read
+# back from a release goes in the hidden comment at its end (notes_data), never into the text
+# (NOTES.md, "Release notes are for people"). Short hashes are the first 8 hex digits.
 notes() {
   title=$(printf '%s' "$CI_COMMIT_TITLE" | sed 's/[][\\]/\\&/g')
   pipeline=$PARENT_PIPELINE_ID
@@ -672,68 +688,76 @@ Built from commit [$CI_COMMIT_SHORT_SHA: $title]($CI_COMMIT_SHA) by pipeline [#$
 
 | tool | version |
 |---|---|
-| Cosmopolitan libc | [\`$(echo "$cosmo" | cut -c1-9)\`](https://github.com/jart/cosmopolitan/commit/$cosmo) |
-| LLVM | $(version llvm), sources \`$(llvm_sources)\` |
+| Cosmopolitan libc | [\`$(short "$cosmo")\`](https://github.com/jart/cosmopolitan/commit/$cosmo) |
+| LLVM | $(version llvm) + \`$(short "$(llvm_sources)")\` |
 | CMake | $(version cmake) |
 | Ninja | $(version ninja) |
 | GNU Make | $(version make) |
 | Git | $(version git) |
 | Python | $(version python) |
 EOF
-  llvm_notes
+  vouch_notes
+  check_notes
+  notes_data
 }
 
-# llvm_notes: how this release's LLVM was built: by which LLVM, with which profile, and whether a
-# weak input of either is older than the release's (a branch's lag, a vouch; resolve). Without
-# any, the release is clean. The keys are the build cache's, which prune keeps for the releases
-# it keeps
-llvm_notes() {
-  if [ "${BUILDER:-}" = boot ]; then
-    builder="the bootstrap (tools/llvm.sh, built by Debian's clang 19)"
-  else
-    builder="the seed release's ($(seed_release))"
-  fi
-  echo
-  # a vouched or lagging profile was trained with another LLVM or builder (listed below)
-  case " ${RESOLVED:-} " in
-    *"/pgo/profile="*) trained="a profile of an earlier pipeline" ;;
-    *) trained="a profile trained by it" ;;
-  esac
-  echo "LLVM is built by $builder LLVM, with $trained:"
-  echo
-  echo "| | build cache key |"
-  echo "|---|---|"
-  for a in x86_64 aarch64; do
-    for x in tools/llvm pgo/profile; do
-      echo "| $a ${x#*/} | \`$(cat "$O/plan/$a/$x/.key")\` |"
-    done
-  done
-  echo
-  if [ -z "${RESOLVED:-}" ]; then
-    echo "Every input of LLVM and its profile is this release's: a clean release."
-  else
-    echo "Built from older weak inputs (NOTES.md, \"One pipeline: the seed builds LLVM\"):"
+short() {  # short <hash>: its first 8 hex digits, as the release notes show hashes
+  echo "$1" | cut -c1-8
+}
+
+# vouch_notes: each output that this release reuses from an earlier pipeline (resolve): who vouched
+# for it, when and why, and for a profile whether the llvm build showed it fits (pgo_verdict). A
+# branch's lag has no vouch; branches don't publish, but their packages' BUILD_INFO says so.
+vouch_notes() {
+  [ -n "${RESOLVED:-}" ] || return 0
+  printf '\n---\n\nVouches in this release:\n'
+  for r in $RESOLVED; do
+    o=${r%%=*} k=${r#*=}
+    how=${k##*:} k=${k%:*}
+    w=$(cat "$O/plan/$o/.wanted")
     echo
-    for r in $RESOLVED; do
-      o=${r%%=*} k=${r#*=}
-      case ${k#*:} in
-        lag) how="a branch's, whose weak inputs lag" ;;
-        vouch)
-          how="vouched for: build-cache/$(cat "$O/plan/$o/.wanted")/$(echo "$o" | tr / -).vouch"
-          ;;
-      esac
-      case $o in
-        */pgo/profile) how="$how. $(pgo_verdict "${o%%/*}" || true)" ;;
-      esac
-      echo "- $o: \`${k%:*}\`, $how"
-    done
-  fi
-  for c in ${CHECKS:-}; do
-    case $c in
-      repro) echo; echo "Checked: llvm built again is identical, file for file." ;;
-      selfcheck) echo; echo "Checked: llvm built again by itself is identical, file for file." ;;
+    if [ "$how" = vouch ]; then
+      api "$CACHE/$w/$(echo "$o" | tr / -).vouch" >"$O/vouch.txt" 2>/dev/null || : >"$O/vouch.txt"
+      if [ ! -s "$O/vouch.txt" ] || sed -n 2p "$O/vouch.txt" | grep -q '^build-cache/'; then
+        why="(no message recorded)"  # before VOUCH_MESSAGE
+      else
+        why="$(sed -n '5,$p' "$O/vouch.txt" | tr '\n' ' ' | sed 's/ *$//') by"
+        why="$why @$(sed -n 2p "$O/vouch.txt") at $(sed -n 3p "$O/vouch.txt")"
+      fi
+      echo "- $o: reused $(short "$k") for $(short "$w"): $why"
+    else
+      echo "- $o: reused $(short "$k") for $(short "$w"): this branch's newer inputs, not vouched for"
+    fi
+    case $o in
+      */pgo/profile) echo "    - $(pgo_verdict "${o%%/*}" || true)" ;;
     esac
   done
+}
+
+check_notes() {  # check_notes: the checks that this release waited for (CHECKS)
+  [ -n "${CHECKS:-}" ] || return 0
+  printf '\n---\n\nChecks in this release:\n\n'
+  for c in $CHECKS; do
+    case $c in
+      repro) echo "- ✅ LLVM built again is identical, file for file" ;;
+      selfcheck) echo "- ✅ LLVM built again by itself is identical, file for file" ;;
+    esac
+  done
+}
+
+# notes_data: what tools read back from a release, in an HTML comment that GitLab doesn't show:
+# ci.sh prune keeps the build cache keys that a kept release names, and tools/llvm.sh
+# (seed_sources) reads the seed's LLVM sources hash from its "| LLVM | ...sources `<hash>`" line
+notes_data() {
+  echo
+  echo "<!-- For tools, not people (ci.sh notes_data):"
+  echo "| LLVM | sources \`$(llvm_sources)\`"
+  for a in x86_64 aarch64; do
+    for x in tools/llvm pgo/profile; do
+      echo "| $a ${x#*/} | \`$(cat "$O/plan/$a/$x/.key")\`"
+    done
+  done
+  echo "-->"
 }
 
 pages() {  # pages <url>: every page of a GitLab list, as a stream of JSON arrays
