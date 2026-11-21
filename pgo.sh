@@ -13,8 +13,8 @@
 #   pgo.sh profile              every part merged into the profile, the output
 #                               $O/$ARCH/pgo/profile (llvm.profdata)
 #   pgo.sh list tools|parts     the tool jobs of workload 1, or the suite parts of workload 2
-#   pgo.sh train                all of the above (workload 1: every tool job but llvm and
-#                               picolibc, as the part "tools"; workload 2: every suite part),
+#   pgo.sh train                all of the above (workload 1: every tool job but llvm, as
+#                               the part "tools"; workload 2: every suite part),
 #                               then tools/llvm.sh
 #
 # Each workload's counts become one part, $O/$ARCH/pgo/parts/<part>.profdata.xz, with the suite's
@@ -37,7 +37,7 @@ SUITE_URL=https://gitlab.tue.nl/20223853/quercus-train-suite.git
 SUITE_COMMIT=abbbccdeadddebbeecbf6b26b9dd0a8975bc9c8a
 SUITE_PARTS="sim simlto world simnolto pico picolto pgo"
 # The tool jobs of workload 1: all but llvm (too slow instrumented, and the suite covers clang's
-# C++) and picolibc (it needs the llvm job's output)
+# C++)
 PGO_TOOLS="cmake git python coreutils bsdtar ccache findutils bash diffutils grep sed patch gzip
   gawk file xz make ninja dash"
 

@@ -1756,15 +1756,21 @@ README once the build is stable.
   works with lld now.
 
 ## picolibc for the pico boards
-- `tools/picolibc.sh` (its own job, so that the llvm job's key doesn't cover it) builds picolibc
-  1.8.12, the latest release (the Zephyr SDK ships 1.8.10; Zephyr's module pins upstream's main
-  between 1.8.10 and 1.8.11), with the llvm job's clang, for each variant of its
-  `lib/clang-runtimes/multilib.yaml`, with the flags that select it, into
+- `tools/llvm.sh` builds picolibc (`tools/picolibc.inc`) right after LLVM, with the LLVM it has
+  just built, into every LLVM output but the bootstrap: picolibc 1.8.12, the latest release (the
+  Zephyr SDK ships 1.8.10; Zephyr's module pins upstream's main between 1.8.10 and 1.8.11), for
+  each variant of its `lib/clang-runtimes/multilib.yaml`, with the flags that select it, into
   `lib/clang-runtimes/<variant>/{include,lib}`, where clang's bare-metal toolchain finds the
   headers, `crt0.o` and `-lc` (as the Zephyr SDK's clang ships it, which is Arm's embedded
-  toolchain layout). `NEEDS="llvm"`: ci.sh fetches the llvm output first and adds its job to
-  `needs`; the job's key covers the llvm key (passed to `job`, not through lib.sh, whose change
-  would rebuild everything). meson and ninja come from Debian, as cmake does.
+  toolchain layout). meson and ninja come from Debian, as cmake does.
+- It was its own tool job until 2026-11-21, so that the llvm key didn't cover it. It takes about
+  a minute per architecture, beside LLVM's 60-90, and the separate job needed care that folding
+  it in removes: the instrumented LLVM had no picolibc, so the training's toolchain lost the
+  seed's when `seed_toolchain` put the LLVM's `lib/clang-runtimes` in place of the seed's (the
+  `pico` parts failed in pipeline #100). Now every LLVM output is complete. The cost: a change to
+  picolibc's pin or `tools/picolibc.inc` rebuilds LLVM (the llvm and llvm-instr keys cover both).
+  The recipe is a file of its own so that it isn't one of LLVM's sources (`llvm_sources`): such
+  a change trains no new profile.
 - Options: the Zephyr SDK GCC's picolibc (its `picolibc.h`): semihosting, no verbose asserts,
   fast `strcmp`, `double` printf by default (Zephyr picks the variant at link time), TLS with
   the local-exec model. `-Oz`, as Zephyr compiles. 1.8.12 has no nano-malloc option. The SDK's
@@ -2112,12 +2118,9 @@ README once the build is stable.
   Makefile defines `CHECKS` as every check target, 223 KB (measured with the pinned sources). That
   is over Linux's 128 KiB limit for one argument or environment string (`MAX_ARG_STRLEN`), so
   every `execve()` failed with E2BIG. macOS has no such limit, so the bug doesn't show there.
-- Open: `seed_toolchain` with `COMPILER` replaces the seed's `lib/clang-runtimes` with the
-  LLVM output's, which has the builtins but not picolibc, so the suite's `pico` and `picolto`
-  parts failed in pipeline #100 ("'string.h' file not found"). Since then, `ci.sh train` adds the
-  seed's picolibc to the fetched instrumented LLVM (`seed_picolibc`). It is a workaround that
-  changes no key. The fix is for `seed_toolchain` to keep the seed's picolibc, with the next
-  change to `lib.sh`, which rebuilds everything anyway. Then remove `seed_picolibc`.
+- The `pico` parts' failure in pipeline #100 (the instrumented LLVM's `lib/clang-runtimes` had
+  no picolibc) had a workaround in `ci.sh train` until picolibc moved into the LLVM build
+  ("picolibc for the pico boards").
 - Checks, which build `llvm` again from the same inputs, compare every file and store nothing:
   `FORCE=llvm` with the seed (reproducibility), `FORCE=selfcheck` with the `llvm` output itself
   as the compiler: a compiler that reproduces itself bit for bit, which a miscompile or

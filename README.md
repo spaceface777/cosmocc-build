@@ -38,9 +38,8 @@ The executables carry their symbol tables, which name the functions in backtrace
 
 ```sh
 ./libc.sh           # the libc in every mode, headers and cosmo's tools (cosmocc 4.0.2's GCC)
-./pgo.sh train      # train LLVM's PGO profile here, and build LLVM with it (clang, lld and
-                    # compiler-rt, by the seed's clang); ./tools/llvm.sh rebuilds LLVM
-./tools/picolibc.sh # picolibc for the pico boards (with tools/llvm.sh's clang)
+./pgo.sh train      # train LLVM's PGO profile here, and build LLVM with it (clang, lld,
+                    # compiler-rt and picolibc, by the seed's clang); ./tools/llvm.sh rebuilds LLVM
 ./tools/<name>.sh   # build one tool job (see tools/), with tools/llvm.sh's clang and libc.sh's libc
 ./package.sh        # join both architectures into o/cosmocc.tar.xz (and o/bsdtar)
 ./package.sh --native  # package the host architecture as cosmocc-amd64.tar.xz or cosmocc-arm64.tar.xz

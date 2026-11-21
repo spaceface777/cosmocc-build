@@ -1,12 +1,14 @@
 #!/bin/sh
 # The packages' compilers: clang, lld and the llvm binutils as one multicall program, bin/llvm, with
 # a link for each tool, for x86-64, AArch64 and ARM (NOTES.md, "Clang and lld instead of GCC and
-# binutils"); clang's own headers; compiler-rt's profile runtime and the pico boards' builtins;
-# and clang-format, installed as clang-format-<major> plus a clang-format link
+# binutils"); clang's own headers; compiler-rt's profile runtime and the pico boards' builtins
+# and C library (picolibc, tools/picolibc.inc); and clang-format, installed as
+# clang-format-<major> plus a clang-format link
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
+. "$ROOT/tools/picolibc.inc"
 
-USES="llvm zlib zstd"
+USES="llvm zlib zstd picolibc"
 
 # The variant, one of (NOTES.md, "LLVM's PGO profile" and "One pipeline: the seed builds LLVM"):
 # - the llvm job's: optimized with this pipeline's profile ($O/$ARCH/pgo/profile, IR PGO), as
@@ -31,12 +33,12 @@ elif [ -n "${LLVM_PGO_GENERATE:-}" ]; then
   TOOL=llvm-instr
   PGO="-fprofile-generate=$LLVM_PGO_GENERATE"
   echo "$PGO" >"$B/llvm-instr.pgo"  # the directory is in the binary, so in its key
-  KEY_FILES=$B/llvm-instr.pgo
+  KEY_FILES="$B/llvm-instr.pgo $ROOT/tools/picolibc.inc"
 else
   TOOL=llvm${LLVM_CHECK:+-$LLVM_CHECK}
   LIBC_WEAK=1
   PGO_USE=$O/$ARCH/pgo/profile/llvm.profdata
-  KEY_FILES=$O/$ARCH/pgo/profile/.key
+  KEY_FILES="$O/$ARCH/pgo/profile/.key $ROOT/tools/picolibc.inc"
   # comdat and weak functions' mismatches too, which clang leaves out by default: C++'s inline
   # functions and templates (build, the IR PGO summary)
   PGO="-fprofile-use=$PGO_USE -mllvm -no-pgo-warn-mismatch-comdat-weak=false"
@@ -98,7 +100,7 @@ TOOLS="clang clang++ clang-cpp ld.lld llvm-ar llvm-ranlib llvm-nm llvm-objcopy l
 # The bare-metal ABIs that ship compiler-rt's builtins, as <variant> <target> <flags>: the pico 2
 # (Cortex-M33) without and with its FPU, and the pico (Cortex-M0+). clang picks the variant from
 # its flags with lib/clang-runtimes/multilib.yaml, also for --target=arm-none-eabi -mcpu=..., as
-# Zephyr calls it. Firmware gets its C library from Zephyr (picolibc), built from source.
+# Zephyr calls it. Their C library is picolibc (tools/picolibc.inc), built after the builtins.
 BAREMETAL="thumbv8m.main_soft_nofp thumbv8m.main-unknown-none-eabi -mfloat-abi=soft
   thumbv8m.main_hard_fpv5_sp_d16 thumbv8m.main-unknown-none-eabihf -mfloat-abi=hard,-mfpu=fpv5-sp-d16
   thumbv6m_soft_nofp thumbv6m-unknown-none-eabi -mfloat-abi=soft"
@@ -290,6 +292,7 @@ build() {
 
   runtimes "$P/bin" "$SEED" "$P" "$B"
   no_crashes "$B"/rt-*/CMakeFiles/CMakeConfigureLog.yaml
+  picolibc "$P"
 }
 
 tool
