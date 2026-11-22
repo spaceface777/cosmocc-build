@@ -6,11 +6,29 @@ pointer from call __get_tls_<reg>, which preserves every other register but the 
 COSMO_GET_TLS64, a pseudo that defines one register and clobbers EFLAGS. This replaces
 tlscc, which rewrote assembly text, and covers LTO code generation, which it never saw.
 
+__builtin_thread_pointer() (llvm.thread.pointer) gets the same call: CPython's mimalloc
+takes its thread id from it, and a raw %fs:0 read faulted on macOS and Windows.
+
 diff --git a/llvm/lib/Target/X86/X86ISelLowering.cpp b/llvm/lib/Target/X86/X86ISelLowering.cpp
-index 8dfd800a1..ba2492efe 100644
+index 8dfd800..b56b05e 100644
 --- a/llvm/lib/Target/X86/X86ISelLowering.cpp
 +++ b/llvm/lib/Target/X86/X86ISelLowering.cpp
-@@ -19821,16 +19821,23 @@ static SDValue LowerToTLSLocalDynamicModel(GlobalAddressSDNode *GA,
+@@ -19818,19 +19818,38 @@ static SDValue LowerToTLSLocalDynamicModel(GlobalAddressSDNode *GA,
+   return DAG.getNode(ISD::ADD, dl, PtrVT, Offset, Base);
+ }
+ 
++// Cosmopolitan code that may run off Linux takes the thread pointer from the C
++// library, as cosmocc's GCC does: with indirect TLS segment references and no red
++// zone, i.e. outside its Linux-only library modes. The call needs no red zone below
++// the stack pointer.
++static bool useCosmoThreadPointer(SelectionDAG &DAG,
++                                  const X86Subtarget &Subtarget) {
++  const Function &F = DAG.getMachineFunction().getFunction();
++  return Subtarget.isTargetCosmo() && Subtarget.is64Bit() &&
++         F.hasFnAttribute("indirect-tls-seg-refs") &&
++         F.hasFnAttribute(Attribute::NoRedZone);
++}
++
  // Lower ISD::GlobalTLSAddress using the "initial exec" or "local exec" model.
  static SDValue LowerToTLSExecModel(GlobalAddressSDNode *GA, SelectionDAG &DAG,
                                     const EVT PtrVT, TLSModel::Model model,
@@ -42,29 +60,27 @@ index 8dfd800a1..ba2492efe 100644
  
    unsigned char OperandFlags = 0;
    // Most TLS accesses are not RIP relative, even on x86-64.  One exception is
-@@ -19899,9 +19906,19 @@ X86TargetLowering::LowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const {
-         return LowerToTLSLocalDynamicModel(GA, DAG, PtrVT, Subtarget.is64Bit(),
-                                            Subtarget.isTarget64BitLP64());
+@@ -19901,7 +19920,8 @@ X86TargetLowering::LowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const {
        case TLSModel::InitialExec:
--      case TLSModel::LocalExec:
-+      case TLSModel::LocalExec: {
-+        // Cosmopolitan code that may run off Linux takes the thread pointer
-+        // from the C library, as cosmocc's GCC does: with indirect TLS
-+        // segment references and no red zone, i.e. outside its Linux-only
-+        // library modes. The call needs no red zone below the stack pointer.
-+        const Function &F = DAG.getMachineFunction().getFunction();
-+        bool CosmoThreadPointer =
-+            Subtarget.isTargetCosmo() && Subtarget.is64Bit() &&
-+            F.hasFnAttribute("indirect-tls-seg-refs") &&
-+            F.hasFnAttribute(Attribute::NoRedZone);
+       case TLSModel::LocalExec:
          return LowerToTLSExecModel(GA, DAG, PtrVT, model, Subtarget.is64Bit(),
 -                                   PositionIndependent);
-+                                   PositionIndependent, CosmoThreadPointer);
-+      }
++                                   PositionIndependent,
++                                   useCosmoThreadPointer(DAG, Subtarget));
      }
      llvm_unreachable("Unknown TLS model.");
    }
-@@ -35337,6 +35354,7 @@ const char *X86TargetLowering::getTargetNodeName(unsigned Opcode) const {
+@@ -27718,6 +27738,9 @@ SDValue X86TargetLowering::LowerINTRINSIC_WO_CHAIN(SDValue Op,
+     if (Subtarget.isTargetELF()) {
+       SDLoc dl(Op);
+       EVT PtrVT = Op.getValueType();
++      // __builtin_thread_pointer(), e.g. mimalloc's thread id
++      if (useCosmoThreadPointer(DAG, Subtarget))
++        return DAG.getNode(X86ISD::COSMO_THREAD_POINTER, dl, PtrVT);
+       // Get the Thread Pointer, which is %gs:0 (32-bit) or %fs:0 (64-bit).
+       Value *Ptr = Constant::getNullValue(PointerType::get(
+           *DAG.getContext(), Subtarget.is64Bit() ? X86AS::FS : X86AS::GS));
+@@ -35337,6 +35360,7 @@ const char *X86TargetLowering::getTargetNodeName(unsigned Opcode) const {
    NODE_NAME_CASE(TLSADDR)
    NODE_NAME_CASE(TLSBASEADDR)
    NODE_NAME_CASE(TLSCALL)
@@ -73,7 +89,7 @@ index 8dfd800a1..ba2492efe 100644
    NODE_NAME_CASE(EH_SJLJ_SETJMP)
    NODE_NAME_CASE(EH_SJLJ_LONGJMP)
 diff --git a/llvm/lib/Target/X86/X86ISelLowering.h b/llvm/lib/Target/X86/X86ISelLowering.h
-index a31ac8191..46d4fe18e 100644
+index a31ac81..46d4fe1 100644
 --- a/llvm/lib/Target/X86/X86ISelLowering.h
 +++ b/llvm/lib/Target/X86/X86ISelLowering.h
 @@ -316,6 +316,10 @@ namespace llvm {
@@ -88,7 +104,7 @@ index a31ac8191..46d4fe18e 100644
      // code and to argument to get the TLS offset for the symbol.
      TLSDESC,
 diff --git a/llvm/lib/Target/X86/X86InstrCompiler.td b/llvm/lib/Target/X86/X86InstrCompiler.td
-index d3acfc86a..6a0eec172 100644
+index d3acfc8..6a0eec1 100644
 --- a/llvm/lib/Target/X86/X86InstrCompiler.td
 +++ b/llvm/lib/Target/X86/X86InstrCompiler.td
 @@ -533,6 +533,18 @@ let Defs = [EAX, EFLAGS], Uses = [RSP, SSP] in {
@@ -111,7 +127,7 @@ index d3acfc86a..6a0eec172 100644
  // For i386, the address of the thunk is passed on the stack, on return the
  // address of the variable is in %eax.  %ecx is trashed during the function
 diff --git a/llvm/lib/Target/X86/X86InstrFragments.td b/llvm/lib/Target/X86/X86InstrFragments.td
-index 116986a0f..329e7cd82 100644
+index 116986a..329e7cd 100644
 --- a/llvm/lib/Target/X86/X86InstrFragments.td
 +++ b/llvm/lib/Target/X86/X86InstrFragments.td
 @@ -314,6 +314,9 @@ def X86ProbedAlloca : SDNode<"X86ISD::PROBED_ALLOCA", SDT_X86PROBED_ALLOCA,
@@ -125,7 +141,7 @@ index 116986a0f..329e7cd82 100644
                         SDTypeProfile<1, 3, [SDTCisVT<0, i32>, SDTCisInt<1>,
                                              SDTCisVT<2, i32>, SDTCisVT<3, i32>]>,
 diff --git a/llvm/lib/Target/X86/X86MCInstLower.cpp b/llvm/lib/Target/X86/X86MCInstLower.cpp
-index 1dd702069..fec12ae8b 100644
+index 1dd7020..fec12ae 100644
 --- a/llvm/lib/Target/X86/X86MCInstLower.cpp
 +++ b/llvm/lib/Target/X86/X86MCInstLower.cpp
 @@ -2505,6 +2505,17 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
@@ -147,7 +163,7 @@ index 1dd702069..fec12ae8b 100644
      return LowerKCFI_CHECK(*MI);
  
 diff --git a/llvm/lib/Target/X86/X86Subtarget.h b/llvm/lib/Target/X86/X86Subtarget.h
-index 3b920bc4e..48a1fd5e5 100644
+index 3b920bc..48a1fd5 100644
 --- a/llvm/lib/Target/X86/X86Subtarget.h
 +++ b/llvm/lib/Target/X86/X86Subtarget.h
 @@ -290,6 +290,7 @@ public:

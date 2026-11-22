@@ -2467,3 +2467,25 @@ README once the build is stable.
 - Not changed: `-x c -E` of a linker script gets normalize.inc's typedefs (the simulator passes
   `-nostdinc`, which is right for a linker script anyway). `-E` must keep it: C preprocessed on
   its own must see the same macros and types as when it's compiled.
+
+## Python crashed at start on macOS x86-64 and Windows (2026-11-23)
+
+- Found with the simulator's CI on release 124: `west init` (bin/python) segfaulted on the
+  macos-15-intel and macos-26-intel runners, and exited 0xC0000005 on all four Windows runners
+  (silently, as exit 1, in cmd). Release 64 (GCC) passed there. Linux x86-64 and arm64 were fine.
+- Cause: CPython's mimalloc takes its thread id from `__builtin_thread_pointer()` (prim.h: no
+  `__GLIBC__` or `__APPLE__` under cosmo, clang >= 14 on x86-64, so MI_USE_BUILTIN_THREAD_POINTER).
+  clang lowered llvm.thread.pointer to a raw `movq %fs:0` for every ELF target; patches/llvm/0006
+  only sent TLS variable accesses through `__get_tls_<reg>`. Off Linux, %fs isn't the thread
+  pointer: the first malloc, in mimalloc's `mi_process_attach` -> `mi_heap_main_init`
+  constructor, faulted (`--ftrace` on the runner and under Rosetta). GCC's raw %fs reads went
+  through fixupobj's rewrites; clang's code never does.
+- 0006 now lowers the intrinsic to COSMO_THREAD_POINTER under the same condition (one
+  `useCosmoThreadPointer()` for both). Tested with the native macOS LLVM build (o/host-llvm):
+  `__builtin_thread_pointer()` compiles to `call __get_tls_rax`, and a program that printed it
+  segfaulted under Rosetta before and runs after.
+- Only Python is affected: in the release's x86-64 programs, raw `%fs:0x0` reads appear in
+  bin/python only (13), all others have just the libc's `%fs:0x30` accesses, which it rewrites at
+  start.
+- Rosetta reproduces it (`arch -x86_64 bin/ape-x86_64.macho bin/python -S -c pass` -> 139). Wine
+  does not: there %fs is Linux's.
