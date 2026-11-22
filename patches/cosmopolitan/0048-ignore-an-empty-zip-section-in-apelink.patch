@@ -1,0 +1,23 @@
+Subject: Ignore an empty .zip section in apelink
+
+The linker scripts always have a .zip output section (0037 keeps it non-allocated), also when
+nothing puts an asset in it: an arm64 program linked with -mtiny has none. apelink took any .zip
+section for zip assets, looked for their central directory, and stopped with "zip eocd not found
+in last 64kb of elf even though a .zip section exists". That broke every arm64 APE of the tiny
+mode, from the fat cosmocc and now from the per-architecture driver (patches/llvm/0007), which
+makes arm64 .com and .exe outputs APEs too. An empty section carries no assets.
+
+--- a/tool/build/apelink.c
++++ b/tool/build/apelink.c
+@@ -1738,7 +1738,8 @@
+ static bool IsElfCarryingZipAssets(struct Input *in) {
+-  return !!FindElfSectionByName(in->elf, in->size,
+-                                GetElfSectionNameStringTable(in->elf, in->size),
+-                                ".zip");
++  Elf64_Shdr *zip =
++      FindElfSectionByName(in->elf, in->size,
++                           GetElfSectionNameStringTable(in->elf, in->size), ".zip");
++  return zip && zip->sh_size;
+ }
+ 
+ static bool IsZipFileNamed(unsigned char *lfile, const char *name) {
