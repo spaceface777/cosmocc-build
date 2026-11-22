@@ -79,11 +79,11 @@ ok() {
   echo "ok: $*"
 }
 
-# check <program> <arch> [output]: check its PE image if it has one, and run it if it is for
-# this host
+# check <program> <arch> [output]: check the PE image of an x86_64 APE (an arm64 one has none),
+# and run it if it is for this host
 check() {
-  case $(head -c2 "$1") in
-    MZ) "$bin/pecheck" "$1" ;;
+  case $2$(head -c2 "$1") in
+    x86_64MZ) "$bin/pecheck" "$1" ;;
   esac
   if [ "$2" = "$host" ]; then
     [ "$("$1")" = "${3:-42}" ]
@@ -105,8 +105,25 @@ for a in x86_64 aarch64; do
     -c -o "$o/main $a.o" "$d/main.c"
   "$cc" -o "$o/two $a.com" "$o/main $a.o"
   [ -s "$o/two $a.com.dbg" ]
+  [ "$(head -c6 "$o/two $a.com")" = MZqFpD ]
   check "$o/two $a.com" "$a"
   ok "$a: compile, then link an APE"
+
+  # -pthread links quietly: threads are part of the C library
+  "$cc" -pthread -o "$o/pthread $a.com" "$o/main $a.o" 2>"$o/pthread $a.err"
+  [ ! -s "$o/pthread $a.err" ]
+  ok "$a: -pthread"
+
+  # --coverage links the profile runtime, and the program writes its .gcda, which llvm-cov reads
+  "$cc" --coverage -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
+    -c -o "$o/cov $a.o" "$d/main.c"
+  "$cc" --coverage -o "$o/cov $a.com" "$o/cov $a.o"
+  if [ "$a" = "$host" ]; then
+    check "$o/cov $a.com" "$a"
+    [ -s "$o/cov $a.gcda" ]
+    (cd "$o" && "$bin/llvm-cov" gcov -o "cov $a.o" "$d/main.c" >/dev/null)
+  fi
+  ok "$a: --coverage"
 
   # C++, with LTO
   "$cxx" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \

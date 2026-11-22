@@ -8,12 +8,17 @@ links the default libraries, with a warning) and -mcosmo, --ftrace patch
 areas (-mftrace, -mno-ftrace), frame records, no red zone and indirect TLS references
 outside the Linux-only modes, signed char, -fportcosmo by default, no PIC, no ifunc (no
 loader applies IRELATIVE), and a link with ld.lld and the bundle's linker script,
-followed by fixupobj, and for -o foo.com objcopy and zipcopy.
+followed by fixupobj, and for -o foo.com an APE: objcopy and zipcopy on x86-64, apelink with
+the APE loaders on arm64 (as the fat cosmocc does), so that the per-architecture drivers make
+programs that start on macOS too. --coverage links the profile runtime, as -fprofile-generate
+does: upstream's Linux toolchain asks needsGCovInstrumentation() as well as needsProfileRT().
+-pthread is claimed: threads are part of the C library.
 
 diff --git a/clang/include/clang/Basic/DiagnosticDriverKinds.td b/clang/include/clang/Basic/DiagnosticDriverKinds.td
+index db0f521b7..40e28ad43 100644
 --- a/clang/include/clang/Basic/DiagnosticDriverKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticDriverKinds.td
-@@ -446,6 +446,9 @@ def warn_ignored_clang_option : Warning<"the flag '%0' has been deprecated and will be ignored">,
+@@ -446,6 +446,9 @@ def warn_ignored_clang_option : Warning<"the flag '%0' has been deprecated and w
  def warn_drv_unsupported_opt_for_target : Warning<
    "optimization flag '%0' is not supported for target '%1'">,
    InGroup<IgnoredOptimizationArgument>;
@@ -205,10 +210,10 @@ index 10a1a412e..c3612f886 100644
                     options::OPT_momit_leaf_frame_pointer, DefaultLeafFP);
 diff --git a/clang/lib/Driver/ToolChains/Cosmo.cpp b/clang/lib/Driver/ToolChains/Cosmo.cpp
 new file mode 100644
-index 000000000..681eee0d5
+index 000000000..fa086314a
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -0,0 +1,361 @@
+@@ -0,0 +1,372 @@
 +//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -448,6 +453,9 @@ index 000000000..681eee0d5
 +  Args.ClaimAllArgs(options::OPT_rdynamic);
 +  // -s strips after fixupobj, which needs the symbol table
 +  Args.ClaimAllArgs(options::OPT_s);
++  // threads are part of the C library
++  Args.ClaimAllArgs(options::OPT_pthread);
++  Args.ClaimAllArgs(options::OPT_pthreads);
 +
 +  assert(Output.isFilename() && "a link always has an output file");
 +  StringRef Out = Output.getFilename();
@@ -525,8 +533,9 @@ index 000000000..681eee0d5
 +                   options::OPT_r)) {
 +    // the profiling runtime before the C library, whose stubs would win,
 +    // with the object that writes the profile at exit, which only this hook
-+    // pulls in, as on Linux: the instrumented code doesn't refer to it
-+    if (TC.needsProfileRT(Args)) {
++    // pulls in, as on Linux: the instrumented code doesn't refer to it. gcov
++    // instrumentation (--coverage) needs the same runtime.
++    if (TC.needsProfileRT(Args) || TC.needsGCovInstrumentation(Args)) {
 +      CmdArgs.push_back(Args.MakeArgString(
 +          Twine("-u", llvm::getInstrProfRuntimeHookVarName())));
 +      CmdArgs.push_back(TC.getCompilerRTArgString(Args, "profile"));
@@ -554,17 +563,24 @@ index 000000000..681eee0d5
 +  };
 +  Run("fixupobj", {LinkOut});
 +
-+  if (Ape) {
-+    // the x86-64 APE is the ELF's image (arm64: the stripped ELF), followed
-+    // by its zip; zipcopy pads a PE image that ends before its last section
-+    ArgStringList Objcopy = {"-S"};
-+    if (X86) {
-+      Objcopy.push_back("-O");
-+      Objcopy.push_back("binary");
-+    }
-+    Objcopy.push_back(LinkOut);
-+    Objcopy.push_back(Output.getFilename());
-+    Run("llvm-objcopy", Objcopy);
++  if (Ape && X86) {
++    // the x86-64 APE is the ELF's image, followed by its zip; zipcopy pads a
++    // PE image that ends before its last section
++    Run("llvm-objcopy", {"-S", "-O", "binary", LinkOut, Output.getFilename()});
++    Run("zipcopy", {LinkOut, Output.getFilename()});
++  } else if (Ape && !TC.isLinuxOnly(Args)) {
++    // arm64 programs start through the APE loader on Linux and macOS: apelink
++    // joins the ELF with the loaders, as the fat cosmocc does
++    auto Bin = [&](const char *Name) {
++      SmallString<128> P(D.Dir);
++      llvm::sys::path::append(P, Name);
++      return Args.MakeArgString(P);
++    };
++    Run("apelink", {"-l", Bin("ape-aarch64.elf"), "-M", Bin("ape-m1.c"), "-o",
++                    Output.getFilename(), LinkOut});
++  } else if (Ape) {
++    // the Linux-only modes: the stripped ELF, followed by its zip
++    Run("llvm-objcopy", {"-S", LinkOut, Output.getFilename()});
 +    Run("zipcopy", {LinkOut, Output.getFilename()});
 +  } else if (Args.hasArg(options::OPT_s)) {
 +    Run("llvm-strip", {Output.getFilename()});
@@ -572,7 +588,7 @@ index 000000000..681eee0d5
 +}
 diff --git a/clang/lib/Driver/ToolChains/Cosmo.h b/clang/lib/Driver/ToolChains/Cosmo.h
 new file mode 100644
-index 000000000..7153cad3c
+index 000000000..f87150351
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.h
 @@ -0,0 +1,111 @@
@@ -605,9 +621,9 @@ index 000000000..7153cad3c
 +namespace cosmo {
 +
 +/// Links with lld and the C library's linker script, then runs fixupobj on the
-+/// executable. An output named *.com or *.exe is an x86-64 Actually Portable
-+/// Executable (or an arm64 ELF that keeps its zip), with the ELF beside it as
-+/// *.com.dbg, as cosmocc makes them.
++/// executable. An output named *.com or *.exe is an Actually Portable
++/// Executable (in the Linux-only modes, an arm64 ELF that keeps its zip), with
++/// the ELF beside it as *.com.dbg, as cosmocc makes them.
 +class LLVM_LIBRARY_VISIBILITY Linker final : public Tool {
 +public:
 +  Linker(const ToolChain &TC) : Tool("cosmo::Linker", "ld.lld", TC) {}

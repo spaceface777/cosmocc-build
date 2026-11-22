@@ -1,0 +1,24 @@
+Subject: Register gcov's counters after the C library's constructors on cosmo
+
+--coverage programs crashed at start on cosmo: the GCOV pass registers each module's
+__llvm_gcov_init as a constructor of priority 0, and llvm_gcov_init() calls malloc(), which
+Cosmopolitan Libc sets up in its own constructors (dlmalloc's init_mparams at priority 49). At
+0 it ran first and called through a null hook. GCC registers its gcov constructor at 100
+(_sub_I_00100_0), after the implementation's and before the program's, which is what cosmocc's
+GCC did. The same priority for the cosmo triple; 0 elsewhere, as upstream.
+
+diff --git a/llvm/lib/Transforms/Instrumentation/GCOVProfiling.cpp b/llvm/lib/Transforms/Instrumentation/GCOVProfiling.cpp
+index d8422755c..50f023241 100644
+--- a/llvm/lib/Transforms/Instrumentation/GCOVProfiling.cpp
++++ b/llvm/lib/Transforms/Instrumentation/GCOVProfiling.cpp
+@@ -1015,7 +1015,9 @@ void GCOVProfiler::emitGlobalConstructor(
+   Builder.CreateCall(GCOVInit, {WriteoutF, ResetF});
+   Builder.CreateRetVoid();
+ 
+-  appendToGlobalCtors(*M, F, 0);
++  // Cosmopolitan Libc initializes malloc() in its own constructors, which
++  // llvm_gcov_init() needs: run after them, at GCC's priority for its gcov.
++  appendToGlobalCtors(*M, F, M->getTargetTriple().isOSCosmo() ? 100 : 0);
+ }
+ 
+ void GCOVProfiler::emitModuleInitFunctionPtrs(
