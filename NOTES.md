@@ -2415,3 +2415,55 @@ README once the build is stable.
   `--memory` on every decompressor, plain `tar -x` included.
 - No `--memlimit-compress`: with one thread it can only shrink the dictionary, which would make
   the archive depend on the runner's memory. The same runners link LLVM with ThinLTO.
+
+## What the simulator's port to 122 needed (2026-11-22)
+- The airport simulator (q_simulator_rewritten, branch cosmocc-clang; its NOTES.md) moved to
+  release 122 with no Zephyr patch: stock Zephyr's `host/llvm` with the bundle's clang. What it
+  still carried for the toolchain, and the fixes here:
+  - arm64 `.exe`/`.com` outputs were stripped ELF, which macOS can't start: the simulator ran
+    apelink itself after every link. 0007 now runs `apelink -l ape-aarch64.elf -M ape-m1.c` for
+    them, as the fat cosmocc does (the Linux-only modes keep the stripped ELF). x86-64 outputs
+    were APEs already.
+  - `--coverage` failed to link (`llvm_gcda_*` undefined): 0007 asked only `needsProfileRT()`,
+    which upstream keeps apart from `needsGCovInstrumentation()` (Linux's toolchain asks both).
+    Linked, the programs then crashed at start: the GCOV pass registers `__llvm_gcov_init` at
+    constructor priority 0, before the libc's malloc is set up (the same trap as 0003's C++
+    initializers). 0017 uses GCC's priority, 100, for the cosmo triple. Now the program writes its
+    .gcda and `llvm-cov gcov` reads it (tests/driver.sh).
+  - apelink stopped on every arm64 `-mtiny` program ("zip eocd not found ... even though a .zip
+    section exists"): the linker scripts always emit `.zip`, empty in tiny mode. 0048 ignores an
+    empty one. The fat cosmocc had the same bug in tiny mode; 0007's arm64 APEs made it common.
+  - `-pthread` at a link warned "argument unused": 0007 claims it.
+  - No coverage reports: 0016 builds llvm-cov into the multicall program (source-based reports,
+    and `llvm-cov gcov`), shipped as `bin/llvm-cov`. Its first run aborted: "Option
+    'debug-file-directory' registered more than once": llvm-profdata (0010) declared that one
+    option globally, unlike its others, which belong to subcommands; 0010 now scopes it to merge,
+    the only subcommand that reads it. package.sh's smoke test makes a source-based coverage
+    report.
+  - CMake (and every program) saw `arm64` on Apple silicon from uname(), which Zephyr's posix arch
+    takes for 32-bit Arm: cosmopolitan 0047 reports `aarch64`, as Linux does. Python's
+    `platform.machine()` changes with it on macOS. CMake's CMAKE_HOST_SYSTEM_PROCESSOR comes
+    from the first `uname` program on PATH, not from its own uname(): the bundle's coreutils,
+    once activated. With coreutils and cmake rebuilt on the libc (container, COMPILER= for the
+    seed's clang, as tools/llvm here has no key), CMake says "Darwin aarch64"; macOS's own
+    /usr/bin/uname still says arm64 to an unactivated shell.
+- tests/driver.sh's check() ran pecheck on every output that starts with "MZ": an arm64 APE does
+  too, and has no PE image. Only x86_64 outputs are checked now, as its header said.
+- Tested on macOS arm64 (2026-11-22): a native build of LLVM with 0001-0017 (o/host-llvm), in a
+  copy of release 122 with the new libc's aarch64 libraries and apelink (container libc job,
+  attempt 11); the APE helpers that the native clang spawns (fixupobj, zipcopy, apelink, pecheck)
+  started through `bin/ape` by shell wrappers, since macOS's posix_spawn can't start an APE. All
+  27 driver.sh checks pass, except that the plain-ELF outputs aren't run (next item); a program
+  on the new libc prints `Darwin aarch64`. The 17 patch files, applied to 22.1.8 in a scratch
+  index, give exactly the tested tree. The airport simulator's whole suite (47/47) passes on
+  this toolchain with its apelink and NATIVE_TARGET_HOST code removed. The native test LLVM has
+  no zlib, so it can't read 122's compressed raw profiles; the shipped LLVM has zlib. Not tested: x86_64 (needs a Linux or Rosetta run of
+  this LLVM), the fat cosmocc's tiny mode.
+- OPEN, found here, also in release 122: an arm64 ELF that ld.lld writes (not .com/.exe) is
+  SIGKILLed (status 137, no log line) when `bin/ape` starts it in place on macOS; any copy of
+  the same bytes (cp, cat, the libc's cp) runs. Not lld's mmap output (`--no-mmap-output-file`
+  too), not fixupobj, not the rename. driver.sh runs ELF outputs only on Linux, so CI never saw
+  it; APE outputs are new files from apelink or objcopy and run.
+- Not changed: `-x c -E` of a linker script gets normalize.inc's typedefs (the simulator passes
+  `-nostdinc`, which is right for a linker script anyway). `-E` must keep it: C preprocessed on
+  its own must see the same macros and types as when it's compiled.
