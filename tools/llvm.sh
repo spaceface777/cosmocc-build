@@ -95,7 +95,7 @@ UNUSED_TOOLS="DSYMUTIL LLVM_CGDATA LLVM_DEBUGINFOD LLVM_DEBUGINFOD_FIND LLVM_DWP
 # the multicall program's tools that the packages ship, as links to bin/llvm
 TOOLS="clang clang++ clang-cpp ld.lld llvm-ar llvm-ranlib llvm-nm llvm-objcopy llvm-strip
   llvm-objdump llvm-readobj llvm-readelf llvm-size llvm-symbolizer llvm-addr2line llvm-cxxfilt
-  llvm-profdata"
+  llvm-profdata llvm-cov"
 
 # The bare-metal ABIs that ship compiler-rt's builtins, as <variant> <target> <flags>: the pico 2
 # (Cortex-M33) without and with its FPU, and the pico (Cortex-M0+). clang picks the variant from

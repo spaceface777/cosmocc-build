@@ -6,7 +6,9 @@ A driver build builds only the tools that generate a driver entry point.
 llvm-profdata keeps its options in its own subcommands (merge, show, overlap,
 order), so they share the multicall program's option registry with clang's and
 lld's without clashing. The driver's own main() sets up what InitLLVM did, and it
-links LLVMDebuginfod itself, as for llvm-objdump.
+links LLVMDebuginfod itself, as for llvm-objdump. Its -debug-file-directory, which only merge
+uses, is scoped to merge like its -debuginfod: unscoped, it clashed with llvm-cov's option
+of the same name (0016) when both are in one program.
 
 diff --git a/llvm/tools/llvm-profdata/CMakeLists.txt b/llvm/tools/llvm-profdata/CMakeLists.txt
 index e5aa858f3..165be9a2e 100644
@@ -24,7 +26,7 @@ index e5aa858f3..165be9a2e 100644
 +  target_link_libraries(llvm-profdata PRIVATE LLVMDebuginfod)
 +endif()
 diff --git a/llvm/tools/llvm-profdata/llvm-profdata.cpp b/llvm/tools/llvm-profdata/llvm-profdata.cpp
-index 74c4732ca..2df952c0c 100644
+index 74c4732ca..3de3a827a 100644
 --- a/llvm/tools/llvm-profdata/llvm-profdata.cpp
 +++ b/llvm/tools/llvm-profdata/llvm-profdata.cpp
 @@ -35,7 +35,7 @@
@@ -36,7 +38,17 @@ index 74c4732ca..2df952c0c 100644
  #include "llvm/Support/MD5.h"
  #include "llvm/Support/MemoryBuffer.h"
  #include "llvm/Support/Path.h"
-@@ -3471,8 +3471,7 @@ static int order_main() {
+@@ -137,7 +137,8 @@ static cl::opt<std::string>
+                    cl::sub(MergeSubcommand));
+ static cl::list<std::string> DebugFileDirectory(
+     "debug-file-directory",
+-    cl::desc("Directories to search for object files by build ID"));
++    cl::desc("Directories to search for object files by build ID"),
++    cl::sub(MergeSubcommand));
+ static cl::opt<bool> DebugInfod("debuginfod", cl::init(false), cl::Hidden,
+                                 cl::sub(MergeSubcommand),
+                                 cl::desc("Enable debuginfod"));
+@@ -3471,8 +3472,7 @@ static int order_main() {
    return 0;
  }
  

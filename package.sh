@@ -479,6 +479,11 @@ is_ape "$t/hello"
   "$OUT/bin/llvm-profdata" merge -o hello.profdata hello.profraw
   "$OUT/bin/$ARCH-unknown-cosmo-cc" -O2 -fprofile-use=hello.profdata \
     -Werror=profile-instr-out-of-date -Werror=profile-instr-missing -c hello.c
+  # source-based coverage, and its report (llvm-cov and llvm-profdata in one program)
+  "$OUT/bin/$ARCH-unknown-cosmo-cc" -fprofile-instr-generate -fcoverage-mapping -o hello-cov.com hello.c
+  LLVM_PROFILE_FILE=hello-cov.profraw ./hello-cov.com
+  "$OUT/bin/llvm-profdata" merge -o hello-cov.profdata hello-cov.profraw
+  "$OUT/bin/llvm-cov" report -instr-profile=hello-cov.profdata hello-cov.com.dbg
 )
 "$OUT/bin/git" ls-remote https://github.com/git/git HEAD
 rm -rf "$t"
