@@ -2489,3 +2489,19 @@ README once the build is stable.
   start.
 - Rosetta reproduces it (`arch -x86_64 bin/ape-x86_64.macho bin/python -S -c pass` -> 139). Wine
   does not: there %fs is Linux's.
+
+## clang crashed on <chrono> on macOS x86-64 and Windows (2026-11-23)
+
+- Found with the simulator's CI on release 126 (Python now runs): clang segfaulted on Intel
+  macOS and Windows while it parsed `<chrono>`. Under Rosetta with release 124:
+  `x86_64-unknown-cosmo-c++ -std=gnu++23 -c` of `#include <chrono>` -> SIGSEGV
+  (`-fno-integrated-cc1` passed by luck of the memory layout).
+- `--strace`: the last call maps `__chrono/formatter.h`, 40,960 bytes (10 pages), then the fault.
+  LLVM's `Process::getPageSize()` uses `getauxval(AT_PAGESZ)` under HAVE_GETAUXVAL. Cosmo returned
+  0 for it on XNU x86-64 (getpagesize() 4096), because that system passes no auxiliary vector
+  (arm64 macOS: ape-m1 makes one, 16384; Linux: 4096). With a page size of 0, MemoryBuffer's
+  `shouldUseMmap` never sees that a file ends on a page boundary, maps it, and reads its
+  terminating null one byte past the mapping. Windows has no auxiliary vector either.
+- patches/cosmopolitan/0049: getauxval(AT_PAGESZ) falls back to `__pagesize`. A copy of the
+  patched function prints 4096 under Rosetta. LLVM must be linked again; its profile is kept
+  (VOUCH=profile).
