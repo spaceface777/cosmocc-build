@@ -9,10 +9,12 @@ the file's last user goes (vnode_rele_ext), and until then page validation still
 anything else had the program open while it was rebuilt in place (an editor, Spotlight, Docker's
 file sharing), its next run was killed: `./p; exec 3<p; cat new >p; ./p` died 5/5 on APFS. No
 check of the program's file can see this, so the loader no longer signs or maps it, but a
-private copy that nothing else writes: an APFS clone (free), else a copy, in $TMPDIR (which
-macOS clears of old files), one per program file, replaced when the program's size or times
-differ from the ones the copy records in an xattr. Quarantined programs get no copy (it would
-drop the quarantine) and are copied into memory, as is everything if no copy can be made.
+private copy that nothing else writes: an APFS clone (free), else a copy, in $TMPDIR (as the APE
+prologue uses it; macOS clears it of old files), one per program file, replaced when the
+program's size or times differ from the ones the copy records in an xattr. The copy loses a
+quarantine (a clone would keep it, and Gatekeeper then refuses the ad-hoc code after seconds);
+the program keeps its own. If no copy can be made or $TMPDIR is unset, the code is copied into
+memory as before.
 
 --- a/ape/ape-m1.c
 +++ b/ape/ape-m1.c
@@ -36,7 +38,7 @@ drop the quarantine) and are copied into memory, as is everything if no copy can
  #include <sys/random.h>
  #include <sys/stat.h>
  #include <sys/sysctl.h>
-@@ -600,48 +602,69 @@ static void Put64(unsigned char *p, unsigned long x) {
+@@ -600,48 +602,70 @@ static void Put64(unsigned char *p, unsigned long x) {
    Put32(p, x >> 32), Put32(p + 4, x);
  }
  
@@ -60,7 +62,8 @@ drop the quarantine) and are copied into memory, as is everything if no copy can
 +   private copy that nothing else writes: an apfs clone (free), else a
 +   copy, kept in $TMPDIR (which macOS empties of old files), one per
 +   program file, and replaced once the program's size or times differ
-+   from what the copy recorded. returns its fd, or -1 if there's none */
++   from what the copy recorded. returns its fd, or -1 if there's none.
++   the program keeps its own quarantine, if any */
 +#define COPY_XATTR "com.cosmo.ape.copy"
 +struct CopyKey {
 +  long size, mtime, mtime_ns, ctime, ctime_ns;
@@ -107,11 +110,9 @@ drop the quarantine) and are copied into memory, as is everything if no copy can
 +  char path[PATHSIZE], tmp[PATHSIZE + 24], *q;
 +  if (getenv("APE_NO_MAP") || fstat(fd, &st) || !S_ISREG(st.st_mode))
 +    return -1;
-+  /* Gatekeeper must still see a quarantine, which a copy would drop */
-+  if (fgetxattr(fd, "com.apple.quarantine", 0, 0, 0, 0) >= 0) return -1;
-+  n = confstr(_CS_DARWIN_USER_TEMP_DIR, path, sizeof(path) - 64);
-+  if (!n || n > sizeof(path) - 64) return -1;
-+  q = stpcpy(path + n - 1, ".ape-1.11-copy-");
++  /* $TMPDIR, as the APE prologue uses it (confstr() would cost 1 ms) */
++  if (!(q = getenv("TMPDIR")) || !*q || strlen(q) > sizeof(path) - 64) return -1;
++  q = stpcpy(stpcpy(path, q), "/.ape-1.11-copy-");
 +  q = Utoa(q, st.st_dev), *q++ = '-';
 +  Utoa(q, st.st_ino);
 +  GetCopyKey(&st, &key);
@@ -130,6 +131,8 @@ drop the quarantine) and are copied into memory, as is everything if no copy can
 +    if (n) goto fail;
 +  }
 +  if ((cfd = open(tmp, O_RDONLY | O_CLOEXEC)) < 0) goto fail;
++  /* a clone keeps the quarantine, which has Gatekeeper refuse our code */
++  fremovexattr(cfd, "com.apple.quarantine", 0);
 +  /* if the program changed while we copied it, the copy may be a mix */
 +  if (fsetxattr(cfd, COPY_XATTR, &key, sizeof(key), 0, 0) || fstat(fd, &st) ||
 +      (GetCopyKey(&st, &was), memcmp(&was, &key, sizeof(key))) ||
@@ -144,7 +147,7 @@ drop the quarantine) and are copied into memory, as is everything if no copy can
  }
  
  /* maps the executable segment [off,off+size) of fd at addr from the
-@@ -655,24 +678,17 @@ static void RecordSignature(int fd) {
+@@ -655,24 +679,17 @@ static void RecordSignature(int fd) {
     in a CodeDirectory, which F_ADDSIGS attaches from memory. the file
     isn't modified. the first executable mapping of a new file has the
     system scan the whole file once (seconds for a big one); later runs
@@ -175,7 +178,7 @@ drop the quarantine) and are copied into memory, as is everything if no copy can
    if (errno != EPERM) return -1;
    limit = size;
    pages = (limit + (1ul << CS_PAGE) - 1) >> CS_PAGE;
-@@ -738,7 +754,6 @@ static int MapSigned(int fd, void *addr, unsigned long size, int prot,
+@@ -738,7 +755,6 @@ static int MapSigned(int fd, void *addr, unsigned long size, int prot,
    if (rc == -1) return -1;
    if ((long)mmap(addr, size, prot, MAP_FIXED | MAP_PRIVATE, fd, off) == -1)
      return -1;
@@ -183,7 +186,7 @@ drop the quarantine) and are copied into memory, as is everything if no copy can
    return 0;
  }
  
-@@ -849,6 +864,7 @@ __attribute__((__noreturn__)) static void Spawn(const char *exe, int fd,
+@@ -849,6 +865,7 @@ __attribute__((__noreturn__)) static void Spawn(const char *exe, int fd,
                                                  struct Syslib *lib,
                                                  char *path) {
    long rc;
@@ -191,7 +194,7 @@ drop the quarantine) and are copied into memory, as is everything if no copy can
    int prot;
    int flags;
    int found_entry;
-@@ -927,6 +943,9 @@ __attribute__((__noreturn__)) static void Spawn(const char *exe, int fd,
+@@ -927,6 +944,9 @@ __attribute__((__noreturn__)) static void Spawn(const char *exe, int fd,
      ClaimFixed(exe, fd, e, p);
    }
  
@@ -201,7 +204,7 @@ drop the quarantine) and are copied into memory, as is everything if no copy can
    /* load elf */
    for (i = 0; i < e->e_phnum; ++i) {
      void *addr;
-@@ -969,7 +988,8 @@ __attribute__((__noreturn__)) static void Spawn(const char *exe, int fd,
+@@ -969,9 +989,10 @@ __attribute__((__noreturn__)) static void Spawn(const char *exe, int fd,
        addr = (void *)(dynbase + (p[i].p_vaddr & -pagesz));
        size = (p[i].p_vaddr & (pagesz - 1)) + p[i].p_filesz;
        if (prot1 & PROT_EXEC) {
@@ -209,9 +212,12 @@ drop the quarantine) and are copied into memory, as is everything if no copy can
 +        if (cfd < 0 ||
 +            MapSigned(cfd, addr, size, prot1, p[i].p_offset & -pagesz) < 0) {
            /* copy the segment into anonymous memory, which needs no code
-              signature, and which a quarantined file needs too */
+-             signature, and which a quarantined file needs too */
++             signature */
            rc = sys_mmap(addr, size, (prot1 = PROT_READ | PROT_WRITE),
-@@ -981,7 +1001,8 @@ __attribute__((__noreturn__)) static void Spawn(const char *exe, int fd,
+                         MAP_PRIVATE | MAP_FIXED | MAP_ANONYMOUS, -1, 0);
+           if (rc < 0)
+@@ -981,7 +1002,8 @@ __attribute__((__noreturn__)) static void Spawn(const char *exe, int fd,
              Pexit(exe, -errno, "prog pread");
          }
        } else {
@@ -221,7 +227,7 @@ drop the quarantine) and are copied into memory, as is everything if no copy can
          if (rc < 0)
            Pexit(exe, rc, "prog mmap");
        }
-@@ -1012,6 +1033,8 @@ __attribute__((__noreturn__)) static void Spawn(const char *exe, int fd,
+@@ -1012,6 +1034,8 @@ __attribute__((__noreturn__)) static void Spawn(const char *exe, int fd,
  
    /* finish up */
    close(fd);

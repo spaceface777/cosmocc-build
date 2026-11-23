@@ -2620,8 +2620,9 @@ README once the build is stable.
   upstream nightly's GNU ld (its installed script edited the same way, `../tmp/macos26-fork-hang/nx/`):
   exceptions unwind, a jump into constant data faults (Linux aarch64 SIGSEGV, macOS SIGBUS via
   the stock and the 0051 loader), writes fault as before; with GNU ld the RW segment is unchanged
-  and the old RX segment split in two. Programs must be linked again; the code, and so LLVM's
-  profile, is the same (VOUCH=profile).
+  and the old RX segment split in two. Programs must be linked again; LLVM's code is the same,
+  and the profile's key has no libc input (`llvm_sources`, KEY_NOLIB), so it is kept without a
+  vouch. A VOUCH=llvm would be wrong here: it would keep the llvm linked with the old libc.
   With PHDRS the linkers make no PT_TLS themselves: the first version failed pipeline 201259 in
   the arm64 LLVM link (`ld.lld: error: ... has an STT_TLS symbol but doesn't have a PT_TLS
   segment`), so `.tdata` and `.tbss` are also assigned to `Tls PT_TLS`, as in `ape.lds`.
@@ -2664,26 +2665,34 @@ README once the build is stable.
   die too); not signing at all (back to 25 ms starts and private code). Reporting it to Apple
   changes nothing here: every shipped macOS behaves this way.
 - `patches/cosmopolitan/0054`: the loader never signs or maps the program's file, but a private
-  copy that nothing else writes: `$TMPDIR/.ape-1.11-copy-<dev>-<ino>`, an APFS clone
+  copy that nothing else writes: `$TMPDIR/.ape-1.11-copy-<dev>-<ino>` (`$TMPDIR` as the APE
+  prologue uses it; without it, no copy: `confstr(_CS_DARWIN_USER_TEMP_DIR)`, which asks
+  `_dirhelper`, costs 1.0-1.15 ms on its first call in a process), an APFS clone
   (`fclonefileat`, free) or else a copy (`fcopyfile`), made under a temporary name and renamed
   into place only if the program's stat didn't change meanwhile. The xattr `com.cosmo.ape.copy`
   holds the program's size, mtime and ctime; when they differ, a new copy replaces it. No
   cleanup code: macOS empties `$TMPDIR` at boot and of files older than three days (dirhelper),
   after which the next run makes the copy again (free on APFS; `bin/llvm` from OpenZFS, 291 MB,
-  3.5 s). Quarantined programs get no copy (the quarantine must stay visible) and are copied into
-  memory, as is everything when no copy can be made. Chrome solves its variant the same way
+  3.5 s). The copy drops a quarantine: a clone would keep it, and Gatekeeper then assessed each
+  run for 2-6 s and refused the ad-hoc code (measured); the program keeps its own, and APE
+  programs never went through Gatekeeper anyway (the shell runs the prologue, which starts the
+  installed loader: a quarantined `./prog` ran in 125 ms). If no copy can be made or `$TMPDIR` is
+  unset, the code is copied into memory. Chrome solves its variant the same way
   (`chrome/browser/mac/code_sign_clone_manager.mm`: a clone of the app so that a staged update
   doesn't invalidate the running browser's signature). A first version kept copies in the cache
   directory with its own cleanup (path records, ages, sparse copies; branch
   `backup/0054-cache-dir`): three times the code for what `$TMPDIR` already does.
 - Tested (macOS 27.2.1, the 0054 loader and the rebuilt `dist/ape-arm64.macho`): the reproducer
   runs 5/5, also through an APE's own prologue; 16 concurrent first runs share one copy, no
-  temporaries left; a rebuilt program's copy is replaced; quarantine falls back; envcheck's argv,
-  environment and descriptors are identical; peak footprint unchanged (5.6 MB; 119 MB with the
+  temporaries left; a rebuilt program's copy is replaced; a quarantined program runs from an
+  unquarantined copy (40 ms; the program stays quarantined); envcheck's argv, environment and
+  descriptors are identical; peak footprint unchanged (5.6 MB; 119 MB with the
   code copied into memory). `dist/test.sh` gained "a program rebuilt in place while open still
-  runs" (macOS), which fails with release 132's loader. Launch cost, provisional (on battery,
-  Docker quit, 4 rotated rounds of 40): `clang --version` 4.7-4.9 ms with release 132 and with
-  0051 alone, 5.2-5.3 ms with 0054. The copy's lookup is about 40 us (confstr, open, xattr), so
-  the other ~0.4 ms comes from mapping the copy rather than the program; not yet explained.
-- Programs carry the new ape-m1.c, so everything is linked again; LLVM's code is unchanged
-  (VOUCH=profile).
+  runs" (macOS), which fails with release 132's loader. Launch cost (AC power, Docker quit, 6
+  rotated rounds of 100): `clang --version` median 4.07 ms with 0054, 4.10 ms with 0051 alone,
+  4.01 ms with release 132. Measured inside the loader (main to the jump, 30 runs each): 0051
+  211 us, 0054 244 us, of which the copy's lookup is 54 us; mapping from the copy is no slower.
+  A version that asked confstr() for the directory took 1.2 ms more per launch.
+- Programs carry the new ape-m1.c, so everything is linked again; LLVM's code is unchanged and
+  the profile's key has no libc input, so no vouch: pipeline 201302 (pushed without one) built
+  llvm again and trained nothing.
