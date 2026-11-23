@@ -2533,3 +2533,71 @@ README once the build is stable.
   against the cosmopolitan source; not run locally (no Windows here), the simulator's Windows CI
   jobs test it. Pipeline 201138 reuses the stored LLVM (VOUCH=llvm): clang does not depend on
   it, only programs linked with the new libcosmo.a do.
+
+## Fork children spun forever on macOS 26: the loader mapped over malloc (2026-11-23)
+
+- Found with the simulator's CI: `cosmocc (macos-26, bash)` hung in every run since release 126
+  (ctest's applet.build, 3600 s): a CMake test link's clang driver had a child at 100% CPU that
+  never left `fork()`, `sample`: `fork` → `libSystem_atfork_child` → `_objc_atfork_child` →
+  `_xzm_free` → `_platform_memset`. Not a regression in 126: release 124 hung 1 of 2 diagnostic
+  runs. macos-15 and xcode-27 (macOS 27) are arm64 runners too and never hung.
+- Cause, measured on the runners (throwaway branch `diag-macos26-forkhang` of the simulator;
+  journal and raw captures in `../tmp/macos26-fork-hang/`, FINDINGS.md):
+  - The arm64 macOS loader (`ape/ape-m1.c`, which has mapped this way since its first version,
+    1422e96b4, 2023-05; 4.0.2 and master 6d26dd25c have the same file) is a Mach-O program, so
+    libSystem initializes before it maps the APE program, and it maps every segment with
+    `MAP_FIXED` at the linked address (0x800000000 on aarch64, from 78d3b86ec "Fix Android
+    support"). 0035 only changed how the text is filled.
+  - macOS 26's xzone malloc reserves 24 GiB at a random place (seen 0x42e000000-0xe76000000),
+    covering 0x800000000 in ~70% of launches, and puts two 4 MiB segments inside. In 8 of 1000
+    launches of the 110 MiB LLVM image the program replaced a live segment (15.8.2: malloc at
+    0x11c800000-0x15c000000; 27.0.1: 0x7182000000-0x7d78000000; 0 of 1000 each).
+  - That segment holds objc's @synchronized records (SyncData), made by libSystem's own
+    initializer (`_libxpc_initializer` → `_xpc_collect_images` → +initialize →
+    `_objc_sync_enter_kind`; 11 on 26, 10 on 27). Every fork child frees them in
+    `_objc_atfork_child`; xzm's zero-on-free memset writes them, now in program text: a
+    permission fault (lldb: EXC_BAD_ACCESS code=2, esr 0x9200004f, the node's "next" read as two
+    arm64 instructions of clang). Cosmo's fork() blocks every signal around libSystem's fork()
+    (it holds all libc locks), and XNU does not force a blocked synchronous signal as Linux does:
+    it retries the store forever (19.4 s system, 2.9 s user, 16.9 M faults in 24 s).
+  - Proven both ways: a loader that re-runs instead of replacing live memory: 3/3 qbuilds and
+    2400 links clean; one that re-runs until it does replace a malloc segment: 30/30 links hung
+    (30/30 `clang --version` fine: no fork, no symptom). Natural rate: 8 hangs in 1200 links.
+  - A second hazard of the same mistake: malloc does not remap inside its reservation, it uses
+    it; a mapping put there received 704-3960 malloc'd blocks and was overwritten (5/5 runs).
+- Not taken:
+  - A loader segment that claims the range at exec (zero cost, closes both): each kernel has its
+    own rules. 15.8.2 kills any image with a hole (detached segment, or `__TEXT` above
+    0x100000000); 26.7.2 kills any image reaching its shared region (0x180000000-0x300000000);
+    27 accepts both and moves its shared cache. No single layout covers 15 and 26, and a wrong
+    one kills every APE program at exec.
+  - PIE programs: cosmocc refuses -fpie (jart/cosmopolitan#1126); 36 libc uses of image
+    addresses, and relocated pointers would make shared pages private. Another fixed base:
+    whack-a-mole across releases (and below 512 GiB for 39-bit Linux).
+  - Unblocking SIGSEGV/SIGBUS in fork(): fork() holds every libc lock; the root cause is fixed.
+  - Steering malloc with environment variables: none turns xzone off (`MallocSecureAllocator=0`,
+    `MallocSpaceEfficient=1` even give the 24 GiB reservation on 27).
+- patches/cosmopolitan/0051: before mapping an ET_EXEC program, ape-m1.c checks each segment's
+  range (`mach_vm_region_recurse`); free is unmapped or the inaccessible tail of a submap (27's
+  shared region). Otherwise it runs itself again (its `executable_path`, the original argv and
+  envp, plus `_APE_RETRY=n`, which it strips again with the apple[] strings moving down), and
+  stops after 100 with "the program's addresses are in use". Then it claims the ranges with
+  PROT_NONE before mapping. Local tests (forced conflicts): argv, environment, open fds, the
+  `ape -` and `prog.ape` forms as before.
+  - Inside a submap the walk goes on from the range's start: the kernel answers with the
+    submap's start (0x180000000), and a first version walked every shared-cache mapping up to
+    0x800000000 on 27, 18 ms per launch instead of 4.5. Now 0051 and the stock loader both take
+    4.9-5.3 ms for `clang --version` on 27.2.1 (2 × 100, alternating). A test build that maps a
+    page into clang's text or bss range first stops with "the program's addresses are in use"
+    after 100 re-runs (370 ms); one outside the range runs.
+  - macOS 26.7.2: 2/2 qbuilds and 2400 links clean; 2.2 re-runs per launch (1076 in 500 launches);
+    `clang --version` 4-9 ms → 8-19 ms. 15.8.2 and 27.0.1: 0 re-runs.
+  - Reproducer (`../tmp/diag-macos26/diag/forkhang.c`: 256 MiB of constant data, one fork, a 3 s
+    wait) built with upstream cosmocc 4.0.2 on macOS 26: 3/300 launches hung with its own loader,
+    2/300 with master's ape-m1.c, 0/300 with 0051; built with upstream's nightly cosmocc (run
+    45113273419, master 6d26dd25c; its artifact stores symlinks as files, which
+    `diag/relink-artifact.sh` restores): 5/600 with its own loader, 0/300 with 0051; macOS 15
+    and 27: 0/200.
+  - Not tested: macOS 11-14 (GitHub no longer has arm64 runners for them: "macos-14-arm64 is not
+    supported"). Expected to behave like 15 (xzone malloc's placement is what 26 changed), not
+    measured; the new code uses only Mach calls that macOS 11 has.
