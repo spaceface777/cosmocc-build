@@ -7,9 +7,9 @@ aarch64 tiny-mode link: .zip then became allocated at address 0, below the
 image, and ld.lld failed with "output file too large". ld.bfd keeps it
 non-allocated either way.
 
---- a/ape/aarch64.lds	2026-11-19 23:51:25
-+++ b/ape/aarch64.lds	2026-11-19 23:51:25
-@@ -279,7 +279,10 @@
+--- a/ape/aarch64.lds
++++ b/ape/aarch64.lds
+@@ -293,7 +293,10 @@
    .ARM.attributes     0 : { KEEP(*(.ARM.attributes)) KEEP(*(.gnu.attributes)) }
    .note.gnu.arm.ident 0 : { KEEP(*(.note.gnu.arm.ident)) }
  
@@ -21,8 +21,8 @@ non-allocated either way.
      KEEP(*(.zip.file))
      __zip_cdir_start = .;
      KEEP(*(.zip.cdir))
---- a/ape/ape.lds	2026-11-19 23:51:25
-+++ b/ape/ape.lds	2026-11-19 23:51:25
+--- a/ape/ape.lds
++++ b/ape/ape.lds
 @@ -543,7 +543,10 @@
    .gnu.attributes    0 : { KEEP(*(.gnu.attributes)) }
    .GCC.command.line  0 : { *(.GCC.command.line) }

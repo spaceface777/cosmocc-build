@@ -1,19 +1,10 @@
-Subject: Give constant data its own read-only segment on aarch64
+Subject: Separate AArch64 load segments and preserve TLS
 
-ape/aarch64.lds has no PHDRS, so both GNU ld and lld put .rodata, .notice and .eh_frame_hdr in
-the same PT_LOAD as the code: constant data was executable (a function pointer into a const
-array ran it, on Linux and macOS), and on Apple Silicon the loader hashed and signed it as code.
-ape.lds already separates them (Rom PT_LOAD FLAGS(PF_R)). Use the same three segments: code
-(with the headers) RX, constant data R, variables RW. The variables start at .eh_frame, after
-the DATA_SEGMENT_ALIGN that is already there, because GNU ld makes cosmo's .eh_frame writable
-and placed it there before; lld moves it from the code segment. With PHDRS the linkers create
-no PT_TLS of their own, and lld then refuses thread-local symbols ("has an STT_TLS symbol but
-doesn't have a PT_TLS segment"), so .tdata and .tbss also go in a PT_TLS, as in ape.lds. With
-GNU ld (cosmocc nightly) the RW and TLS segments are unchanged and the old RX segment is split
-in two. Tested with both linkers, and with ThinLTO: C++ exceptions unwind, thread-local
-variables keep their initial values in the main thread and in new threads, jumping into
-constant data faults (SIGSEGV on Linux aarch64, SIGBUS on macOS through both loaders), writes
-to it fault as before.
+Give AArch64 APEs separate RX, R, and RW load segments. Keep the writable
+boundary page-aligned and explicitly declare PT_TLS because linkers do not
+infer it when PHDRS is present. Check program headers with readelf -l, then
+run a TLS initializer in the main thread and a new thread. Exercise GNU ld
+and lld.
 
 --- a/ape/aarch64.lds
 +++ b/ape/aarch64.lds
@@ -25,7 +16,7 @@ to it fault as before.
  #include "libc/sysv/consts/prot.h"
  #include "libc/thread/tls.h"
  
-@@ -12,13 +13,26 @@ OUTPUT_FORMAT("elf64-littleaarch64",
+@@ -12,13 +13,26 @@
                "elf64-bigaarch64",
                "elf64-littleaarch64")
  
@@ -53,7 +44,7 @@ to it fault as before.
    .note.gnu.build-id : { *(.note.gnu.build-id) }
    .hash              : { *(.hash) }
    .gnu.hash          : { *(.gnu.hash) }
-@@ -93,7 +107,7 @@ SECTIONS {
+@@ -93,7 +107,7 @@
      *(.rodata .rodata.* .gnu.linkonce.r.*)
      *(.ubsan.types)
      *(.ubsan.data)
@@ -62,7 +53,7 @@ to it fault as before.
  
    .notice : {
      __notices = .;
-@@ -135,7 +149,7 @@ SECTIONS {
+@@ -135,7 +149,7 @@
      KEEP(*(.eh_frame))
      *(.eh_frame.*)
      __eh_frame_end = .;
@@ -71,7 +62,15 @@ to it fault as before.
  
    .gnu_extab : ONLY_IF_RW {
      *(.gnu_extab)
-@@ -157,14 +171,14 @@ SECTIONS {
+@@ -149,19 +163,22 @@
+     *(.exception_ranges*)
+   }
+ 
++  /* the read-only sections before this, such as .eh_frame, end ld.lld's
++     read-only segment: start the writable one on a page of its own */
++  . = ALIGN(CONSTANT(MAXPAGESIZE));
+   .tdata : {
+     _tdata_start = .;
      __tdata_start = .;
      *(.tdata .tdata.* .gnu.linkonce.td.*)
      _tdata_end = .;
@@ -88,7 +87,7 @@ to it fault as before.
  
    .init_array : {
      __init_array_start = .;
-@@ -174,7 +188,7 @@ SECTIONS {
+@@ -171,7 +188,7 @@
      KEEP(*(.init_array))
      KEEP(*(.ctors))
      __init_array_end = .;
