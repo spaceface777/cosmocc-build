@@ -1023,13 +1023,14 @@ README once the build is stable.
   Cosmo's `execve()` (`sys_execve_fallback`) tries `/usr/local/bin/ape` (Apple Silicon) or
   `/usr/bin/ape`, then `.ape-1.10` in `$TMPDIR`, `$HOME` and `.`, then runs `/bin/sh prog`, i.e.
   the prologue. `HOME` and `TMPDIR` are read once at startup. The version comes from
-  `ape/ape.h` (1.10 at the pinned revision; `APE_VERSION` in `cosmocc-env.c` must follow it).
+  `ape/ape.h` (1.10 at the pinned revision, 1.11 with patches/cosmopolitan/0052; `APE_VERSION`
+  in `cosmocc-env.c` must follow it). The measurements below were made with 1.10.
 - So the installer's `bin/ape` (a relative link to the host's loader) satisfies both: on the
   activated `PATH` the prologue finds it, and `execve()`'s `/bin/sh` fallback reaches the prologue.
   Measured on an M-series Mac, 21 starts from the bundle's dash: 0.40 s with only `bin/ape`,
   0.26 s with `~/.ape-1.10`, 0.20 s with `$TMPDIR/.ape-1.10`, about 7 ms more per start through the
-  shell. The installer therefore also copies the loader to `~/.ape-1.10` if absent, never
-  replacing one (any 1.10 loader works), records that in the stamp, and skips it with
+  shell. The installer therefore also copies the loader to `~/.ape-<version>` if absent, never
+  replacing one (any loader of that version works), records that in the stamp, and skips it with
   `--no-home-loader`. On macOS `TMPDIR` is always set, so the prologue never reads `~/.ape-1.10`:
   activation starts `cosmocc-env.exe` through `bin/ape` explicitly.
 - Tested on macOS 27.2.1 (Apple Silicon) with a fresh `HOME` and `TMPDIR`, and with
@@ -2601,3 +2602,9 @@ README once the build is stable.
   - Not tested: macOS 11-14 (GitHub no longer has arm64 runners for them: "macos-14-arm64 is not
     supported"). Expected to behave like 15 (xzone malloc's placement is what 26 changed), not
     measured; the new code uses only Mach calls that macOS 11 has.
+- patches/cosmopolitan/0052: APE Loader v1.11 (`ape/ape.h`, the silicon loader's banner,
+  `apeuninstall.sh`, the cosmocc README), as upstream's 81949f038 minted 1.10: a cached
+  `.ape-1.10` would otherwise keep old programs and new ones on the unfixed loader forever.
+  `dist/cosmocc-env.c`'s `APE_VERSION`, `dist/test.sh` and README follow. `dist/ape-arm64.macho`
+  rebuilt from the patched ape-m1.c (`dist/ape-arm64.sh --update`, Apple clang 21.0.0,
+  reproducible; banner "silicon 1.11").

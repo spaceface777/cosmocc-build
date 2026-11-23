@@ -192,7 +192,7 @@ The archive holds regular files only. The installer creates the command aliases 
 programs, and on Windows a `<name>.exe` for each program in `bin/` and `posix/bin/`. On Unix
 they are relative symbolic links, on Windows hard links, or copies where the file system has
 no hard links. The installer also installs the host's APE loader as `bin/ape` and, if absent,
-as `~/.ape-1.10` (Unix). A second run repairs an installation; another version replaces it.
+as `~/.ape-1.11` (Unix). A second run repairs an installation; another version replaces it.
 
 Activation only sets environment variables. After it, the bundle's commands run from the
 host's own shell:

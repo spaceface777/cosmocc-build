@@ -31,7 +31,7 @@
 
 #define MANIFEST     "share/cosmocc/aliases"
 #define STAMP        "share/cosmocc/installed"
-#define APE_VERSION  "1.10"      // the loader name that cosmo's execve() tries (ape/ape.h)
+#define APE_VERSION  "1.11"      // the loader name that cosmo's execve() tries (ape/ape.h)
 #define DEFAULT_MODE "prepend"   // interactive PATH policy; CI passes --path=replace
 
 // The environment that activation changes. A variable is set to the bundle root, to the

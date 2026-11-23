@@ -44,10 +44,10 @@ else
     clean sh "$DIST/install.sh" --archive "$archive" --dir "$I"
 fi
 check "aliases match the manifest" clean "$I/bin/ape" "$I/bin/cosmocc-env.exe" check
-check "loader installed as ~/.ape-1.10" test -x "$W/home/.ape-1.10"
+check "loader installed as ~/.ape-1.11" test -x "$W/home/.ape-1.11"
 check "no files left in TMPDIR" sh -c "[ -z \"\$(ls -A '$W/tmp')\" ]"
 check "second run" clean sh "$DIST/install.sh" --archive "$archive" --dir "$I"
-check "second run keeps ~/.ape-1.10" grep -q 'home_loader.*kept' "$I/share/cosmocc/installed"
+check "second run keeps ~/.ape-1.11" grep -q 'home_loader.*kept' "$I/share/cosmocc/installed"
 check "no staging directories left" sh -c "[ \"\$(ls '$W/My Tools')\" = cosmocc ]"
 
 # An unrelated directory is never replaced.
@@ -182,12 +182,12 @@ check "#!/usr/bin/env scripts with bundle interpreters" clean bash -c '
   . "$1/activate"; printf "#!/usr/bin/env bash\necho \$BASH_VERSION\n" >"$2/envbash"; chmod +x "$2/envbash"
   case $("$2/envbash") in 5.*) ;; *) exit 1 ;; esac' sh "$I" "$W/work"
 
-# Cosmo callers without ~/.ape-1.10: execve() falls back to sh, which finds ape on PATH.
-mv "$W/home/.ape-1.10" "$W/home/.ape-1.10.away"
-check "cosmo callers without ~/.ape-1.10" clean bash -c '
-  . "$1/activate"; sh -c "make --version" >/dev/null && [ ! -e "$HOME/.ape-1.10" ] &&
-  [ ! -e "$TMPDIR/.ape-1.10" ]' sh "$I"
-mv "$W/home/.ape-1.10.away" "$W/home/.ape-1.10"
+# Cosmo callers without ~/.ape-1.11: execve() falls back to sh, which finds ape on PATH.
+mv "$W/home/.ape-1.11" "$W/home/.ape-1.11.away"
+check "cosmo callers without ~/.ape-1.11" clean bash -c '
+  . "$1/activate"; sh -c "make --version" >/dev/null && [ ! -e "$HOME/.ape-1.11" ] &&
+  [ ! -e "$TMPDIR/.ape-1.11" ]' sh "$I"
+mv "$W/home/.ape-1.11.away" "$W/home/.ape-1.11"
 
 # Relocation: the aliases are relative.
 chmod u+w "$W/My Tools"
