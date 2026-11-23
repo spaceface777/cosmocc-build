@@ -11,7 +11,7 @@ unmodified xz sources.
 
 Keep one logical change per patch. Fold follow-up corrections into the patch they repair.
 Keep unrelated fixes separate even when they touch the same file. Preserve the series order
-where it makes dependencies clear. Gaps in the numbers are intentional.
+where it makes dependencies clear. Number each series consecutively from `0001`.
 
 Use a subject, a short account of the failure and fix, and a unified diff without
 timestamps. Preserve attribution for borrowed code. If a patch only serves the

@@ -1,7 +1,7 @@
 Subject: Quote the APE magic in apelink also without Windows or bare metal
 
 For a support vector with neither Windows nor bare metal (e.g. -V linux+mac,
-as the arm64 packages have since 0033), apelink began the file with the
+as the arm64 packages have since 0030), apelink began the file with the
 unquoted "jartsr=" and no DOS stub. The APE loaders (ape/loader.c,
 ape/ape-m1.c) and the binfmt_misc registration only recognize "jartsr='", so
 they never read the shell script's ELF headers: every such program failed

@@ -296,7 +296,7 @@ libc_src() {
 # tz_zoneinfo: cosmopolitan's zone files, which programs embed as /zip/usr/share/zoneinfo, are a
 # subset of the IANA data. Compile the pinned tzdata with its own release's zic, built by
 # the bootstrap compiler, install every zone and link, and list them all for cosmo's build
-# (patches/cosmopolitan/0023): third_party/tz/zoneinfo.mk embeds them, and zoneinfo.inc yoinks
+# (patches/cosmopolitan/0021): third_party/tz/zoneinfo.mk embeds them, and zoneinfo.inc yoinks
 # them into every program that uses localtime().
 tz_zoneinfo() {
   src tzcode tzdata
@@ -324,7 +324,7 @@ tz_zoneinfo() {
 
 # libc_mode <toolchain> <dest> <mode> [fixupobj]: build one library mode ("" = default) and
 # install it into <dest>/$ARCH-linux-cosmo/lib/<mode>. The toolchain's fixupobj has the
-# x86-64 IFUNC relocation fix for lld (patches/cosmopolitan/0027).
+# x86-64 IFUNC relocation fix for lld (patches/cosmopolitan/0025).
 libc_mode() {
   m=$ARCH${3:+-$3}
   f="libc/crt/crt.o libc/crt/crtfastmath.o third_party/libcxx/libcxx.a"

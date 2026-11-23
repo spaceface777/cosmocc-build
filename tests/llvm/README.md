@@ -23,10 +23,10 @@ Each case passed after rebuilding the affected tool with only its patch on that 
 
 | Patch | Unmodified result |
 |---|---|
-| 0009 | `has non-ABS relocation R_X86_64_PC32` |
-| 0012 | The output section group lacks COMDAT. |
-| 0013 | lld reports its internal symbol and string tables as orphans. |
-| 0014 | `symbol not found: second` |
+| 0008 | `has non-ABS relocation R_X86_64_PC32` |
+| 0011 | The output section group lacks COMDAT. |
+| 0012 | lld reports its internal symbol and string tables as orphans. |
+| 0013 | `symbol not found: second` |
 
 Build the ELF linker and objcopy in a clean llvm-project checkout:
 
@@ -44,18 +44,18 @@ other commands in `elf.sh`. Repeat after applying each patch on its own.
 | Patch | Check |
 |---|---|
 | 0001 | Build LLVM on Cosmopolitan. Invoke Clang through a symlink and check `-print-resource-dir`. The resource directory must be relative to the real bundle. |
-| 0003 | Run `target.sh` to exercise run-time constants in static initializers and switch labels. |
-| 0004 | The target queries in [driver.sh](../driver.sh) must print the Cosmopolitan triples. |
-| 0005 | Run `target.sh`. AArch64 must use `x28` for the thread pointer. |
-| 0006 | Run `target.sh`. x86-64 must call a TLS helper for the thread pointer. |
-| 0007 | Run [driver.sh](../driver.sh) for APE links, library modes, options, and sysroot paths. |
-| 0008 | Run the per-architecture `cc` and `c++` aliases in [driver.sh](../driver.sh). |
-| 0009 | Run `elf.sh reloc`. |
-| 0010 | Run the profile merge in the package smoke test with the multicall `llvm-profdata`. |
-| 0011 | Run an instrumented APE from the package smoke test. The profile runtime must write its raw profile. |
-| 0012 | Run `elf.sh comdat` or the included upstream lit test. |
-| 0013 | Run `elf.sh orphans`. |
-| 0014 | Run `elf.sh provide`. |
-| 0015 | On Apple Silicon, compile a macro-heavy C translation unit with `-g`. Compare code generation for `SourceManager::getFileIDLocal` and measure compile time across repeated runs. |
-| 0016 | Run both source-based coverage in the package smoke test and the gcov case in [driver.sh](../driver.sh). |
-| 0017 | Run the `--coverage` program in [driver.sh](../driver.sh). Its constructors and main must run, and it must produce a `.gcda`. |
+| 0002 | Run `target.sh` to exercise run-time constants in static initializers and switch labels. |
+| 0003 | The target queries in [driver.sh](../driver.sh) must print the Cosmopolitan triples. |
+| 0004 | Run `target.sh`. AArch64 must use `x28` for the thread pointer. |
+| 0005 | Run `target.sh`. x86-64 must call a TLS helper for the thread pointer. |
+| 0006 | Run [driver.sh](../driver.sh) for APE links, library modes, options, and sysroot paths. |
+| 0007 | Run the per-architecture `cc` and `c++` aliases in [driver.sh](../driver.sh). |
+| 0008 | Run `elf.sh reloc`. |
+| 0009 | Run the profile merge in the package smoke test with the multicall `llvm-profdata`. |
+| 0010 | Run an instrumented APE from the package smoke test. The profile runtime must write its raw profile. |
+| 0011 | Run `elf.sh comdat` or the included upstream lit test. |
+| 0012 | Run `elf.sh orphans`. |
+| 0013 | Run `elf.sh provide`. |
+| 0014 | On Apple Silicon, compile a macro-heavy C translation unit with `-g`. Compare code generation for `SourceManager::getFileIDLocal` and measure compile time across repeated runs. |
+| 0015 | Run both source-based coverage in the package smoke test and the gcov case in [driver.sh](../driver.sh). |
+| 0016 | Run the `--coverage` program in [driver.sh](../driver.sh). Its constructors and main must run, and it must produce a `.gcda`. |

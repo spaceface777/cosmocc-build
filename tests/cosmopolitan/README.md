@@ -30,51 +30,51 @@ Use GCC from cosmocc 4.0.2 and the three libc builds in
 | 0001 | Build a libc++ template signature using `std::decay_t<T>` with GCC 16. GCC must emit a symbol for the specialization. |
 | 0002 | Run `getdelim-unbuffered.c` with unbuffered stdin. |
 | 0003 | Link a GCC profiling program with libgcov. Run it and check that it writes a nonempty `.gcda`. The compatibility wrapper needs a libgcov installation. |
-| 0005 | Run `readdir-xnu.c` on OpenZFS. |
-| 0007 | On Linux, set `COSMO_DLOPEN_HELPER` to a prebuilt helper and remove the host compiler from PATH. Load a shared library and call one function. |
-| 0008 | Build a libc++ function with GCC at `-O0`. Inspect disassembly for a call when the ordinary inline fallback applies. |
-| 0009 | Run `exec-exit.c` directly from native PowerShell. |
-| 0010 | Run the same program with `exec` from native PowerShell. |
-| 0011 | Activate with `--path=replace` and build a program as in the Unix installer and POSIX smoke tests. |
-| 0012 | Run the native loader fallback checks in [dist/test.sh](../../dist/test.sh). Use a clean home and an activated bundle. |
-| 0013 | Run the included `mmap_test.c` private file offset case on Windows. |
-| 0014 | On Windows, reserve an unmanaged range with `VirtualAlloc` at the allocator's preferred address. An unhinted `mmap` must succeed below the conflict. |
-| 0015 | On Windows, use `CreateProcessW` with a quoted `C:/...` executable name as the first command-line word. The child must see the POSIX path in `argv[0]`. |
-| 0016 | Run `shebang_test.c` on Windows with no physical `/bin`. |
-| 0017 | Run the orphan writable section case in [driver.sh](../driver.sh). Both driver paths must pass `pecheck`. |
-| 0018 | Run the POSIX path argument case in `shebang_test.c` on Windows. |
-| 0019 | Run the missing parent directory case in `shebang_test.c` on Windows. |
-| 0020 | Run the Windows path checks in [CMake](../cmake/README.md), including the system drive. |
-| 0021 | Run `spawn_test.c` on Windows. The children must run their file actions and propagate exit status. |
-| 0022 | Run `zipos-unlink.c` with the zip fixture in its header. |
-| 0023 | Run `zoneinfo.c` against the generated zone list. |
-| 0024 | Run the quoted compiler command-line case in [driver.sh](../driver.sh) on Windows. |
-| 0025 | Run `environ_test.c` on Windows. |
-| 0026 | Run `connect_test.c` on Windows. The loopback connection must succeed. |
-| 0027 | Assemble `fixupobj-ifunc.s` for x86-64 ELF. Run fixupobj and use `llvm-readelf -r` to check that the call changes from `R_X86_64_PC32` to `R_X86_64_PLT32`. |
-| 0029 | Use `llvm-readelf -lW` on the AArch64 ThinLTO TLS case in [driver.sh](../driver.sh). Expect RX, R, and RW loads and a `TLS` segment. |
-| 0030 | Run `rosetta-threads.c` under Rosetta. |
-| 0031 | Run the ThinLTO APE link in [driver.sh](../driver.sh). apelink must locate the entry symbols and the result must run. |
-| 0032 | Inspect the address of the x86-64 ELF's `.data` start with `llvm-readelf -SW`. Its address must be divisible by 64. |
-| 0033 | Check the release host matrix. AArch64 links produce Linux and macOS APEs. The Windows PE image is x86-64. |
-| 0034 | Run `thread-stack.c`. |
-| 0035 | Run `apple-private-copy.sh COMPILER LOADER` on Apple Silicon. It checks the private copy and reruns a program after an in-place rewrite. |
-| 0036 | Run the arm64-only APE case in [driver.sh](../driver.sh). Expect the APE prologue and a runnable program. |
-| 0037 | Link the tiny-mode program in [driver.sh](../driver.sh). Its `.zip` section must lack `SHF_ALLOC` even when empty. |
-| 0038 | Compile `wchar-minimums.c` with the distribution Clang and libc headers. |
-| 0039 | Stress the nsync mutex handoff with concurrent unlock, reacquire, and destroy. A valid handoff must neither hang nor access a retired mutex. Scheduling affects reproduction. |
-| 0040 | On Linux, run `thread-stack-mapping.c`. The middle of the new thread's stack must be mapped even before the thread touches it. |
-| 0041 | Run `closefrom-xnu.c` with a high open-file limit. Compare time and descriptor results. |
-| 0042 | Run `utimensat-xnu.c`. |
-| 0044 | On Linux, stress a moving `mremap` while other threads map freed addresses. Run `mremap-shrink.c` for the in-place case. Both cases must permit reuse of the old range. |
-| 0045 | On Linux, run `main-stack-range.c` across several startup layouts. The reported stack range must contain a local variable. |
-| 0046 | Inspect a packaged executable with `zipinfo -v`. Its assets must use the stored method when linked with `apelink -0`. |
-| 0047 | Run `uname-aarch64.c` on Apple Silicon. |
-| 0048 | Link a tiny program with an empty `.zip` through apelink. Use the tiny-mode case in [driver.sh](../driver.sh). |
-| 0049 | Run `getauxval-pagesz.c`. |
-| 0050 | Run `clock-nanosleep-windows.c` on native Windows. |
-| 0051 | On macOS 26 Apple Silicon, compile `ape-fork.c` as a fixed-address APE. Run it under the loader. Repeat within a short time budget because different layouts can hide the collision. |
-| 0052 | Run the versioned-loader install and fallback checks in [dist/test.sh](../../dist/test.sh). |
+| 0004 | Run `readdir-xnu.c` on OpenZFS. |
+| 0005 | On Linux, set `COSMO_DLOPEN_HELPER` to a prebuilt helper and remove the host compiler from PATH. Load a shared library and call one function. |
+| 0006 | Build a libc++ function with GCC at `-O0`. Inspect disassembly for a call when the ordinary inline fallback applies. |
+| 0007 | Run `exec-exit.c` directly from native PowerShell. |
+| 0008 | Run the same program with `exec` from native PowerShell. |
+| 0009 | Activate with `--path=replace` and build a program as in the Unix installer and POSIX smoke tests. |
+| 0010 | Run the native loader fallback checks in [dist/test.sh](../../dist/test.sh). Use a clean home and an activated bundle. |
+| 0011 | Run the included `mmap_test.c` private file offset case on Windows. |
+| 0012 | On Windows, reserve an unmanaged range with `VirtualAlloc` at the allocator's preferred address. An unhinted `mmap` must succeed below the conflict. |
+| 0013 | On Windows, use `CreateProcessW` with a quoted `C:/...` executable name as the first command-line word. The child must see the POSIX path in `argv[0]`. |
+| 0014 | Run `shebang_test.c` on Windows with no physical `/bin`. |
+| 0015 | Run the orphan writable section case in [driver.sh](../driver.sh). Both driver paths must pass `pecheck`. |
+| 0016 | Run the POSIX path argument case in `shebang_test.c` on Windows. |
+| 0017 | Run the missing parent directory case in `shebang_test.c` on Windows. |
+| 0018 | Run the Windows path checks in [CMake](../cmake/README.md), including the system drive. |
+| 0019 | Run `spawn_test.c` on Windows. The children must run their file actions and propagate exit status. |
+| 0020 | Run `zipos-unlink.c` with the zip fixture in its header. |
+| 0021 | Run `zoneinfo.c` against the generated zone list. |
+| 0022 | Run the quoted compiler command-line case in [driver.sh](../driver.sh) on Windows. |
+| 0023 | Run `environ_test.c` on Windows. |
+| 0024 | Run `connect_test.c` on Windows. The loopback connection must succeed. |
+| 0025 | Assemble `fixupobj-ifunc.s` for x86-64 ELF. Run fixupobj and use `llvm-readelf -r` to check that the call changes from `R_X86_64_PC32` to `R_X86_64_PLT32`. |
+| 0026 | Use `llvm-readelf -lW` on the AArch64 ThinLTO TLS case in [driver.sh](../driver.sh). Expect RX, R, and RW loads and a `TLS` segment. |
+| 0027 | Run `rosetta-threads.c` under Rosetta. |
+| 0028 | Run the ThinLTO APE link in [driver.sh](../driver.sh). apelink must locate the entry symbols and the result must run. |
+| 0029 | Inspect the address of the x86-64 ELF's `.data` start with `llvm-readelf -SW`. Its address must be divisible by 64. |
+| 0030 | Check the release host matrix. AArch64 links produce Linux and macOS APEs. The Windows PE image is x86-64. |
+| 0031 | Run `thread-stack.c`. |
+| 0032 | Run `apple-private-copy.sh COMPILER LOADER` on Apple Silicon. It checks the private copy and reruns a program after an in-place rewrite. |
+| 0033 | Run the arm64-only APE case in [driver.sh](../driver.sh). Expect the APE prologue and a runnable program. |
+| 0034 | Link the tiny-mode program in [driver.sh](../driver.sh). Its `.zip` section must lack `SHF_ALLOC` even when empty. |
+| 0035 | Compile `wchar-minimums.c` with the distribution Clang and libc headers. |
+| 0036 | Stress the nsync mutex handoff with concurrent unlock, reacquire, and destroy. A valid handoff must neither hang nor access a retired mutex. Scheduling affects reproduction. |
+| 0037 | On Linux, run `thread-stack-mapping.c`. The middle of the new thread's stack must be mapped even before the thread touches it. |
+| 0038 | Run `closefrom-xnu.c` with a high open-file limit. Compare time and descriptor results. |
+| 0039 | Run `utimensat-xnu.c`. |
+| 0040 | On Linux, stress a moving `mremap` while other threads map freed addresses. Run `mremap-shrink.c` for the in-place case. Both cases must permit reuse of the old range. |
+| 0041 | On Linux, run `main-stack-range.c` across several startup layouts. The reported stack range must contain a local variable. |
+| 0042 | Inspect a packaged executable with `zipinfo -v`. Its assets must use the stored method when linked with `apelink -0`. |
+| 0043 | Run `uname-aarch64.c` on Apple Silicon. |
+| 0044 | Link a tiny program with an empty `.zip` through apelink. Use the tiny-mode case in [driver.sh](../driver.sh). |
+| 0045 | Run `getauxval-pagesz.c`. |
+| 0046 | Run `clock-nanosleep-windows.c` on native Windows. |
+| 0047 | On macOS 26 Apple Silicon, compile `ape-fork.c` as a fixed-address APE. Run it under the loader. Repeat within a short time budget because different layouts can hide the collision. |
+| 0048 | Run the versioned-loader install and fallback checks in [dist/test.sh](../../dist/test.sh). |
 
 ## Verified upstream matrix
 

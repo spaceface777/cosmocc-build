@@ -368,7 +368,7 @@ package_native() {
 
   find "$OUT" -type f | sort | while read -r f; do
     if is_slice "$f"; then
-      # the systems that the libc supports (patches/cosmopolitan/0033): no Windows on arm64
+      # the systems that the libc supports (patches/cosmopolitan/0030): no Windows on arm64
       if [ "$ARCH" = aarch64 ]; then
         set -- -V linux+mac -l "$OUT/bin/ape-$ARCH.elf" -M "$OUT/bin/ape-m1.c"
       else
