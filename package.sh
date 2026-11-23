@@ -177,7 +177,8 @@ EOF
   # Cut the executable's own zip off first: its entries are the library zip's first ones now, and
   # zipcopy appends. Left in place it was dead weight (830 KB in release 2026.11.21-110's fat
   # python, 2.75 MB once stored). A new file, not a truncation: loaders before
-  # patches/cosmopolitan/0043 kill an APE that changed in place after it ran (on OpenZFS).
+  # patches/cosmopolitan/0054 kill an APE that changed in place after it ran, if anything else
+  # had it open (on macOS).
   python3 -I -c '
 import os, shutil, sys, zipfile
 p = sys.argv[1]

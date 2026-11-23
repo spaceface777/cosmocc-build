@@ -193,6 +193,8 @@ programs, and on Windows a `<name>.exe` for each program in `bin/` and `posix/bi
 they are relative symbolic links, on Windows hard links, or copies where the file system has
 no hard links. The installer also installs the host's APE loader as `bin/ape` and, if absent,
 as `~/.ape-1.11` (Unix). A second run repairs an installation; another version replaces it.
+On Apple silicon the loader runs each program from a private copy in `$TMPDIR` (a free clone
+on APFS, else a copy), so that rebuilding a program in place can't get its next run killed.
 
 Activation only sets environment variables. After it, the bundle's commands run from the
 host's own shell:

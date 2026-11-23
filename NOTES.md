@@ -1875,6 +1875,10 @@ README once the build is stable.
   copied on such file systems; so is one signed by the 0035 loader, until the kernel drops it.
   Tested with the prebuilt loader: rewritten in place on OpenZFS, killed before and runs now; on
   APFS no xattr, as before; a fresh `bin/llvm` copy on OpenZFS still maps (2.6 MB footprint).
+  **Wrong premise, superseded by 0054** (2026-11-23): no file system drops signatures on a
+  write. macOS keeps enforcing them while anything else has the file open, on APFS too; the
+  difference here was Docker's file sharing holding files under `/Volumes/Shared`. See
+  "Programs rebuilt in place were killed" below.
 - Installing a new loader means replacing every copy that a lookup can reach first: the
   installer's `bin/ape` (shells, through `PATH`), and for programs that cosmo programs start
   (make, ninja, cmake: `execve()`'s fallback) `/usr/local/bin/ape`, then `$TMPDIR/.ape-1.10`, then
@@ -2624,3 +2628,62 @@ README once the build is stable.
   `../tmp/macos26-fork-hang/probe-src/tlstest.cc` (initialized and zero thread-locals, main
   thread and a new one) passes with lld, lld ThinLTO and GNU ld, on macOS through both loaders
   and on Linux; with GNU ld the RW and TLS segments are identical to the stock script's.
+
+## Programs rebuilt in place were killed: macOS enforces a signature until the file's last user goes (2026-11-23)
+
+- Symptom: an APE that the loader had run, then rewritten in place (same inode: `cat new >prog`,
+  `cp`, a linker writing its output in place) was SIGKILLed on its next run ("Code Signature
+  Invalid", namespace CODESIGNING, "Invalid Page"); first seen with `apelink -o` on
+  `/Volumes/Shared` (see 0043 above), which pinned it on OpenZFS. It isn't OpenZFS.
+- Cause, from macOS 27.2.1's kernelcache (26B131; the fileset keeps symbol tables for the kernel
+  and AMFI) and xnu-12377 source:
+  - AMFI's `mpo_vnode_notify_open` is `if (acc_flags & FWRITE) csvnode_invalidate_flags(vp);`
+    (`_vnode_notify_open`, its stub resolving to the kernel's `_csvnode_invalidate_flags`): a
+    write-open only marks the vnode's signatures invalid (clears CS_VALID, sets UI_CSBLOBINVALID).
+  - XNU frees marked signatures only at the vnode's last release (`vnode_rele_ext` /
+    `vnode_put_locked` -> `ubc_cs_free_and_vnode_unlock`).
+  - Until then they are still used: `cs_validate_hash` walks all blobs and checks no flag, and
+    the VM object stays `code_signed`, so every user fault on the file is validated whatever the
+    protection (`vm_fault_cs_need_validation`), and a tainted page is a violation by itself
+    (`vm_fault_cs_check_violation`): read-only mappings of changed pages are killed too.
+  - `F_ADDSIGS` silently skips (returns 0) when a blob already covers `fs_file_start`.
+- So it depends only on whether anything else holds the file when it is written. Measured with
+  `../tmp/macos26-fork-hang/zfssig/zsig.c` (one step per argument), the same on OpenZFS, APFS
+  and HFS+: open for writing and close, nothing written: signature dropped; `truncate(2)` (no
+  open): kept; writer's fd still open: kept and valid; another fd open anywhere (`exec 3<f`):
+  kept, readers killed 3/3; a dying child's mapping: kept 40-80% (a race); a write through a
+  shared mapping: readers killed. Docker Desktop's file sharing keeps every file the Linux VM has
+  looked up open in `com.apple.Virtualization.VirtualMachine`, and this repository's parent is
+  the container's `/w`: one `stat` in the container, then a rewrite on macOS, killed readers 4/4,
+  still after 5 s (0/2 without the `stat`). That is why it looked like OpenZFS.
+- Reproducer (APFS, release 2026.11.23-132): `cp v1 p; ./p; exec 3<p; cat v2 >p; ./p` with v1
+  and v2 the same program but one string: killed 5/5, 0/5 without `exec 3<p`. Upstream's loader
+  never signs, so this is a defect of 0035 (and 0043 didn't fix it), not upstream's.
+- Not taken: signing only on APFS and HFS+ (they keep signatures just the same); checking the
+  signature's file before mapping (no check sees a marked blob; other programs mapping the file
+  die too); not signing at all (back to 25 ms starts and private code). Reporting it to Apple
+  changes nothing here: every shipped macOS behaves this way.
+- `patches/cosmopolitan/0054`: the loader never signs or maps the program's file, but a private
+  copy that nothing else writes: `$TMPDIR/.ape-1.11-copy-<dev>-<ino>`, an APFS clone
+  (`fclonefileat`, free) or else a copy (`fcopyfile`), made under a temporary name and renamed
+  into place only if the program's stat didn't change meanwhile. The xattr `com.cosmo.ape.copy`
+  holds the program's size, mtime and ctime; when they differ, a new copy replaces it. No
+  cleanup code: macOS empties `$TMPDIR` at boot and of files older than three days (dirhelper),
+  after which the next run makes the copy again (free on APFS; `bin/llvm` from OpenZFS, 291 MB,
+  3.5 s). Quarantined programs get no copy (the quarantine must stay visible) and are copied into
+  memory, as is everything when no copy can be made. Chrome solves its variant the same way
+  (`chrome/browser/mac/code_sign_clone_manager.mm`: a clone of the app so that a staged update
+  doesn't invalidate the running browser's signature). A first version kept copies in the cache
+  directory with its own cleanup (path records, ages, sparse copies; branch
+  `backup/0054-cache-dir`): three times the code for what `$TMPDIR` already does.
+- Tested (macOS 27.2.1, the 0054 loader and the rebuilt `dist/ape-arm64.macho`): the reproducer
+  runs 5/5, also through an APE's own prologue; 16 concurrent first runs share one copy, no
+  temporaries left; a rebuilt program's copy is replaced; quarantine falls back; envcheck's argv,
+  environment and descriptors are identical; peak footprint unchanged (5.6 MB; 119 MB with the
+  code copied into memory). `dist/test.sh` gained "a program rebuilt in place while open still
+  runs" (macOS), which fails with release 132's loader. Launch cost, provisional (on battery,
+  Docker quit, 4 rotated rounds of 40): `clang --version` 4.7-4.9 ms with release 132 and with
+  0051 alone, 5.2-5.3 ms with 0054. The copy's lookup is about 40 us (confstr, open, xattr), so
+  the other ~0.4 ms comes from mapping the copy rather than the program; not yet explained.
+- Programs carry the new ape-m1.c, so everything is linked again; LLVM's code is unchanged
+  (VOUCH=profile).

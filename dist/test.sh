@@ -203,6 +203,12 @@ mv "$W/Moved Tools" "$W/tools"
 K="$W/tools/cosmocc"
 check "build with the activated bundle" clean bash -c '
   cd "$2" && . "$1/activate" && cosmocc -o hello hello.c && ./hello' sh "$K" "$W/work"
+# macOS keeps enforcing a code signature made for a file's old contents for as long as anything
+# else has the file open, so with a loader that signed the program itself, a program rebuilt in
+# place was killed on its next run (patches/cosmopolitan/0054: the loader signs a private copy).
+[ -n "$macos" ] && check "a program rebuilt in place while open still runs" clean bash -c '
+  cd "$2" && . "$1/activate" && sed s/hello/HELLO/ hello.c >hello2.c && cosmocc -o hello2 hello2.c &&
+  cp hello inplace && ./inplace && exec 3<inplace && cat hello2 >inplace && ./inplace' sh "$K" "$W/work"
 # Two shells at once, each building.
 for n in 1 2; do
   mkdir -p "$W/work/$n"
