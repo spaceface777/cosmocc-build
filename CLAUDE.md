@@ -34,11 +34,23 @@ changing code; read the actual source and host state rather than trusting older 
   `logs/<job>/attempt-N.log`, appended to `logs/current.log`, one summary line out),
   `batch.sh`, `verify.sh`, `devtc.sh <dir>` (a seed toolchain with this libc; `PGO_LLVM=` swaps
   `bin/llvm`), `pgotest.sh`, `bench.sh` + `bench/analyze.py`. Use them, and add new ones there.
-- Scratch work goes in fixed directories under `../tmp/<topic>/`. Never `rm -rf` a variable or
-  mktemp path in an ad-hoc command; overwrite or leave files instead.
+- Scratch work goes in fixed directories under `../tmp/<topic>/` (macOS) or `/o/<topic>` (the
+  volume). Never `rm -rf` a variable or mktemp path in an ad-hoc command; delete literal paths.
 - Before measuring anything natively on the Mac: quit Docker Desktop entirely (its VM starves
   the 16 GB machine) and run on AC power. Interleave the variants in rotating order over several
   rounds, report medians with their spread, and check the outputs are identical.
+
+## Disk space
+- Disk is scarce on both the Mac (`/Volumes/Shared`) and Docker's VM disk (the `cosmo-o`
+  volume, the container's `/tmp`). Check `df` before large work.
+- Don't copy toolchains, releases or source trees per experiment: use one shared location
+  (`/o/src`, `/o/dl`, one installed release per version) and point scripts at it. Make a copy
+  only when the experiment must modify it.
+- Every scratch directory you create gets a `README.scratch` first: date, session, purpose,
+  what in it is a result worth keeping, and what can be regenerated (and how).
+- When you're done with a scratch directory, ask the user, e.g. "I'm done with
+  `../tmp/foo` (2.3 GB, last modified …): delete it, keeping `results.csv`?". Delete only
+  after a yes. Keep scripts, logs and results that NOTES.md or CLANG-PORT.md cite.
 
 ## Boundaries
 - CI runs on shared university runners: don't change runner or pod settings; keep jobs,
