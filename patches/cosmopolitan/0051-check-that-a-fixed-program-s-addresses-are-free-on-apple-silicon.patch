@@ -1,24 +1,15 @@
 Subject: Check that a fixed program's addresses are free on Apple Silicon
 
-The arm64 macOS loader is a normal Mach-O program, so libSystem initializes before it maps
-the APE program, and it maps every segment with MAP_FIXED, which silently replaces whatever
-is already there. Since macOS 26, libmalloc (xzone malloc) reserves 24 GiB of address space
-at a random place that usually covers 0x800000000, where cosmo programs are linked, and puts
-its first segments inside. In about 0.8% of launches of a 110 MiB clang the program's image
-replaced a live malloc segment holding objc's @synchronized records, which libSystem's own
-initializer allocates: every fork() child frees them in _objc_atfork_child, free() clears
-them, the write hits read-only program text, and since fork() blocks all signals XNU retries
-it forever (a CMake configure hung in its test links). Where the image lands in the empty
-part of the reservation (about 70% of launches), malloc later hands out blocks inside the
-program's memory. Neither shows on macOS 15 (malloc below 0x160000000) or 27 (above
-0x7000000000), where only the reserved tail of the shared region is there. So check each
-segment's range first; if it holds anything but that tail, run the loader again with the same
-arguments, which gives the system a new random layout, and give up after 100 tries. Then claim
-the ranges with PROT_NONE before mapping, as the ET_DYN path already reserves its range.
+The Apple Silicon loader uses MAP_FIXED for ET_EXEC. On macOS 26, ASLR can
+put malloc reservations at the program's link address. An unchecked mapping
+can replace live allocations and leave fork children stuck in libSystem.
+Inspect each range, restart with a new layout when blocked, and claim the
+ranges before loading. Use the macOS 26 fork workload from the original
+investigation to check launches across layouts.
 
 --- a/ape/ape-m1.c
 +++ b/ape/ape-m1.c
-@@ -30,6 +30,8 @@
+@@ -31,6 +31,8 @@
  #include <fcntl.h>
  #include <libkern/OSCacheControl.h>
  #include <limits.h>
@@ -27,7 +18,7 @@ the ranges with PROT_NONE before mapping, as the ET_DYN path already reserves it
  #include <pthread.h>
  #include <semaphore.h>
  #include <signal.h>
-@@ -740,6 +742,107 @@ static int MapSigned(int fd, void *addr, unsigned long size, int prot,
+@@ -756,6 +758,107 @@
    return 0;
  }
  
@@ -135,15 +126,15 @@ the ranges with PROT_NONE before mapping, as the ET_DYN path already reserves it
  __attribute__((__noreturn__)) static void Spawn(const char *exe, int fd,
                                                  long *sp, struct ElfEhdr *e,
                                                  struct ElfPhdr *p,
-@@ -821,6 +924,7 @@ __attribute__((__noreturn__)) static void Spawn(const char *exe, int fd,
+@@ -838,6 +941,7 @@
      }
    } else {
      dynbase = 0;
 +    ClaimFixed(exe, fd, e, p);
    }
  
-   /* load elf */
-@@ -1148,6 +1252,11 @@ int main(int argc, char **argv, char **envp) {
+   /* the file to map the program from (see OpenCopy) */
+@@ -1172,6 +1276,11 @@
    M->lib.sysctlbyname = sys_sysctlbyname;
    M->lib.sysctlnametomib = sys_sysctlnametomib;
  
@@ -155,7 +146,7 @@ the ranges with PROT_NONE before mapping, as the ET_DYN path already reserves it
    /* getenv("_") is close enough to at_execfn */
    execfn = 0;
    for (i = 0; envp[i]; ++i) {
-@@ -1156,6 +1265,7 @@ int main(int argc, char **argv, char **envp) {
+@@ -1180,6 +1289,7 @@
      }
    }
    prog = GetEnv(envp + i + 1, "executable_path");

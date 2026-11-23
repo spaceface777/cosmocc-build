@@ -1,15 +1,12 @@
 Subject: Mint APE Loader v1.11
 
-APE programs run through a loader cached as $TMPDIR/.ape-<version> (or ~/.ape-<version>), and
-the shell prologue extracts or compiles a new one only when none exists, so a fixed loader never
-reaches a machine that already has one of the same version. The arm64 macOS loader now checks
-that a fixed program's addresses are free (0051) and maps program code from the file (0035), so
-give it a new version, as 81949f038 did for 1.10: programs built from here on use and install
-.ape-1.11, older programs keep using .ape-1.10, and apeuninstall.sh removes both.
+The APE prologue and installer cache loaders by version. Bump the version to
+pick up the Apple Silicon fixed-address and private-copy changes. Keep 1.10
+in the uninstaller alongside 1.11.
 
 --- a/ape/ape-m1.c
 +++ b/ape/ape-m1.c
-@@ -1316,7 +1316,7 @@ int main(int argc, char **argv, char **envp) {
+@@ -1340,7 +1340,7 @@
      Emit("usage: ape   PROG [ARGV1,ARGV2,...]\n"
           "       ape - PROG [ARGV0,ARGV1,...]\n"
           "         PROG.ape [ARGV1,ARGV2,...]\n"
@@ -31,7 +28,7 @@ give it a new version, as 81949f038 did for 1.10: programs built from here on us
  
 --- a/ape/apeuninstall.sh
 +++ b/ape/apeuninstall.sh
-@@ -59,7 +59,8 @@ for x in .ape \
+@@ -59,7 +59,8 @@
           .ape-1.7 \
           .ape-1.8 \
           .ape-1.9 \
@@ -43,7 +40,7 @@ give it a new version, as 81949f038 did for 1.10: programs built from here on us
       /tmp/$x \
 --- a/tool/cosmocc/README.md
 +++ b/tool/cosmocc/README.md
-@@ -136,7 +136,7 @@ On Apple Silicon, `aarch64-unknown-cosmo-cc` produces ELF binaries. If
+@@ -136,7 +136,7 @@
  you build a hello world program, then you need to say `ape ./hello`. If
  you don't have an `ape` command then run `cc -o ape bin/ape-m1.c` which
  should be moved to `/usr/local/bin/ape`. Your APE interpreter might
