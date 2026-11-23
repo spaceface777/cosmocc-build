@@ -1,0 +1,19 @@
+Subject: Recognize Windows alias names in xz
+
+Strip the last backslash-delimited directory before alias dispatch. Otherwise
+xz.exe can try to decompress when a directory in its path contains xzcat.
+See tests/xz/README.md.
+
+--- a/src/xz/args.c
++++ b/src/xz/args.c
+@@ -781,6 +781,10 @@
+ 		else
+ 			++name;
+ 
++		const char *backslash = strrchr(name, '\\');
++		if (backslash != NULL)
++			name = backslash + 1;
++
+ 		// NOTE: It's possible that name[0] is now '\0' if argv[0]
+ 		// is weird, but it doesn't matter here.
+ 

@@ -4,21 +4,15 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
 USES="xz"
+cli_patch=$ROOT/patches/xz/cli/0001-recognize-windows-alias-names.patch
+KEY_FILES=$cli_patch
 
 build() {
   src xz
 
   # Patch the CLI in a private source tree. bsdtar shares the upstream xz pin.
   cp -a "$SRC/xz" "$D/xz"
-  patch -d "$D/xz" -p1 <<'PATCH'
---- a/src/xz/args.c
-+++ b/src/xz/args.c
-@@ -783,0 +784,4 @@
-+		const char *backslash = strrchr(name, '\\');
-+		if (backslash != NULL)
-+			name = backslash + 1;
-+
-PATCH
+  patch -d "$D/xz" -p1 <"$cli_patch"
   configure_ xz "$D/xz" --disable-shared --disable-nls --disable-sandbox \
     --disable-doc --disable-scripts
   make
