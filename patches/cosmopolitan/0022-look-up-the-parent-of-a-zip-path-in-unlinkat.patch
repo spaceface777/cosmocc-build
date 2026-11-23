@@ -1,5 +1,10 @@
 Subject: Look up the parent of a /zip path in unlinkat, as Linux does
 
+For a ZipOS path, look up the parent before returning the read-only error. A
+missing parent gives ENOENT, a non-directory parent gives ENOTDIR, and an
+existing directory gives EROFS. See tests/cosmopolitan/zipos-unlink.c for the
+fixture and expected errors.
+
 --- a/libc/calls/unlinkat.c
 +++ b/libc/calls/unlinkat.c
 @@ -17,6 +17,7 @@

@@ -1,5 +1,9 @@
 Subject: Report a missing program directory as ENOENT on Windows
 
+The Windows probe that opens a child executable can report ENOTDIR for a
+missing parent directory. Apply the same path-aware error translation as the
+subsequent CreateProcess call so that a missing component gives ENOENT.
+
 --- a/libc/calls/ntspawn.c
 +++ b/libc/calls/ntspawn.c
 @@ -130,7 +130,7 @@

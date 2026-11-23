@@ -1,14 +1,9 @@
 Subject: Keep COMDAT groups whose signature was local in llvm-objcopy
 
-llvm-objcopy drops GRP_COMDAT from every group whose signature symbol is
-local when it writes the object, assuming that --localize-symbol or the
-like made it so. GNU as makes the signature of a group that no symbol names
-a local symbol: Cosmopolitan's DLL imports (ape/idata.internal.h) put each
-DLL's import descriptor in a group named after the DLL. Any rewrite of a
-C library object (objcopy is llvm-objcopy in the packages) then made those
-descriptors plain groups, which linkers keep one copy of per object: a fat
-APE had 85 kernel32 & co. descriptors and failed pecheck and Wine. Only drop
-the flag when this run made the signature local.
+Keep GRP_COMDAT when the input signature was already local. GNU as uses
+local signatures for some groups and linkers still need to deduplicate them.
+Preserve the existing behavior for a signature made local by this
+invocation. The included ELF/group.test covers both cases.
 
 diff --git a/llvm/lib/ObjCopy/ELF/ELFObject.cpp b/llvm/lib/ObjCopy/ELF/ELFObject.cpp
 index 641966a86..75522ffec 100644

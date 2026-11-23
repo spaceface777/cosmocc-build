@@ -1,14 +1,10 @@
 Subject: Keep SourceManager::getFileIDLocal's binary search a branch
 
-Clang compiles the search's "LessIndex or GreaterIndex" step into conditional selects (csel on
-AArch64), which makes each probe's load depend on the previous probe's: every probe waits for
-memory. GCC, which built our earlier clang, keeps the branch, and the processor predicts it and
-starts the next probe's load speculatively. The table has an entry per macro expansion, over a
-million (4.9 MB) for a Zephyr C file, and -g looks a location up for every expression: 132
-million probes per compile against 17 million without -g. With clang's selects, such a compile
-spent 487 ms of its IR generation on debug information, against 314 ms with GCC's build; with
-the branch, 283 ms, and the whole compile took 1.22 s instead of 1.45 s (M1, macOS, the PGO
-build). An empty asm statement in one arm keeps any pass from speculating it into a select.
+Clang's conditional selects in SourceManager::getFileIDLocal serialize the
+loads in its binary search. Keep a branch so the CPU can start a predicted
+probe early. On an M1, one PGO-built Clang compiled a large Zephyr C file
+with -g in 1.22 s instead of 1.45 s. The workaround uses empty inline
+assembly.
 
 --- a/clang/lib/Basic/SourceManager.cpp
 +++ b/clang/lib/Basic/SourceManager.cpp

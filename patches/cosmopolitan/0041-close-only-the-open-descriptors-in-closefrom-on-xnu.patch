@@ -1,11 +1,11 @@
 Subject: Close only the open descriptors in closefrom() on XNU
 
-XNU has neither closefrom() nor close_range(), so closefrom() closed every number below
-RLIMIT_NOFILE, which a macOS login shell sets to 1048576: 140 ms per call. CPython calls it in
-every child it starts (_posixsubprocess, patches/python/0002), so each subprocess took 140 ms to
-start on macOS instead of 2 ms, and qbuild's 29 spawns per firmware link cost 4 s. List /dev/fd
-instead, as Apple's libc does, with system calls and a stack buffer, since a vfork() child calls
-it; fall back to the loop if /dev/fd can't be read.
+XNU closefrom scans every number below RLIMIT_NOFILE. Spawn-heavy programs
+pay for closed descriptors too. Enumerate /dev/fd and close only live
+descriptors in range.
+
+Requires the XNU getdirentries64 change. See tests/cosmopolitan/closefrom-
+xnu.c.
 
 --- a/libc/calls/closefrom.c
 +++ b/libc/calls/closefrom.c

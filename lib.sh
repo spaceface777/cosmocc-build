@@ -21,13 +21,8 @@ if [ "${BUILDER:-}" = boot ]; then
   LLVM_BUILDER=${LLVM_BUILDER-$O/$ARCH/tools/llvm-boot}
 fi
 
-# Tool executables use -Os with cosmo's normal libc, not tiny mode's, so that they have --strace,
-# and with patchable function entries, which the driver leaves out at -Os, so that they have
-# --ftrace (NOTES.md, "Tools with --strace and --ftrace"). Shipped runtime libraries use their
-# own per-mode flags; default mode keeps -g.
-# Debug information stays uncompressed (GCC compresses it by default, clang doesn't): xz packs
-# raw DWARF far better than per-section zlib (NOTES.md, "Uncompressed debug information"). The
-# libc build (cosmo) and every tool build get it.
+# The default libc and patchable function entries support --strace and --ftrace.
+# Keep DWARF uncompressed so xz can compress it across the archive.
 GZFLAGS=-gz=none
 case $ARCH in
   x86_64) TOOLFLAGS="-Os -fpatchable-function-entry=18,16 $GZFLAGS" ;;
@@ -105,7 +100,7 @@ key() (
 # $SETUP, if set), unless it was already built from identical inputs (see key). KEY_ONLY=1
 # writes <dir>/.key and builds nothing (ci.sh plans the pipeline with it). With $WEAK, the hash
 # of the output's weak inputs, the key is <hard>-<weak>: ci.sh can then find a stored output that
-# differs from this one in its weak inputs alone (NOTES.md, "One pipeline: the seed builds LLVM")
+# differs from this one only in weak inputs (NOTES.md, "CI and releases").
 job() {
   P=$1
   shift
@@ -146,13 +141,8 @@ is_ape() {
   esac
 }
 
-# seed_toolchain <dir>: the tool jobs' compiler in <dir>: the pinned seed release for $ARCH
-# (sources.txt, seed-$ARCH: a native package of an earlier release, never pruned; NOTES.md, "The
-# pinned seed release"), with this pipeline's libc, headers and cosmo tools ($LIBC) in place of
-# its own, and with $COMPILER, if set, as its compiler. Its aliases come from its installer, as on
-# any install. Its programs become native ELF executables (assimilate), which execve() runs
-# without binfmt_misc: posix_spawn(), as ninja and cmake use it, doesn't fall back to sh for an
-# APE's shell script the way execvp() does.
+# Overlay this build's libc, headers and native tools on the pinned seed. Convert
+# APE helpers to ELF so Linux posix_spawn works without binfmt_misc.
 seed_toolchain() {
   src seed-$ARCH
   rm -rf "$1"
@@ -176,7 +166,7 @@ seed_toolchain() {
       cp -a "$COMPILER/lib/clang-runtimes" "$1/lib/"
     fi
   fi
-  # a development override (../tmp/clang-port/devtc.sh): another bin/llvm alone
+  # Optional override for just the LLVM multicall binary.
   if [ -n "${PGO_LLVM:-}" ]; then
     cp -f "$PGO_LLVM" "$1/bin/llvm"
   fi
@@ -198,15 +188,8 @@ seed_toolchain() {
   clang_intrinsics "$1"
 }
 
-# seed_cpp_wrappers <seed>: the seed's clang driver (patches/llvm/0007) includes
-# libc/integral/normalize.inc under -E, -M and -MM too, which upstream's cosmocross leaves out
-# ($INTENT = cpp). Its c.inc's typedefs then end up in preprocessor output that build systems
-# read as text: gnulib's configure pasted them into every compile command as warning flags
-# (make, and every gnulib tool), dash's mkbuiltins made builtins of them. Until a seed has the
-# driver fix, <seed>'s $ARCH-unknown-cosmo-cc and -c++ are wrappers that preprocess the way
-# cosmocross did: -nostdlibinc (no normalize.inc, and none of the bundle's include directories)
-# with those directories given back. Clang still runs under its own name (libexec/cosmo-cpp/),
-# which picks its target and mode, and finds its root through the link.
+# Keep typedefs from normalize.inc out of preprocessor-only configure probes.
+# Invoke Clang through the original target name to retain its target and mode.
 seed_cpp_wrappers() {
   mkdir -p "$1/libexec/cosmo-cpp"
   for n in cc:"" c++:'-isystem "$r/include/third_party/libcxx" '; do
@@ -311,7 +294,7 @@ libc_src() {
 }
 
 # tz_zoneinfo: cosmopolitan's zone files, which programs embed as /zip/usr/share/zoneinfo, are a
-# subset of tzdata 2022 (NOTES.md). Compile the pinned tzdata with its own release's zic, built by
+# subset of the IANA data. Compile the pinned tzdata with its own release's zic, built by
 # the bootstrap compiler, install every zone and link, and list them all for cosmo's build
 # (patches/cosmopolitan/0023): third_party/tz/zoneinfo.mk embeds them, and zoneinfo.inc yoinks
 # them into every program that uses localtime().

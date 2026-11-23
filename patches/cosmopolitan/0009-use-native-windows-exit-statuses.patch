@@ -1,5 +1,8 @@
 Subject: Use native Windows process exit statuses
 
+Pass the program's Windows exit code to the native parent. Keep wait-style
+encoding where a Cosmopolitan parent needs to report POSIX wait status.
+
 diff --git a/libc/calls/ftruncate-nt.c b/libc/calls/ftruncate-nt.c
 index 35db6e2..a961a78 100644
 --- a/libc/calls/ftruncate-nt.c

@@ -1,5 +1,9 @@
 Subject: Keep the system drive letter in Unix paths on Windows
 
+Keep the system drive letter when converting a Windows path to POSIX form.
+The distribution uses /D/... for every drive so build tools see a consistent
+absolute spelling.
+
 --- a/libc/calls/mkunixpath.c
 +++ b/libc/calls/mkunixpath.c
 @@ -68,21 +68,14 @@

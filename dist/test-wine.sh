@@ -3,7 +3,7 @@
 # fallback, conflicts, relocation) and of activate.bat, under Wine on Linux x86-64. <bundle>
 # is an uninstalled bundle (bin/cosmocc-env.exe and share/cosmocc/aliases); a reduced one with
 # the manifest's lines for missing targets removed is enough. Set WINEPREFIX as needed.
-# No pipes in the cosmo sh commands: under Wine 10 they can hang (see NOTES).
+# Avoid pipes in the bundle shell under Wine 10. The reader can hang at EOF.
 set -u
 bundle=$(cd "$1" && pwd)
 cd "$2" || exit
@@ -80,7 +80,7 @@ r="$PWD/inst-link/Moved Tools/cosmocc"
 rm -f "$r/posix/bin/cat"; echo unrelated >"$r/posix/bin/cat"
 out=$(timeout 60 wine "$r/bin/cosmocc-env.exe" install 2>&1); rc=$?
 [ $rc != 0 ] && [ "$(cat "$r/posix/bin/cat")" = unrelated ] && ok "conflict stops install: $(printf "%s\n" "$out" | head -1 | tr -d '\r')" || bad "conflict"
-# git over HTTPS, the bundle's curl (NOTES.md, "git's curl on Windows"), if this bundle has git.
+# Exercise the bundled Git and curl over HTTPS when Git is installed.
 # Not seen to pass: under Wine through Rosetta on a Mac, git dies starting a thread, and cosmo's
 # resolver finds no DNS server there.
 r="$PWD/inst-link/Moved Tools/cosmocc"

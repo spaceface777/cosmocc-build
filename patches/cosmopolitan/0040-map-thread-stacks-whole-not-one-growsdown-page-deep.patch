@@ -1,12 +1,8 @@
 Subject: Map thread stacks whole, not one MAP_GROWSDOWN page deep
 
-slackmap() reserved a thread stack in the memory tracker but mapped only its top page, with
-MAP_GROWSDOWN, trusting that nothing would be mapped beneath it. Mappings that bypass the
-tracker do: dlmalloc's rseq slabs, mmap(0) from code that calls the kernel directly. The kernel
-puts them in the stack's unmapped range, and then refuses to grow the stack within its guard gap
-(1 MiB): threads crashed with a few pages of stack, in function prologues. lld's ThinLTO backend
-and parallel workers did in about 1 of 400 links in an arm64 container. Use the plain mapping
-for every stack: Linux commits only the pages a thread touches.
+On Linux, a one-page MAP_GROWSDOWN mapping can collide with another
+allocation as a thread's stack grows. Map the usable stack at creation and
+keep the guard page.
 
 --- a/libc/intrin/stack.c
 +++ b/libc/intrin/stack.c

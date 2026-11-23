@@ -1,5 +1,10 @@
 Subject: Read unbuffered input in getdelim
 
+On a stream set to _IONBF, getdelim reads with a zero-length buffer and
+returns EOF despite available input. Read through fgetc_unlocked when the
+stream has no buffer. In tests/cosmopolitan/getdelim-unbuffered.c, input x:y
+must return the two-byte record x:.
+
 diff --git a/libc/stdio/getdelim_unlocked.c b/libc/stdio/getdelim_unlocked.c
 index ed67351..f1c8dac 100644
 --- a/libc/stdio/getdelim_unlocked.c

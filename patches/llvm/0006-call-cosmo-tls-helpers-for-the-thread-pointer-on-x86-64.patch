@@ -1,13 +1,9 @@
 Subject: Call Cosmopolitan's TLS helpers for the thread pointer on x86-64
 
-Only Linux and the BSDs let a program set %fs. As patches/gcc/0003 does for GCC, a
-cosmo function with indirect TLS segment references and no red zone gets its thread
-pointer from call __get_tls_<reg>, which preserves every other register but the flags:
-COSMO_GET_TLS64, a pseudo that defines one register and clobbers EFLAGS. This replaces
-tlscc, which rewrote assembly text, and covers LTO code generation, which it never saw.
-
-__builtin_thread_pointer() (llvm.thread.pointer) gets the same call: CPython's mimalloc
-takes its thread id from it, and a raw %fs:0 read faulted on macOS and Windows.
+Lower indirect x86-64 Cosmopolitan TLS references to calls to
+__get_tls_<reg>. The helper preserves other registers and clobbers flags.
+Apply the same lowering to llvm.thread.pointer, including LTO. Reading %fs:0
+directly faulted on macOS and Windows.
 
 diff --git a/llvm/lib/Target/X86/X86ISelLowering.cpp b/llvm/lib/Target/X86/X86ISelLowering.cpp
 index 8dfd800..b56b05e 100644

@@ -1,8 +1,6 @@
 #!/bin/sh
-# pgo.sh <command>: train the PGO profile of this architecture's LLVM (NOTES.md, "LLVM's PGO
-# profile"), which the llvm job (tools/llvm.sh) builds with. CI (ci.sh) runs each command in its
-# own job when the profile's key isn't stored, the workloads in parallel; `pgo.sh train` runs them
-# all here, one after another, and then builds LLVM with the profile.
+# Train LLVM on this architecture. CI runs workloads in parallel when it needs
+# a new profile. pgo.sh train runs them in order and builds LLVM with the result.
 #
 #   pgo.sh instr                the instrumented LLVM: $O/$ARCH/tools/llvm-instr (tools/llvm.sh
 #                               with LLVM_PGO_GENERATE)

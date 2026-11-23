@@ -1,14 +1,8 @@
 Subject: Build llvm-profdata into the multicall program
 
-clang's profile-guided optimization reads indexed profiles, which only
-llvm-profdata makes from the raw profiles that instrumented programs write.
-A driver build builds only the tools that generate a driver entry point.
-llvm-profdata keeps its options in its own subcommands (merge, show, overlap,
-order), so they share the multicall program's option registry with clang's and
-lld's without clashing. The driver's own main() sets up what InitLLVM did, and it
-links LLVMDebuginfod itself, as for llvm-objdump. Its -debug-file-directory, which only merge
-uses, is scoped to merge like its -debuginfod: unscoped, it clashed with llvm-cov's option
-of the same name (0016) when both are in one program.
+Add llvm-profdata to the LLVM multicall driver so the distribution can index
+profiles. Scope -debug-file-directory to merge, its only user, to avoid a
+duplicate registration with llvm-cov.
 
 diff --git a/llvm/tools/llvm-profdata/CMakeLists.txt b/llvm/tools/llvm-profdata/CMakeLists.txt
 index e5aa858f3..165be9a2e 100644

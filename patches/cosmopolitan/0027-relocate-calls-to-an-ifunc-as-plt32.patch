@@ -4,8 +4,8 @@ lld gives an ifunc a separate got slot when it also has a direct (pc32)
 reference, which gas makes of a call to a local ifunc. The slot that
 GenerateIfuncInit() fills is then not the one the plt entry jumps through.
 
---- a/tool/build/fixupobj.c	2026-11-19 01:07:19
-+++ b/tool/build/fixupobj.c	2026-11-19 01:07:19
+--- a/tool/build/fixupobj.c
++++ b/tool/build/fixupobj.c
 @@ -391,6 +391,45 @@
    eocd = foot;
  }

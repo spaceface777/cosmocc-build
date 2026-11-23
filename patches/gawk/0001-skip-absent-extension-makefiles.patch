@@ -1,5 +1,8 @@
 Subject: Skip extension Makefiles that configure did not create
 
+Configure can omit extension Makefiles. Skip absent files when making the
+substitutions so a disabled extension does not stop the build.
+
 --- a/configure
 +++ b/configure
 @@ -15052,0 +15053 @@

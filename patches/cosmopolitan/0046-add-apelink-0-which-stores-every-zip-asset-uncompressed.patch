@@ -1,16 +1,8 @@
 Subject: Add apelink -0, which stores every zip asset uncompressed
 
-apelink writes the symbol tables DEFLATE-compressed and copies the zip assets of its inputs as
-they are, which zipobj deflates (the libc's time zone data, .cosmo, a program's own files). A
-distribution that compresses whole files then gets them through DEFLATE first: xz or zstd can't
-compress DEFLATE's output any further, nor find the same asset in two programs (each copy of the
-time zone data, deflated file by file). cosmocc-build's release, measured: the symbol tables were
-22.6 MB of the fat archive's 215 MB as deflated assets, and 9.5 MB as xz'd raw tables.
-
--0 stores the symbol table, and gives each deflated input asset a stored copy (the same name,
-extra fields, crc and size, the content inflated and checked against them) before the duplicate
-check, so the two slices' identical assets still become one. The zip file system maps a stored
-asset in place, with nothing to inflate when it's opened. Without -0 nothing changes.
+Add apelink -0 to store zip entries without DEFLATE. The release's outer xz
+archive can compress repeated contents across programs. ZipOS can map stored
+entries directly.
 
 --- a/tool/build/apelink.c
 +++ b/tool/build/apelink.c

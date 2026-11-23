@@ -1,5 +1,10 @@
 Subject: Write the backslashes before a quote into Windows command lines
 
+A run of backslashes immediately before a quote must survive Windows
+command-line parsing. Write 2n+1 backslashes for n literal backslashes
+followed by a literal quote. The quoted compiler defines in tests/driver.sh
+exercise this path.
+
 --- a/libc/calls/mkntcmdline.c
 +++ b/libc/calls/mkntcmdline.c
 @@ -122,9 +122,14 @@

@@ -1,5 +1,8 @@
 Subject: Find the executable with GetProgramExecutableName
 
+Use Cosmopolitan's GetProgramExecutableName for Git's runtime prefix lookup.
+It supplies the executable path across the supported host platforms.
+
 --- a/exec-cmd.c
 +++ b/exec-cmd.c
 @@ -187,6 +187,19 @@

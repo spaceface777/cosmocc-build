@@ -1,5 +1,9 @@
 Subject: Pass /c/ arguments to cosmo children as they are on Windows
 
+Keep /D/... arguments intact when Windows starts another Cosmopolitan
+program. Continue translating suitable paths for native Windows children.
+This preserves the argument spelling that a POSIX child expects.
+
 --- a/libc/calls/mkntcmdline.c
 +++ b/libc/calls/mkntcmdline.c
 @@ -77,6 +77,14 @@

@@ -1,5 +1,8 @@
 Subject: Unixify a forward-slash drive path in argv[0] on Windows
 
+A Windows process can be launched with C:/path in argv[0]. Convert the drive
+spelling on startup even when the separators are already forward slashes.
+
 diff --git a/libc/runtime/winmain.greg.c b/libc/runtime/winmain.greg.c
 index d7b817ca0..db0070502 100644
 --- a/libc/runtime/winmain.greg.c

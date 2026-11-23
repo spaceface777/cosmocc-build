@@ -43,7 +43,7 @@ smoke_posix() (
     [ -s hello.exe.aarch64.elf ]
     ./hello.exe
 
-    # A section after .data made PE images shorter than their headers (NOTES.md).
+    # An orphan section after .data can leave the PE image short.
     printf "__attribute__((section(\"mysec\"), used)) int tab[1] = {1};\n" >orphan.c
     printf "int main(void) { return tab[0] - 1; }\n" >>orphan.c
     "$root/bin/x86_64-unknown-cosmo-cc" -o orphan-x86_64.exe orphan.c
@@ -53,10 +53,7 @@ smoke_posix() (
   ' smoke "$OUT" "$ARCH"
 )
 
-# cmake_https: CMake's HTTPS downloads trust the CA bundle embedded in it, with SSL_CERT_FILE and
-# SSL_CERT_DIR unset, from a directory without a CA bundle, and with an empty SSL_CERT_DIR;
-# SSL_CERT_FILE still overrides it. Release 46's default was a path on the build machine
-# (NOTES.md, "CMake's CA bundle").
+# Test the embedded CMake CA bundle and overrides via SSL_CERT_FILE and SSL_CERT_DIR.
 cmake_https() (
   log "CMake HTTPS downloads ($ARCH)"
   t=$(mktemp -d)
@@ -82,7 +79,7 @@ EOF
 # tracing: one program of each kind (built by tools/*.sh, cosmo's own tools from libc.sh, the
 # posix userland, cosmocc-env.exe) logs its system calls with --strace, and with --ftrace its
 # function calls, by name: the normal libc, patchable function entries and the embedded symbol
-# table (NOTES.md, "Tools with --strace and --ftrace").
+# table.
 tracing() (
   log "--strace and --ftrace ($ARCH)"
   t=$(mktemp -d)
@@ -147,7 +144,7 @@ install_aliases() {
 }
 
 # python_library: move the Python job's library into bin/python's zip, where the interpreter finds
-# it as /zip/lib/python3.15 (NOTES.md). Run it after apelink. In a fat package the library has
+# it as /zip/lib/python3.15. Run it after apelink. In a fat package the library has
 # both slices' _sysconfigdata modules; the rest is the same. The library zip starts with the
 # executable's own entries (the libc's time zone data, .cosmo, the symbol tables), and replaces
 # the executable's zip: one zip, whose central directory zipcopy writes at the end.
@@ -174,11 +171,8 @@ with zipfile.ZipFile(out, "a", zipfile.ZIP_STORED) as z:
             with open(os.path.join(directory, name), "rb") as f:
                 z.writestr(info, f.read(), zipfile.ZIP_STORED)
 EOF
-  # Cut the executable's own zip off first: its entries are the library zip's first ones now, and
-  # zipcopy appends. Left in place it was dead weight (830 KB in release 2026.11.21-110's fat
-  # python, 2.75 MB once stored). A new file, not a truncation: loaders before
-  # patches/cosmopolitan/0054 kill an APE that changed in place after it ran, if anything else
-  # had it open (on macOS).
+  # Remove the old zip before appending the merged one. Replace the executable
+  # atomically so older macOS loaders do not reuse a stale code signature.
   python3 -I -c '
 import os, shutil, sys, zipfile
 p = sys.argv[1]
@@ -242,9 +236,7 @@ case "${1:-}" in
 esac
 
 OUT=$O/cosmocc
-# -0 (patches/cosmopolitan/0046): the programs' zip assets stored, not deflated (the symbol
-# tables, the libc's time zone data), so that the archive's compressor gets them raw, and the zip
-# file system maps them in place (NOTES.md, "Zip assets stored uncompressed")
+# Store zip entries so ZipOS can map them and xz can compress the package as a whole.
 APELINK=$LIBC/bin/apelink
 rm -rf "$OUT"
 
@@ -257,8 +249,7 @@ merge() {
 }
 
 # arch_names <tree>: the per-architecture compiler and binutils names, for clang and the llvm
-# binutils, which find their tool and target by name (tools/llvm.sh; NOTES.md, "Clang and lld
-# instead of GCC and binutils")
+# binutils, which find their tool and target by name.
 arch_names() (
   cd "$1"
   for a in x86_64 aarch64; do
@@ -285,8 +276,7 @@ is_slice() {
   [ ! -L "$1" ] && is_exe "$1"
 }
 
-# Executables ship with apelink's symbol tables, for now: --ftrace and backtraces read them
-# (NOTES.md, "Tools with --strace and --ftrace"). As zip assets, stored (apelink -0), they are
+# Keep the stored symbol tables for --ftrace and backtraces. They are
 # the archive compressor's to compress. The fat package also collects them into
 # symtabs.tar.xz, as symtabs/<file>/symtab.{amd64,arm64}, as when executables shipped without
 # them (-s). The native packages link the same slices, so the archive covers their executables
@@ -426,7 +416,7 @@ fi
 # xz: BCJ filters for both architectures' code (about 7% smaller); one thread, so one block,
 # with a 256 MiB dictionary, which reaches the repeats between programs and between the libc's
 # modes: 7.8% smaller than -T0's 9e (64 MiB, 192 MiB blocks), in about twice the time, 2.7 GB
-# to compress and 264 MB to decompress (NOTES.md, "Release compression"). No memory limit:
+# to compress and 264 MB to decompress. No memory limit:
 # xz would shrink the dictionary to meet one, and the archive would depend on the runner.
 export XZ_OPT="-T1 $filters --lzma2=preset=9,dict=256MiB"
 tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cJf "$O/$archive" cosmocc

@@ -1,5 +1,9 @@
 Subject: Let GCC decide whether to inline libc++ functions
 
+On GCC, the fallback for the libc++ visibility attribute forces inlining
+across call sites. Disable that fallback to let GCC choose ordinary
+inlining.
+
 diff --git a/third_party/libcxx/__config b/third_party/libcxx/__config
 index 527a80c..d93bcfa 100644
 --- a/third_party/libcxx/__config

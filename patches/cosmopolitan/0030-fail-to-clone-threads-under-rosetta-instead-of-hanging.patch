@@ -6,8 +6,11 @@ process even with it. pthread_create() blocks all signals around clone(), so the
 fault spun for ever (100% CPU, SIGTERM ignored). Return ENOTSUP there. Intel
 Macs are unaffected.
 
---- a/libc/runtime/clone.c	2026-11-19 01:46:41
-+++ b/libc/runtime/clone.c	2026-11-19 01:46:41
+Run tests/cosmopolitan/rosetta-threads.c under Rosetta with a five-second
+timeout.
+
+--- a/libc/runtime/clone.c
++++ b/libc/runtime/clone.c
 @@ -190,17 +190,39 @@
                 : "S"(wt->ctid)
                 : "rax", "rcx", "r10", "r11", "memory");

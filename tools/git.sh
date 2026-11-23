@@ -16,9 +16,7 @@ build() {
   dep_openssl
   dep_cacert
 
-  # no CA path from the build host: use OpenSSL's default, the bundle embedded by cacert.o.
-  # No threaded resolver: CMake's curl has none and connects on Windows, this one did not
-  # (NOTES.md, "git's curl on Windows"; untested on Windows).
+  # Use the embedded CA file. Disable curl's threaded resolver for Windows.
   autotools curl --prefix="$D" --disable-shared --with-openssl="$D" --with-zlib="$D" \
     --disable-threaded-resolver \
     --without-ca-bundle --without-ca-path --with-ca-fallback --without-libpsl --without-brotli \

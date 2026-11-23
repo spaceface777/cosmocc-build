@@ -1,12 +1,8 @@
 Subject: Remember the nsync unlock fast path before unlocking, not after
 
-pthread_mutex_unlock() stored pthread_mutex_unlock_nsync in mutex->_unlock after
-nsync_mu_unlock() had released the mutex. Another thread may then lock it, unlock it and
-destroy it, and reuse its memory: LLVM's parallel task groups wait on a mutex and a condition
-variable on the stack, and their worker's late store overwrote a saved register of the waiting
-thread's next calls (lld crashed in about 1 of 200 ThinLTO links, in a later mutex destructor
-with that function's address as its object). Store it while the mutex is still held, as the
-recursive path already does.
+pthread_mutex_unlock can inspect an nsync mutex after ownership has passed
+to a thread that frees or reuses it. Save the wake decision before the
+unlock publishes the new state.
 
 --- a/libc/intrin/pthread_mutex_unlock.c
 +++ b/libc/intrin/pthread_mutex_unlock.c

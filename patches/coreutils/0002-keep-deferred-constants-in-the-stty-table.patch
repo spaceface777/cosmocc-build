@@ -1,5 +1,9 @@
 Subject: Keep deferred constants in the stty table
 
+Cosmopolitan exposes some terminal constants as run-time variables. Allow
+its compiler to initialize the stty mode table at run time instead of
+requiring C constant expressions.
+
 --- a/src/stty.c
 +++ b/src/stty.c
 @@ -383,5 +383,7 @@

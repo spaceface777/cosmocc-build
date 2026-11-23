@@ -1,5 +1,12 @@
 Subject: Wait for execve under a native Windows parent
 
+Under a native Windows parent, execve must wait for the replacement and
+report its exit status. Consult the inherited Cosmopolitan process record to
+decide whether the replacement can transfer parent ownership.
+
+Run tests/cosmopolitan/exec-exit.c with the exec argument from native
+PowerShell.
+
 diff --git a/libc/proc/execve-nt.c b/libc/proc/execve-nt.c
 index 4450105..aca2650 100644
 --- a/libc/proc/execve-nt.c

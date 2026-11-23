@@ -1,5 +1,9 @@
 Subject: Start children with vfork on Cosmopolitan
 
+Use vfork for CPython's subprocess child on Cosmopolitan. Keep the child
+setup restricted until exec or _exit so subprocess can start programs
+without a full fork.
+
 --- a/Modules/_posixsubprocess.c
 +++ b/Modules/_posixsubprocess.c
 @@ -41,8 +41,11 @@

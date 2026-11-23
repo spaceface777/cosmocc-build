@@ -1,5 +1,8 @@
 Subject: Accept Windows separators in the program name
 
+A Windows invocation name can include a backslash path. Extract the basename
+before checking the gzip alias so uncompressing and stdout modes still work.
+
 --- a/gzip.c
 +++ b/gzip.c
 @@ -427,2 +427,6 @@

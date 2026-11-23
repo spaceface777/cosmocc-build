@@ -1,5 +1,8 @@
 Subject: Use libuv's POSIX backend on Cosmopolitan
 
+CMake builds libuv for this distribution's Cosmopolitan libc. Use the POSIX
+backend because libuv's Linux backend requires inotify and eventfd.
+
 --- a/Utilities/cmlibuv/CMakeLists.txt
 +++ b/Utilities/cmlibuv/CMakeLists.txt
 @@ -199,7 +199,19 @@

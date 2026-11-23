@@ -1,22 +1,10 @@
 Subject: Unmark an mremap()ed interval before the kernel can reuse it
 
-kisdangerous() answers from a lock-free bitmap of the pages that the memory manager knows to be
-mapped, and the system call wrappers that check their pointer arguments with it (rename(),
-open(), read(), write(), ...) raise EFAULT for any other address, without making the call.
-munmap() clears an interval's bits under the lock before the kernel frees it. cosmo_mremap()
-cleared the old interval's bits only after mremap() returned, without the lock: by then the
-kernel may have handed those pages to another thread, which marked them alive (mmap() marks
-after its system call, and so do dlmalloc's rseq slabs, mapped with __sys_mmap() for small
-allocations), and the late unmark erased its bits. The memory stayed mapped and in use, but
-every system call given a pointer into it failed with EFAULT. lld's output file name is such a
-small allocation, and lld grows a buffer with realloc(), which dlmalloc does with a moving
-mremap(): its rename() of the finished output then failed now and then with "failed to write
-output '...': Invalid memory address" (x86-64, 3 of 510 world links of the quercus simulator's
-tests; 11 of 680 under strace, which widens the window). So clear the old interval's bits
-before the system call, as munmap() does, mark the result after it, and restore the old bits if
-mremap() fails. An in-place shrink also stops leaving its freed tail marked alive. Tested on
-x86-64 Linux with a program whose thread grows blocks with realloc() while two threads
-rename() small allocations: under strace, 6470 EFAULTs in 8 two-second rounds before, none after.
+A moving mremap can free the old address before libc clears its bookkeeping.
+Another thread can reuse that address and then lose its mapping record.
+Clear the old interval under the lock before the syscall, record the new
+range on success, and restore the old range on failure. This also clears the
+freed tail after an in-place shrink.
 
 --- a/libc/intrin/mmap.c
 +++ b/libc/intrin/mmap.c

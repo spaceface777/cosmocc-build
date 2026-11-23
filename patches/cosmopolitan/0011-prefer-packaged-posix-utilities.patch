@@ -1,5 +1,9 @@
 Subject: Prefer bundled POSIX utilities when installed
 
+Put the installed distribution's POSIX command directory on PATH for
+compiler subprocesses. The wrapper can then find the bundled shell and
+utilities.
+
 diff --git a/tool/cosmocc/bin/cosmocc b/tool/cosmocc/bin/cosmocc
 index be22ff7..9254e1b 100755
 --- a/tool/cosmocc/bin/cosmocc

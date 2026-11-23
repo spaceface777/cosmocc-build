@@ -1,5 +1,9 @@
 Subject: Keep the case of environment variable names on Windows
 
+Windows looks up environment names without regard to case. Preserve their
+original spelling for POSIX programs and use case-insensitive lookup for the
+Windows variables that libc consumes. See tests/cosmopolitan/environ_test.c.
+
 --- a/libc/runtime/getdosenviron.c
 +++ b/libc/runtime/getdosenviron.c
 @@ -37,25 +37,43 @@

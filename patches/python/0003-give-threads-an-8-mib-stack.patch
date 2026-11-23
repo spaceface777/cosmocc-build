@@ -1,5 +1,8 @@
 Subject: Give threads an 8 MiB stack on Cosmopolitan
 
+Give Python's pthreads an 8 MiB stack in this distribution. Keep a caller's
+explicit stack size when one is supplied.
+
 --- a/Python/thread_pthread.h
 +++ b/Python/thread_pthread.h
 @@ -73,6 +73,12 @@

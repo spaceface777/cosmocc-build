@@ -9,21 +9,15 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 
 USES="cosmocc cosmopolitan tzcode tzdata"
 
-# every library mode that the packages ship ("" = default); not dbg (NOTES.md, "Uncompressed
-# debug information")
+# The shipped library modes. The empty mode is the default.
 MODES=" tiny sysv optlinux tinylinux"
 
 # cosmopolitan's host tools, installed into bin/ as in its tool/cosmocc/package.sh
 COSMO_TOOLS="apelink assimilate fixupobj mkdeps mktemper march-native objbincopy pecheck resymbol
   zipcopy zipobj cocmd ar chmod compile cp echo gzip mkdir package rm sha256sum touch"
 
-# install_cosmo <toolchain> <dest> <mode>: everything cosmocc has besides compilers and libraries:
-# headers, wrapper scripts, APE loaders, cosmo's own tools, and stub libraries. The tools are
-# built in cosmo's <mode>, the default one, as they ship: with --strace and --ftrace (NOTES.md,
-# "Tools with --strace and --ftrace"). The default mode builds with -g; package.sh's apelink takes
-# only the loadable segments, the zip and the symbol tables into the package, so the debug
-# information stays out of it. (objcopy --strip-debug moved the zip's end record too far from the
-# end of the file for apelink to find it.)
+# Install headers, wrappers, loaders, and tools. Use the default mode for
+# shipped tools so they support tracing. apelink leaves DWARF in the build tree.
 install_cosmo() {
   t=$1 dest=$2 m=$3
   d=$ARCH
@@ -72,7 +66,7 @@ build() {
   TC=$B/gcc
   src cosmocc
   rm -rf "$TC"
-  mkdir -p "$B"  # the first job on a fresh $O (the old seed job created it before)
+  mkdir -p "$B"
   cp -a "$BOOT" "$TC"
   rm -rf "$TC"/*-linux-cosmo/lib
 

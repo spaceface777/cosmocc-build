@@ -1,12 +1,8 @@
 Subject: Put the main stack's bottom above a vDSO inside it, not past the stack's top
 
-__get_main_stack() guesses the main thread's stack as RLIMIT_STACK below the top of the arg
-block, and when the vDSO lies inside that range, below argv, it means to raise the bottom to just
-above the vDSO, since the stack can't grow past it. It added the vDSO's address to the bottom
-instead of assigning it: the bottom landed far above the top, the size wrapped around, and the
-memory manager registered a nonsense interval in place of the stack, whose pages kisdangerous()
-would then call unmapped (EFAULT from every system call given a stack buffer). Linux and the BSDs
-map the vDSO outside that range, so it hasn't been seen to happen.
+A vDSO inside the apparent Linux stack range splits that range. Put the
+stack bottom at the end of the vDSO. Using the stack top produces an invalid
+interval and can make valid stack pointers look unmapped.
 
 --- a/libc/intrin/getmainstack.c
 +++ b/libc/intrin/getmainstack.c

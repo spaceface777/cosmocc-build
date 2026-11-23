@@ -1,6 +1,8 @@
 Subject: Make posixtime's leap second an int, a valid ckd_add operand
 
-C23 and clang reject bool operands of ckd_add (__builtin_add_overflow); GCC accepts them.
+The leap-second flag goes into ckd_add, whose result and operands must have
+integer types other than bool. Store 0 or 1 in an int so that Clang can
+compile posixtime while preserving its leap-second handling.
 
 --- a/lib/posixtm.c
 +++ b/lib/posixtm.c

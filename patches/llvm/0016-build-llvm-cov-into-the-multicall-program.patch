@@ -1,11 +1,8 @@
 Subject: Build llvm-cov into the multicall program
 
-clang's coverage reports need llvm-cov: `llvm-cov show`/`report`/`export` for source-based
-coverage (-fprofile-instr-generate -fcoverage-mapping, with llvm-profdata's merge), and
-`llvm-cov gcov` for --coverage's .gcda files. A driver build builds only the tools that generate
-a driver entry point. llvm-cov declares its options inside each subcommand's function, so they
-don't clash with clang's and lld's in the shared option registry. As for llvm-profdata (0010),
-the driver's own main() sets up what InitLLVM did, and links LLVMDebuginfod itself.
+Add llvm-cov to the LLVM multicall driver for source-based coverage and gcov
+reports. This also makes the profile and coverage tools available through
+one installed executable.
 
 diff --git a/llvm/tools/llvm-cov/CMakeLists.txt b/llvm/tools/llvm-cov/CMakeLists.txt
 index 7acc87e08..394fe4757 100644

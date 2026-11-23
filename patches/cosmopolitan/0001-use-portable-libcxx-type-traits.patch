@@ -1,5 +1,9 @@
 Subject: Use portable libc++ type traits with GCC
 
+GCC 16 advertises these type-trait builtins but cannot mangle some of them
+in template signatures. Select the existing portable libc++ implementations
+under GCC.
+
 diff --git a/third_party/libcxx/__type_traits/add_lvalue_reference.h b/third_party/libcxx/__type_traits/add_lvalue_reference.h
 index a633e39..f583b43 100644
 --- a/third_party/libcxx/__type_traits/add_lvalue_reference.h

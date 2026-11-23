@@ -1,5 +1,8 @@
 Subject: Compute DIRFD_INVALID at run time
 
+Cosmopolitan supplies some errno values at run time. Compute DIRFD_INVALID
+where patch uses it so that its definition can refer to those values.
+
 --- a/src/safe.h
 +++ b/src/safe.h
 @@ -26 +26,2 @@

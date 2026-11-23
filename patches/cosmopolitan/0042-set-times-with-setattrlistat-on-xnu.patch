@@ -20,6 +20,8 @@ after. /dev/null (root's, mode 666): times NULL or both UTIME_NOW now
 succeed and explicit times fail with EACCES, as with Apple's libc. Linux
 arm64 runs the same tests with the same results as before.
 
+Test with tests/cosmopolitan/utimensat-xnu.c on macOS.
+
 diff --git a/libc/calls/futimens.c b/libc/calls/futimens.c
 index e2c2332d..f0bdb056 100644
 --- a/libc/calls/futimens.c

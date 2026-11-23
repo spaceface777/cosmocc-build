@@ -1,16 +1,8 @@
 Subject: Build cmake, ctest and cpack as one executable, by option
 
-cmake, ctest and cpack are three executables over nearly the same code: CTestLib and CPackLib
-are built on CMakeLib, and each program links all of it statically. In cosmocc-build's fat
-package they were 109 MB together (36 MB each) and about 20 MB of the release's xz stream.
-
-CMake_MULTICALL (default OFF) builds one cmake executable from the three sources:
-ctest.cxx's and cpack.cxx's main() become ctest_main() and cpack_main(), and cmake's main()
-runs them when the program's name, without a directory and without .exe or .com, is ctest or
-cpack. ctest and cpack are then links to cmake, or copies of it, which the build leaves to the
-packager. Both find the other programs as before: FindCMakeResources() takes the directory of
-the running program, where ctest and cpack sit beside cmake under their own names. Without the
-option nothing changes.
+With CMake_MULTICALL enabled, build CMake, CTest, and CPack in one
+executable and select the entry point by invocation name. The distribution
+installs aliases for ctest and cpack. Separate builds remain the default.
 
 --- a/Source/CMakeLists.txt
 +++ b/Source/CMakeLists.txt

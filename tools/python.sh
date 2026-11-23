@@ -29,17 +29,8 @@ build() {
   "$SRC/zlib/configure" --static --prefix="$D"
   make install
 
-  # Every extension module is linked in: the interpreter can't load shared objects. The prefix is
-  # /zip, so that the standard library is found inside the executable. xxlimited, an example of
-  # the limited API, can only be a shared object. OPT replaces CPython's "-g -O3": $CFLAGS has
-  # the tool flags. MACHDEP names the platform: sys.platform is "cosmo" on every system (NOTES.md).
-  # --enable-optimizations is upstream's PGO build: make builds an instrumented interpreter, runs
-  # the PGO task (a subset of the test suite; a failure stops the build) and rebuilds with the
-  # profile, which the seed's llvm-profdata merges for clang. LTO comes from $CFLAGS, not
-  # --with-lto, which adds its own -flto flags.
-  # The PGO task is upstream's whole one. 3 of its tests fail for known reasons of Cosmopolitan's
-  # or of this bundle's (NOTES.md), so it passes with at most 3 failing tests (FAIL or ERROR, one
-  # test can report several), and the summary must exist: a crashed interpreter has none.
+  # Link extensions statically and find the library in /zip. Run CPython's
+  # PGO task and require a test summary. NOTES.md lists the three allowed failures.
   src python
   PROFILE_TASK="-m test --pgo --timeout=\$(TESTTIMEOUT) 2>&1 | tee pgo-task.log; \
 grep -q '^Total tests:' pgo-task.log && \

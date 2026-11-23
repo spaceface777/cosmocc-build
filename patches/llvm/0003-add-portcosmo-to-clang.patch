@@ -1,15 +1,10 @@
 Subject: Add -fportcosmo to clang
 
-ahgamut/superconfigure compiler/llvm/minimal.diff (for LLVM 20.1.8), rebased onto
-22.1.8: the switch and static-initializer rewriting that patches/gcc/0001 gives GCC,
-for the Cosmopolitan constants that are still run-time variables. Adapted to LLVM 22:
-Options.td moved to clang/include/clang/Options/, LANGOPT takes a compatibility
-argument, VerifyIntegerConstantExpression takes an AllowFoldKind, DeclGroupRef has a
-constructor for one declaration, and LLVM_DEBUG needs a DEBUG_TYPE. Fixed: the
-rewrite marks the variables that it reads used, which code generation asserts;
-and only C's initializers (all -fportcosmo's) run at priority 0, as GCC's do. The
-diff had every C++ dynamic initializer at 0, before the C library's constructors:
-the first global that allocated called a null malloc (the profile runtime's).
+Adapt ahgamut/superconfigure's compiler/llvm/minimal.diff from LLVM 20.1.8
+to 22.1.8. -fportcosmo rewrites case labels and C static initializers that
+refer to Cosmopolitan run-time constants. Mark referenced declarations used.
+Put the generated C initializers before libc initialization and preserve C++
+constructor priorities.
 
 diff --git a/clang/include/clang/AST/Stmt.h b/clang/include/clang/AST/Stmt.h
 index 1008e7d66..75c97b53a 100644

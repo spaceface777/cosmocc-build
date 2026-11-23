@@ -1,5 +1,9 @@
 Subject: Retry mmap beneath untracked memory on Windows
 
+A Windows allocation can collide with an address range outside libc's
+bookkeeping. Retry below the range that Windows reports instead of reusing
+the blocked address.
+
 diff --git a/libc/intrin/mmap.c b/libc/intrin/mmap.c
 index efdc1b908..f3ba04c16 100644
 --- a/libc/intrin/mmap.c

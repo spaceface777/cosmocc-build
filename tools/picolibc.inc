@@ -1,14 +1,6 @@
-# Sourced by tools/llvm.sh: the pico boards' C library, picolibc, built by the LLVM just built for
-# each bare-metal variant in its lib/clang-runtimes/multilib.yaml, into
-# lib/clang-runtimes/<variant>/{include,lib}, where clang looks for it, as the Zephyr SDK's clang
-# ships it. Every LLVM output that compiles firmware (llvm, llvm-instr) thus has its C library.
-# Firmware built by this toolchain is C only: no libc++ (NOTES.md, "picolibc for the pico
-# boards"). A file of its own, in the llvm keys (KEY_FILES) but not in LLVM's sources
-# (llvm_sources), so that a change here rebuilds LLVM but trains no new profile.
-
-# The Zephyr SDK GCC's picolibc options (its picolibc.h), at -Oz, the size that Zephyr builds
-# its own code at. Native objects only, not LTO's: a CONFIG_LTO firmware links the library as
-# it is (NOTES.md, "picolibc for the pico boards").
+# Build picolibc for each Pico multilib variant. Use native objects so both
+# normal and LTO firmware links can consume the archive. These options are
+# LLVM build inputs only. They do not change the training profile key.
 OPTIONS="-Dmultilib=false -Dspecsdir=none -Dtests=false -Dincludedir=include -Dlibdir=lib
   -Dsysroot-install=false -Dsemihost=true -Dassert-verbose=false -Dfast-strcmp=true
   -Dformat-default=double -Dthread-local-storage=true -Dtls-model=local-exec"

@@ -1,16 +1,12 @@
 #!/bin/sh
-# The packages' compilers: clang, lld and the llvm binutils as one multicall program, bin/llvm, with
-# a link for each tool, for x86-64, AArch64 and ARM (NOTES.md, "Clang and lld instead of GCC and
-# binutils"); clang's own headers; compiler-rt's profile runtime and the pico boards' builtins
-# and C library (picolibc, tools/picolibc.inc); and clang-format, installed as
-# clang-format-<major> plus a clang-format link
+# Build the LLVM multicall program, Clang headers, runtimes, and clang-format.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 . "$ROOT/tools/picolibc.inc"
 
 USES="llvm zlib zstd picolibc"
 
-# The variant, one of (NOTES.md, "LLVM's PGO profile" and "One pipeline: the seed builds LLVM"):
+# Select the optimized, instrumented, bootstrap, or comparison build.
 # - the llvm job's: optimized with this pipeline's profile ($O/$ARCH/pgo/profile, IR PGO), as
 #   the output llvm. The libc is a weak input of its key (lib.sh, tool), and the profile's key
 #   is a hard one
@@ -62,11 +58,8 @@ pgo_paths() {
   fi
 }
 
-# no_crashes <log>...: stop if a compiler or linker crashed in a configure probe. A probe that
-# crashes only turns its feature off, silently, and the seed release's lld, linked before
-# patches/cosmopolitan/0039, 0040 and 0044, still crashes now and then (NOTES.md, "lld's
-# intermittent crashes"). The signatures: LLVM's crash handler, the driver's report of a
-# crashed linker, and the libc's EFAULT (0044)
+# Fail if a compiler or linker crashed in a configure probe. Otherwise the probe
+# can silently disable a feature.
 no_crashes() {
   crashes='PLEASE submit a bug report|Stack dump:|due to signal|Segmentation fault'
   for f; do
@@ -77,14 +70,10 @@ no_crashes() {
   done
 }
 
-# LLVM's internal checks: they found -fportcosmo's unmarked variables while the move from GCC was
-# new. Off, now that the C library, the tools and the pico firmware build with it.
+# Use release builds without LLVM assertions.
 ASSERTIONS=OFF
 
-# ThinLTO, as every tool. GCC's whole-program link of bin/llvm ran out of memory on the arm64
-# runner and out of time (4h) on the amd64 one (NOTES.md, "Clang and lld instead of GCC and
-# binutils"); with the seed's clang and lld the whole job takes 40 minutes in an 8-CPU, 8 GB arm64
-# container.
+# ThinLTO limits link time and memory when building the multicall program.
 LTO="-flto=thin"
 
 # multicall tools that the packages don't ship (Darwin, Windows and debuginfod tools, ...);

@@ -1,5 +1,10 @@
 Subject: Read XNU directories with getdirentries64
 
+On OpenZFS, XNU's legacy getdirentries can return zero-length records.
+readdir then reports empty names without advancing. Use getdirentries64 and
+the matching record format. Run tests/cosmopolitan/readdir-xnu.c on an OpenZFS
+directory with one file named entry. It must report that file and reach EOF.
+
 diff --git a/libc/stdio/dirstream.c b/libc/stdio/dirstream.c
 index a0a554f..55938d5 100644
 --- a/libc/stdio/dirstream.c

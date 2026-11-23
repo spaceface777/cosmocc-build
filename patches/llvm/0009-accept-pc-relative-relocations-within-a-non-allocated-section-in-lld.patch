@@ -1,12 +1,9 @@
 Subject: Accept PC-relative relocations within one non-allocated section in lld
 
-lld warns of every PC-relative relocation in a section that isn't loaded, as
-"has non-ABS relocation", and resolves it as if the section were at address 0.
-Against a symbol in the same output section, that is the distance between the
-two places in the file, and no mistake: Cosmopolitan's zip objects relocate a
-central directory record's offset to its local file header so (.zip.cdir to
-.zip.file, both in ape.lds's .zip), and fixupobj makes it a file offset after
-the link. Every link against the C library warned of .cosmo.zip.o's.
+A PC-relative relocation within one non-allocated output section describes a
+file-relative distance. lld can resolve it without the non-ABS warning. Keep
+the warning for references that leave the section. See
+tests/llvm/README.md for a standalone ELF reproducer.
 
 diff --git a/lld/ELF/InputSection.cpp b/lld/ELF/InputSection.cpp
 index 7402c8454..e1bbfa76e 100644

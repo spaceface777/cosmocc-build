@@ -1,15 +1,13 @@
 Subject: Give threads an 8 MiB stack by default
 
-Threads got 80 KiB (160 KiB in MODE=dbg), far less than the 8 MiB of glibc
-and of the main thread, which ported code assumes: ld.lld crashed in its
-first ThinLTO backend thread, in ARMAsmPrinter::emitAttributes(), on every
-Zephyr CONFIG_LTO link. LLVM requests 8 MiB itself only on Darwin and AIX.
-Linux maps a thread stack to grow on demand (slackmap, up to RLIMIT_STACK)
-and macOS allocates it lazily; Windows commits it, which charges each thread
-8 MiB against the commit limit (pages are still only touched on use).
+Set an 8 MiB default thread stack. LLVM-heavy programs and Python threads
+need more stack than the upstream default. Callers can still request a
+different stack size.
 
---- a/libc/runtime/stack.h	2026-11-19 15:56:26
-+++ b/libc/runtime/stack.h	2026-11-19 15:56:26
+tests/cosmopolitan/thread-stack.c checks the default stack size.
+
+--- a/libc/runtime/stack.h
++++ b/libc/runtime/stack.h
 @@ -5,12 +5,13 @@
  
  /**

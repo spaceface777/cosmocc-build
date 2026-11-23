@@ -1,21 +1,9 @@
 Subject: Build git and the programs beside it as one executable, by option
 
-Besides git itself, a build has a dozen programs of its own (git-daemon, git-http-backend,
-git-imap-send, git-shell, git-sh-i18n--envsubst, git-http-fetch, the curl remote helper and its
-names, scalar), and each one links most of libgit statically, the curl ones curl and TLS too.
-In cosmocc-build's fat package they were 72 MB in libexec/git-core, beside a 10 MB git.
-
-MULTICALL builds them all into git$X: each program's object is compiled with its cmd_main()
-renamed to <program>_main() (-Dcmd_main=..., per object), multicall.c's cmd_main() runs the one
-that the executable's file name (without a directory and ".exe") names, and any other name runs
-git's own cmd_main(), as git_main(), which goes on to handle dashed built-ins as before. The
-programs are then links to git$X, or copies of it, as the curl remote helper's other names
-already are. common-main.c's main() still does the setup for every program first. Without the
-option nothing changes.
-
-scalar.c's stub of load_builtin_commands(), which it has because help.o needs one and scalar
-doesn't link git.o, is renamed out of the way of git.o's; and the link takes imap-send's flags
-without what curl's already have (the same libraries and objects twice clash).
+With MULTICALL enabled, link Git and its helper programs into Git and
+dispatch by the invocation name. Keep separate entry points for remote
+helpers and the other commands. This lets the distribution share code and
+embed the CA bundle once. Separate builds remain the default.
 
 --- a/Makefile
 +++ b/Makefile

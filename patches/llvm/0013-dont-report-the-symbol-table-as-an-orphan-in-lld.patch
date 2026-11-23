@@ -1,12 +1,9 @@
-Subject: Don't report the symbol table as an orphan section in lld
+Subject: Exclude internal ELF tables from orphan warnings
 
-With --orphan-handling=warn, which Zephyr links with, lld warned that its own
-.symtab, .strtab and .shstrtab "<internal>" sections are "being placed" on
-every link whose linker script doesn't name them (Zephyr's doesn't): three
-warnings per link stage, with the Zephyr SDK's clang too. GNU ld creates
-them outside the script and never reports them. They aren't loaded, and a
-script can't put them elsewhere, as with .relro_padding, which lld already
-skips.
+With --orphan-handling=warn, lld reports its own non-loadable symbol and
+string tables as orphans. These tables have no script placement. Exclude
+them from the warning, as GNU ld does. See tests/llvm/README.md for a
+standalone ELF reproducer.
 
 diff --git a/lld/ELF/LinkerScript.cpp b/lld/ELF/LinkerScript.cpp
 index dd478846e..ac5948f7b 100644

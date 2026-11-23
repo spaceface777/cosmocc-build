@@ -1,5 +1,9 @@
 Subject: Accept a prebuilt Linux dlopen helper
 
+Allow the build to supply its Linux dlopen helper in advance. This lets the
+distribution use the helper while cross-building with the pinned bootstrap
+toolchain.
+
 diff --git a/libc/dlopen/dlopen.c b/libc/dlopen/dlopen.c
 index 6a2f590..b14dc7d 100644
 --- a/libc/dlopen/dlopen.c

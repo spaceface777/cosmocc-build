@@ -1,5 +1,12 @@
 Subject: Give drive-letter paths one spelling on Windows
 
+A Windows absolute path can reach CMake with a drive letter or in
+Cosmopolitan's /D/... form. If the two spellings survive normalization,
+Ninja can see two inputs for the same file. Canonicalize drive paths at
+CMake's path entry points and preserve drive-relative and UNC semantics. The
+adjoining drive-paths.sh exercises configure, script mode, and a no-op
+second build.
+
 --- a/Source/cmCMakePath.cxx
 +++ b/Source/cmCMakePath.cxx
 @@ -16,6 +16,8 @@

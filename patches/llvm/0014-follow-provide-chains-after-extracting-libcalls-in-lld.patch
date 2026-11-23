@@ -9,6 +9,9 @@ as __end, itself a PROVIDE; nothing had referenced __end yet, and the link
 failed with "picolibc.ld:413: symbol not found: __end". Follow the chains
 again after the libcalls.
 
+Reproduce with sh tests/llvm/elf.sh provide. The link must define both
+script symbols.
+
 diff --git a/lld/ELF/Driver.cpp b/lld/ELF/Driver.cpp
 index ee5a10171..89c876e67 100644
 --- a/lld/ELF/Driver.cpp

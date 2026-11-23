@@ -1,12 +1,10 @@
 Subject: Answer getauxval(AT_PAGESZ) where the system passes no auxiliary vector
 
-XNU on x86-64 and Windows start a program without an auxiliary vector, so getauxval(AT_PAGESZ)
-returned 0 there, though the C library knows the page size (getpagesize() is right). LLVM's
-Process::getPageSize() asks getauxval(AT_PAGESZ) when it has it. With a page size of 0,
-MemoryBuffer's check that a file does not end on a page boundary never held, so clang mapped
-headers whose size is a multiple of 4096 bytes and read the terminating null one byte past the
-mapping: clang crashed on <chrono> on Intel macOS and Windows. Every caller wants the page size,
-so give it to them.
+XNU on x86-64 and Windows can start without an auxiliary vector.
+getauxval(AT_PAGESZ) then returns zero although libc knows the page size.
+Return the recorded page size when the key is absent.
+tests/cosmopolitan/getauxval-pagesz.c prints both values and fails when they
+differ.
 
 --- a/libc/intrin/getauxval.c
 +++ b/libc/intrin/getauxval.c

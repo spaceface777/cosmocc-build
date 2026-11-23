@@ -1,5 +1,9 @@
 Subject: Start processes with posix_spawn on Cosmopolitan
 
+Use POSIX spawn for CMake's libuv subprocesses on Cosmopolitan. This avoids
+the fork/exec pipe hang observed under Wine when a child exits with the pipe
+still open.
+
 --- a/Utilities/cmlibuv/src/unix/process.c
 +++ b/Utilities/cmlibuv/src/unix/process.c
 @@ -56,10 +56,21 @@

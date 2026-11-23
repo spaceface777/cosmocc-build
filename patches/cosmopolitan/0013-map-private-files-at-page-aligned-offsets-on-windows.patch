@@ -1,5 +1,9 @@
 Subject: Map private files at page-aligned offsets on Windows
 
+Windows file views require an allocation-granularity offset, which can
+exceed the system's page size. For private mappings at page-aligned offsets,
+map an aligned view and copy the requested range into private memory.
+
 diff --git a/libc/intrin/mmap.c b/libc/intrin/mmap.c
 index 985fd113f..efdc1b908 100644
 --- a/libc/intrin/mmap.c

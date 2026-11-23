@@ -8,8 +8,8 @@ they never read the shell script's ELF headers: every such program failed
 with "ape error: didn't embed ELF magic". Use the quoted form with the DOS
 stub inside the quote, as with bare metal, without the boot record.
 
---- a/tool/build/apelink.c	2026-11-19 20:23:12
-+++ b/tool/build/apelink.c	2026-11-19 20:23:12
+--- a/tool/build/apelink.c
++++ b/tool/build/apelink.c
 @@ -2036,12 +2036,11 @@
        p = stpcpy(p, "MZqFpD='\n\n");
        p = FinishGeneratingDosHeader(p);

@@ -1,14 +1,7 @@
 Subject: Support only Linux, macOS and Windows
 
-The default support vector drops bare metal (BIOS) and the BSDs: Linux, Windows
-and macOS on x86-64, Linux and macOS on arm64. System Five mode is Linux and
-macOS, and the APE loaders are for Linux and macOS (x86-64) or Linux (arm64),
-which runs its own loader on macOS. The packages run nowhere else.
-
-Without bare metal, ape.lds no longer names EfiMain. ld.lld links in every
-symbol that a linker script names, also from archives (ld.bfd doesn't), so
-DEFINED(EfiMain) was always true, and every lld-linked x86-64 program got the
-EFI subsystem in its PE header, which Windows refuses to run.
+Limit the distribution's runtime and APE output to Linux, macOS, and x86-64
+Windows. Native AArch64 packages support Linux and macOS.
 
 --- a/libc/dce.h
 +++ b/libc/dce.h

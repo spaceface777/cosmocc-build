@@ -1,5 +1,9 @@
 Subject: Find missing /bin programs on PATH on Windows
 
+A script can name a POSIX interpreter as /bin/sh on a Windows installation
+that has no physical /bin. If a known /bin program is missing, look for the
+installed command on PATH. See tests/cosmopolitan/shebang_test.c.
+
 diff --git a/libc/calls/ntspawn.c b/libc/calls/ntspawn.c
 --- a/libc/calls/ntspawn.c
 +++ b/libc/calls/ntspawn.c

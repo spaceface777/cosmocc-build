@@ -1,5 +1,12 @@
 Subject: Embed every zone of a generated list
 
+The distribution generates a zoneinfo list from the pinned IANA data.
+Include its generated references so all listed zones reach the final
+archive.
+
+tests/cosmopolitan/zoneinfo.c checks that a zone outside the stock list is
+embedded.
+
 --- a/third_party/tz/BUILD.mk
 +++ b/third_party/tz/BUILD.mk
 @@ -379,6 +379,9 @@

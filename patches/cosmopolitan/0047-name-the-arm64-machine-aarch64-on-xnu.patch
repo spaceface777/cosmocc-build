@@ -1,11 +1,10 @@
 Subject: Name the arm64 machine aarch64 on XNU, as on Linux
 
-uname() took XNU's hw.machine as it is, "arm64", so the same program saw "aarch64" on Linux and
-"arm64" on macOS on the same kind of CPU. Programs that pick an architecture from the machine
-name then took macOS for 32-bit Arm: CMake's CMAKE_HOST_SYSTEM_PROCESSOR comes from uname(), and
-Zephyr's native_sim maps "arm*" to its 32-bit target (the simulator's qbuild had to pass
-NATIVE_TARGET_HOST=aarch64 on Apple silicon). A Cosmopolitan program is a Linux program in its
-interfaces everywhere, so it gets Linux's name for the CPU too.
+Report aarch64 from uname on Apple Silicon, like Linux on the same CPU.
+Zephyr uses the machine name to distinguish its 64-bit and 32-bit Arm
+targets.
+
+Run tests/cosmopolitan/uname-aarch64.c on Apple Silicon.
 
 --- a/libc/calls/uname.c
 +++ b/libc/calls/uname.c

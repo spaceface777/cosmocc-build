@@ -1,5 +1,9 @@
 Subject: Always spawn with vfork on Windows
 
+Use vfork for posix_spawn on Windows to avoid a full process copy before
+exec. The spawn path in tests/cosmopolitan/spawn_test.c exercises file actions and
+child status.
+
 --- a/libc/proc/posix_spawn.c
 +++ b/libc/proc/posix_spawn.c
 @@ -34,6 +34,7 @@

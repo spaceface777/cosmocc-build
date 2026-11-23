@@ -1,5 +1,9 @@
 Subject: Use system tools to bootstrap the APE loader
 
+Use native system utilities in the APE prologue. An APE utility on PATH can
+require the very loader that the prologue needs to extract. The clean-home
+loader checks in dist/test.sh exercise startup with only the bundle on PATH.
+
 --- a/ape/ape.S
 +++ b/ape/ape.S
 @@ -594,7 +594,7 @@

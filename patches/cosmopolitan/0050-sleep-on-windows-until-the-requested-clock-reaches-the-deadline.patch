@@ -1,12 +1,9 @@
 Subject: Sleep on Windows until the requested clock reaches the deadline
 
-clock_nanosleep() on Windows turned the deadline on the requested clock into one on the wall
-clock, waited for an absolute waitable timer on it, and returned when the timer fired. The wall
-clock can step forward while a program sleeps (time synchronization on a new virtual machine),
-and the timer can fire by up to a timer tick early, so a sleep on CLOCK_MONOTONIC could end
-before the monotonic clock reached its deadline, which POSIX doesn't allow: on a GitHub Windows
-runner, std::this_thread::sleep_for(30ms) returned after 22 ms of std::chrono::steady_clock. Wait
-again until the requested clock reaches the deadline.
+The Windows wall-clock timer can fire before the requested clock reaches its
+deadline. Recheck that clock after waking and wait again if needed.
+tests/cosmopolitan/clock-nanosleep-windows.c exercises monotonic absolute
+deadlines. Native Windows is required to assess early wakes.
 
 --- a/libc/calls/clock_nanosleep-nt.c
 +++ b/libc/calls/clock_nanosleep-nt.c

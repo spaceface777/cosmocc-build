@@ -1,9 +1,9 @@
 // cosmocc, cosmoc++: the fat cosmocc compiler driver, for clang.
 //
 // It builds each input for x86-64 and for arm64 with the per-architecture
-// compilers <arch>-unknown-cosmo-cc and -c++, which are clang (patches/llvm,
-// NOTES.md), and links both into one Actually Portable Executable with
-// apelink. As upstream's cosmocc script did: arm64's objects and archives are
+// compilers <arch>-unknown-cosmo-cc and -c++, then links both slices with
+// apelink to produce one Actually Portable Executable. See tests/driver.sh.
+// As upstream's cosmocc script did: arm64's objects and archives are
 // .aarch64/<name> beside x86-64's, -L<dir> is <dir>/.aarch64 for arm64, a link
 // to foo also leaves foo.com.dbg and foo.aarch64.elf, and -Xx86_64<flags> and
 // -Xaarch64<flags> are for one architecture. Everything else, such as the

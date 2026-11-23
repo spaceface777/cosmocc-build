@@ -3,8 +3,8 @@
 # change), then its other tools with that LLVM (lib.sh). Package both native releases and a fat
 # release. The plan job computes every output's cache key from the repository. The run job then
 # starts a child pipeline (this file plus the plan's o/child.yml) that has only the jobs whose
-# outputs are not stored yet (ci.sh; NOTES.md, "One pipeline: the seed builds LLVM"). Pipeline
-# variables that the plan reads: VOUCH, NO_VOUCH and FORCE (ci.sh).
+# outputs are missing from the cache. The planner in ci.sh reads these pipeline
+# variables: VOUCH, VOUCH_MESSAGE, NO_VOUCH, and FORCE.
 workflow:
   rules:
     - if: $CI_COMMIT_BRANCH

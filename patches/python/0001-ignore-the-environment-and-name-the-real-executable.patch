@@ -1,5 +1,9 @@
 Subject: Ignore the environment and name the real executable on Cosmopolitan
 
+Set isolated environment behavior for the bundled interpreter and use
+Cosmopolitan's executable path API. This lets Python find its embedded
+library and report the executable even when invoked through an alias.
+
 --- a/Programs/python.c
 +++ b/Programs/python.c
 @@ -8,6 +8,45 @@

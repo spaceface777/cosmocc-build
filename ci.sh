@@ -1,5 +1,5 @@
 #!/bin/sh
-# CI driver (.gitlab-ci.yml; NOTES.md, "One pipeline: the seed builds LLVM"). Each job output is
+# CI driver for .gitlab-ci.yml. Each job output is
 # stored once, in this project's generic package registry as build-cache/<key>/<output>.tar.xz,
 # where <key> is the output's .key (lib.sh). Keys depend only on the repository, so the plan job
 # computes all of them first. It then starts a child pipeline with only the jobs whose outputs are
@@ -214,8 +214,8 @@ resolve() {
     api -o /dev/null --upload-file "$O/vouch" "$CACHE/$k/$n.vouch"
     take "$1" "$alt" vouch
   else
-    log "$1 is built again: only its weak inputs changed since build-cache/$alt (NOTES.md," \
-      "\"One pipeline: the seed builds LLVM\"). To take that one instead, vouch for it:" \
+    log "$1 is built again: only its weak inputs changed since build-cache/$alt." \
+      "To reuse it, vouch for it as described in NOTES.md:" \
       "git push -o ci.variable=\"VOUCH=${1##*/}\"" \
       "-o ci.variable=\"VOUCH_MESSAGE=<why it still fits, for the release notes>\""
   fi
@@ -684,11 +684,8 @@ version() {  # version <source>: the version in its sources.txt URL
   echo "${2##*/}" | sed -E 's/(\.src)?\.(tar\.[a-z0-9]+|zip)$//; s/.*[^0-9.]//'
 }
 
-# notes: the release description, in GitLab Markdown, also each package's BUILD_INFO.
-# FOR PEOPLE, END USERS FIRST: short, friendly, and nothing to decode. Data for tools (build cache
-# keys, full hashes, mismatch counts) belongs in the build logs, and the little that tools read
-# back from a release goes in the hidden comment at its end (notes_data), never into the text
-# (NOTES.md, "Release notes are for people"). Short hashes are the first 8 hex digits.
+# Generate the release text and BUILD_INFO. Keep machine-readable data in the
+# hidden comment from notes_data. Use eight hex digits for displayed hashes.
 notes() {
   title=$(printf '%s' "$CI_COMMIT_TITLE" | sed 's/[][\\]/\\&/g')
   pipeline=$PARENT_PIPELINE_ID

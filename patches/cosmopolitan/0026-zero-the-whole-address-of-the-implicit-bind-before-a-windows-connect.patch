@@ -1,5 +1,10 @@
 Subject: Zero the whole address of the implicit bind before a Windows connect
 
+The implicit bind before a Windows connect can pass stack contents in unused
+address fields. Zero the full socket address before setting its family and
+address. The loopback check in tests/cosmopolitan/connect_test.c needs no external
+network.
+
 diff --git a/libc/sock/accept4.c b/libc/sock/accept4.c
 --- a/libc/sock/accept4.c
 +++ b/libc/sock/accept4.c

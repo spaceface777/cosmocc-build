@@ -3,8 +3,7 @@
 
 # seed: a native package of an earlier release of ours, whose LLVM builds LLVM and whose layout
 # every tool job's toolchain has (its version is the release that ci.sh prune always keeps; both
-# lines name the same one; NOTES.md, "The pinned seed release" and "One pipeline: the seed builds
-# LLVM"). Bump it after a release that changes LLVM or has a libc fix that LLVM needs
+# lines name the same release). Bump the seed when LLVM or its bootstrap libc needs to change.
 seed-x86_64  https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distribution-builder-test/packages/generic/cosmocc/2026.11.23-132/cosmocc-amd64.tar.xz a48ac17dd5d608f60d72a7b0408223de405f8b1099ad133b46544a95df43ec60
 seed-aarch64 https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distribution-builder-test/packages/generic/cosmocc/2026.11.23-132/cosmocc-arm64.tar.xz 62a08841a35eb5b5a65bcfbe53ebcfd8a700b6b46ce78836d394c726ae0b1afb
 
