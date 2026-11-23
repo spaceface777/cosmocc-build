@@ -2608,3 +2608,13 @@ README once the build is stable.
   `dist/cosmocc-env.c`'s `APE_VERSION`, `dist/test.sh` and README follow. `dist/ape-arm64.macho`
   rebuilt from the patched ape-m1.c (`dist/ape-arm64.sh --update`, Apple clang 21.0.0,
   reproducible; banner "silicon 1.11").
+- patches/cosmopolitan/0053: `ape/aarch64.lds` gets PHDRS like `ape.lds`: code and headers RX,
+  `.rodata` ... `.gcc_except_table` R, variables RW from `.eh_frame` on (GNU ld makes cosmo's
+  `.eh_frame` writable and already put it there; a first try that started RW at `.tdata` left it
+  in R sharing a page with data, which apelink refuses). Before, constant data was executable
+  (a call into a const array ran, Linux and macOS). Tested with the release's lld and the
+  upstream nightly's GNU ld (its installed script edited the same way, `../tmp/macos26-fork-hang/nx/`):
+  exceptions unwind, a jump into constant data faults (Linux aarch64 SIGSEGV, macOS SIGBUS via
+  the stock and the 0051 loader), writes fault as before; with GNU ld the RW segment is unchanged
+  and the old RX segment split in two. Programs must be linked again; the code, and so LLVM's
+  profile, is the same (VOUCH=profile).

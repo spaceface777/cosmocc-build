@@ -1,0 +1,67 @@
+Subject: Give constant data its own read-only segment on aarch64
+
+ape/aarch64.lds has no PHDRS, so both GNU ld and lld put .rodata, .notice and .eh_frame_hdr in
+the same PT_LOAD as the code: constant data was executable (a function pointer into a const
+array ran it, on Linux and macOS), and on Apple Silicon the loader hashed and signed it as code.
+ape.lds already separates them (Rom PT_LOAD FLAGS(PF_R)). Use the same three segments: code
+(with the headers) RX, constant data R, variables RW. The variables start at .eh_frame, after
+the DATA_SEGMENT_ALIGN that is already there, because GNU ld makes cosmo's .eh_frame writable
+and placed it there before; lld moves it from the code segment. With GNU ld (cosmocc nightly)
+the RW segment is unchanged and the old RX segment is split in two. Tested with both linkers:
+C++ exceptions unwind, jumping into constant data faults (SIGSEGV on Linux aarch64, SIGBUS on
+macOS through both loaders), writes to it fault as before.
+
+--- a/ape/aarch64.lds
++++ b/ape/aarch64.lds
+@@ -1,6 +1,7 @@
+ /*-*- mode: ld-script; indent-tabs-mode: nil; tab-width: 2; coding: utf-8   -*-│
+ │ vi: set et sts=2 sw=2 fenc=utf-8                                         :vi │
+ ╚─────────────────────────────────────────────────────────────────────────────*/
++#include "libc/elf/def.h"
+ #include "libc/sysv/consts/prot.h"
+ #include "libc/thread/tls.h"
+ 
+@@ -12,13 +13,24 @@ OUTPUT_FORMAT("elf64-littleaarch64",
+               "elf64-bigaarch64",
+               "elf64-littleaarch64")
+ 
++/* code, constant data and variables each get their own segment, as in
++   ape.lds, so that constant data is neither writable nor executable. the
++   variables start at .eh_frame, which GNU ld makes writable here. */
++PHDRS {
++  Phdr PT_PHDR PHDRS;
++  Cod PT_LOAD FILEHDR PHDRS FLAGS(PF_X|PF_R);
++  Rom PT_LOAD FLAGS(PF_R);
++  Ram PT_LOAD FLAGS(PF_W|PF_R);
++  stack PT_GNU_STACK FLAGS(PF_W|PF_R);
++}
++
+ SECTIONS {
+ 
+   . = SEGMENT_START("text-segment", 0x000800000000);
+   __executable_start = .;
+   . += SIZEOF_HEADERS;
+ 
+-  .interp            : { *(.interp) }
++  .interp            : { *(.interp) } :Cod
+   .note.gnu.build-id : { *(.note.gnu.build-id) }
+   .hash              : { *(.hash) }
+   .gnu.hash          : { *(.gnu.hash) }
+@@ -93,7 +105,7 @@ SECTIONS {
+     *(.rodata .rodata.* .gnu.linkonce.r.*)
+     *(.ubsan.types)
+     *(.ubsan.data)
+-  }
++  } :Rom
+ 
+   .notice : {
+     __notices = .;
+@@ -135,7 +147,7 @@ SECTIONS {
+     KEEP(*(.eh_frame))
+     *(.eh_frame.*)
+     __eh_frame_end = .;
+-  }
++  } :Ram
+ 
+   .gnu_extab : ONLY_IF_RW {
+     *(.gnu_extab)
