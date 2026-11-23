@@ -2525,4 +2525,5 @@ README once the build is stable.
   tick early, so the monotonic deadline need not have been reached; POSIX says it must be.
 - patches/cosmopolitan/0050: park again until the requested clock reaches the deadline. Compiles
   against the cosmopolitan source; not run locally (no Windows here), the simulator's Windows CI
-  jobs test it. LLVM is relinked with its profile kept (VOUCH=profile).
+  jobs test it. Pipeline 201138 reuses the stored LLVM (VOUCH=llvm): clang does not depend on
+  it, only programs linked with the new libcosmo.a do.
