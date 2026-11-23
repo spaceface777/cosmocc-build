@@ -1,0 +1,61 @@
+# LLVM reproducers
+
+Run `sh tests/llvm/elf.sh CASE` with the LLVM tools under test on `PATH`.
+Each case works on a small ELF object and requires no Cosmopolitan sysroot.
+
+| Case | Expected result |
+|---|---|
+| `reloc` | lld links a PC-relative relocation inside one non-allocated section. The section contains `04000000 00000000`. |
+| `orphans` | lld reports no orphan warning for its internal symbol or string tables. |
+| `provide` | lld defines both linker-script symbols after it extracts a libcall for LTO. |
+| `comdat` | llvm-objcopy preserves a COMDAT group whose signature starts out local. |
+
+Run `sh tests/llvm/target.sh DIR` against the installed bundle. Clang must
+accept run-time constants where Cosmopolitan needs them and lower thread pointers
+to the Cosmopolitan ABI for both targets.
+
+## Verified upstream matrix
+
+All four ELF cases failed with the unmodified LLVM 22.1.8 and 23.1.6 Homebrew builds.
+They also failed on LLVM main at
+[`d43a02f14d69`](https://github.com/llvm/llvm-project/commit/d43a02f14d69c04b776c6b2790da8dc70857eadc).
+Each case passed after rebuilding the affected tool with only its patch on that commit.
+
+| Patch | Unmodified result |
+|---|---|
+| 0009 | `has non-ABS relocation R_X86_64_PC32` |
+| 0012 | The output section group lacks COMDAT. |
+| 0013 | lld reports its internal symbol and string tables as orphans. |
+| 0014 | `symbol not found: second` |
+
+Build the ELF linker and objcopy in a clean llvm-project checkout:
+
+```sh
+cmake -S llvm -B build -G Ninja -DLLVM_ENABLE_PROJECTS=lld \
+  -DLLVM_TARGETS_TO_BUILD=X86 -DLLVM_INCLUDE_TESTS=OFF
+cmake --build build --target lld llvm-objcopy
+```
+
+Put `build/bin` first on PATH. Use the release's Clang and object tools for the
+other commands in `elf.sh`. Repeat after applying each patch on its own.
+
+## Patch checks
+
+| Patch | Check |
+|---|---|
+| 0001 | Build LLVM on Cosmopolitan. Invoke Clang through a symlink and check `-print-resource-dir`. The resource directory must be relative to the real bundle. |
+| 0003 | Run `target.sh` to exercise run-time constants in static initializers and switch labels. |
+| 0004 | The target queries in [driver.sh](../driver.sh) must print the Cosmopolitan triples. |
+| 0005 | Run `target.sh`. AArch64 must use `x28` for the thread pointer. |
+| 0006 | Run `target.sh`. x86-64 must call a TLS helper for the thread pointer. |
+| 0007 | Run [driver.sh](../driver.sh) for APE links, library modes, options, and sysroot paths. |
+| 0008 | Run the per-architecture `cc` and `c++` aliases in [driver.sh](../driver.sh). |
+| 0009 | Run `elf.sh reloc`. |
+| 0010 | Run the profile merge in the package smoke test with the multicall `llvm-profdata`. |
+| 0011 | Run an instrumented APE from the package smoke test. The profile runtime must write its raw profile. |
+| 0012 | Run `elf.sh comdat` or the included upstream lit test. |
+| 0013 | Run `elf.sh orphans`. |
+| 0014 | Run `elf.sh provide`. |
+| 0015 | On Apple Silicon, compile a macro-heavy C translation unit with `-g`. Compare code generation for `SourceManager::getFileIDLocal` and measure compile time across repeated runs. |
+| 0016 | Run both source-based coverage in the package smoke test and the gcov case in [driver.sh](../driver.sh). |
+| 0017 | Run the `--coverage` program in [driver.sh](../driver.sh). Its constructors and main must run, and it must produce a `.gcda`. |

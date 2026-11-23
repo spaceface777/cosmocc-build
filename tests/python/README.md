@@ -1,0 +1,9 @@
+# CPython
+
+Run `sh tests/python/bundle.sh DIR` against the packaged interpreter.
+
+| Patch | Check |
+|---|---|
+| 0001 | The bundle test checks isolation, embedded libraries, and `sys.executable` through an alias. |
+| 0002 | The same test starts children, redirects pipes, and checks sessions. Run on Windows too. |
+| 0003 | Run the CPython PGO task, including threaded imports. A thread must complete a parser workload that overflows the old default stack. |
