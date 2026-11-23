@@ -1,0 +1,40 @@
+Subject: Sleep on Windows until the requested clock reaches the deadline
+
+clock_nanosleep() on Windows turned the deadline on the requested clock into one on the wall
+clock, waited for an absolute waitable timer on it, and returned when the timer fired. The wall
+clock can step forward while a program sleeps (time synchronization on a new virtual machine),
+and the timer can fire by up to a timer tick early, so a sleep on CLOCK_MONOTONIC could end
+before the monotonic clock reached its deadline, which POSIX doesn't allow: on a GitHub Windows
+runner, std::this_thread::sleep_for(30ms) returned after 22 ms of std::chrono::steady_clock. Wait
+again until the requested clock reaches the deadline.
+
+--- a/libc/calls/clock_nanosleep-nt.c
++++ b/libc/calls/clock_nanosleep-nt.c
+@@ -32,13 +32,21 @@
+ static textwindows int sys_clock_nanosleep_nt_impl(int clock,
+                                                    struct timespec abs,
+                                                    sigset_t waitmask) {
++  // the timer waits for the wall clock, which can step forward, and fire
++  // early by a tick: wait again until the requested clock gets there too
+   struct timespec now, wall;
+-  sys_clock_gettime_nt(0, &wall);
+-  if (sys_clock_gettime_nt(clock, &now))
+-    return -1;
+-  if (timespec_cmp(abs, now) > 0)
+-    wall = timespec_add(wall, timespec_sub(abs, now));
+-  return _park_norestart(wall, waitmask);
++  do {
++    sys_clock_gettime_nt(0, &wall);
++    if (sys_clock_gettime_nt(clock, &now))
++      return -1;
++    if (timespec_cmp(abs, now) > 0)
++      wall = timespec_add(wall, timespec_sub(abs, now));
++    if (_park_norestart(wall, waitmask))
++      return -1;
++    if (sys_clock_gettime_nt(clock, &now))
++      return -1;
++  } while (timespec_cmp(abs, now) > 0);
++  return 0;
+ }
+ 
+ textwindows int sys_clock_nanosleep_nt(int clock, int flags,

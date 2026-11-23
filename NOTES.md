@@ -2513,3 +2513,16 @@ README once the build is stable.
   the x86-64 libc on the arm64 Mac: Docker's Rosetta refuses one of its x86-64 build tools
   ("first load segment not at file offset 0"). Windows was not tested locally (no auxiliary
   vector there either; Wine needs the MiniPC and the stack address of "Wine" above).
+
+## A sleep on Windows ended before its deadline (2026-11-23)
+
+- Found with the simulator's CI on release 128 (windows-2022): `std::this_thread::sleep_for(30ms)`
+  returned after 22 ms of `std::chrono::steady_clock` (CLOCK_MONOTONIC), in one of the four
+  Windows jobs.
+- sys_clock_nanosleep_nt() turns the deadline on the requested clock into one on the wall clock
+  once, parks on an absolute waitable timer for it, and returns when that fires. The wall clock can
+  step forward during the sleep (time synchronization on a new VM), and the timer can fire up to a
+  tick early, so the monotonic deadline need not have been reached; POSIX says it must be.
+- patches/cosmopolitan/0050: park again until the requested clock reaches the deadline. Compiles
+  against the cosmopolitan source; not run locally (no Windows here), the simulator's Windows CI
+  jobs test it. LLVM is relinked with its profile kept (VOUCH=profile).
