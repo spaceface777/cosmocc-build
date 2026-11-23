@@ -2618,3 +2618,9 @@ README once the build is stable.
   the stock and the 0051 loader), writes fault as before; with GNU ld the RW segment is unchanged
   and the old RX segment split in two. Programs must be linked again; the code, and so LLVM's
   profile, is the same (VOUCH=profile).
+  With PHDRS the linkers make no PT_TLS themselves: the first version failed pipeline 201259 in
+  the arm64 LLVM link (`ld.lld: error: ... has an STT_TLS symbol but doesn't have a PT_TLS
+  segment`), so `.tdata` and `.tbss` are also assigned to `Tls PT_TLS`, as in `ape.lds`.
+  `../tmp/macos26-fork-hang/probe-src/tlstest.cc` (initialized and zero thread-locals, main
+  thread and a new one) passes with lld, lld ThinLTO and GNU ld, on macOS through both loaders
+  and on Linux; with GNU ld the RW and TLS segments are identical to the stock script's.

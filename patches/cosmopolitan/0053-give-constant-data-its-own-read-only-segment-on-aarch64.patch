@@ -6,10 +6,14 @@ array ran it, on Linux and macOS), and on Apple Silicon the loader hashed and si
 ape.lds already separates them (Rom PT_LOAD FLAGS(PF_R)). Use the same three segments: code
 (with the headers) RX, constant data R, variables RW. The variables start at .eh_frame, after
 the DATA_SEGMENT_ALIGN that is already there, because GNU ld makes cosmo's .eh_frame writable
-and placed it there before; lld moves it from the code segment. With GNU ld (cosmocc nightly)
-the RW segment is unchanged and the old RX segment is split in two. Tested with both linkers:
-C++ exceptions unwind, jumping into constant data faults (SIGSEGV on Linux aarch64, SIGBUS on
-macOS through both loaders), writes to it fault as before.
+and placed it there before; lld moves it from the code segment. With PHDRS the linkers create
+no PT_TLS of their own, and lld then refuses thread-local symbols ("has an STT_TLS symbol but
+doesn't have a PT_TLS segment"), so .tdata and .tbss also go in a PT_TLS, as in ape.lds. With
+GNU ld (cosmocc nightly) the RW and TLS segments are unchanged and the old RX segment is split
+in two. Tested with both linkers, and with ThinLTO: C++ exceptions unwind, thread-local
+variables keep their initial values in the main thread and in new threads, jumping into
+constant data faults (SIGSEGV on Linux aarch64, SIGBUS on macOS through both loaders), writes
+to it fault as before.
 
 --- a/ape/aarch64.lds
 +++ b/ape/aarch64.lds
@@ -21,18 +25,20 @@ macOS through both loaders), writes to it fault as before.
  #include "libc/sysv/consts/prot.h"
  #include "libc/thread/tls.h"
  
-@@ -12,13 +13,24 @@ OUTPUT_FORMAT("elf64-littleaarch64",
+@@ -12,13 +13,26 @@ OUTPUT_FORMAT("elf64-littleaarch64",
                "elf64-bigaarch64",
                "elf64-littleaarch64")
  
 +/* code, constant data and variables each get their own segment, as in
 +   ape.lds, so that constant data is neither writable nor executable. the
-+   variables start at .eh_frame, which GNU ld makes writable here. */
++   variables start at .eh_frame, which GNU ld makes writable here. with
++   PHDRS the linkers make no PT_TLS of their own, so it's listed too. */
 +PHDRS {
 +  Phdr PT_PHDR PHDRS;
 +  Cod PT_LOAD FILEHDR PHDRS FLAGS(PF_X|PF_R);
 +  Rom PT_LOAD FLAGS(PF_R);
 +  Ram PT_LOAD FLAGS(PF_W|PF_R);
++  Tls PT_TLS  FLAGS(PF_R);
 +  stack PT_GNU_STACK FLAGS(PF_W|PF_R);
 +}
 +
@@ -47,7 +53,7 @@ macOS through both loaders), writes to it fault as before.
    .note.gnu.build-id : { *(.note.gnu.build-id) }
    .hash              : { *(.hash) }
    .gnu.hash          : { *(.gnu.hash) }
-@@ -93,7 +105,7 @@ SECTIONS {
+@@ -93,7 +107,7 @@ SECTIONS {
      *(.rodata .rodata.* .gnu.linkonce.r.*)
      *(.ubsan.types)
      *(.ubsan.data)
@@ -56,7 +62,7 @@ macOS through both loaders), writes to it fault as before.
  
    .notice : {
      __notices = .;
-@@ -135,7 +147,7 @@ SECTIONS {
+@@ -135,7 +149,7 @@ SECTIONS {
      KEEP(*(.eh_frame))
      *(.eh_frame.*)
      __eh_frame_end = .;
@@ -65,3 +71,29 @@ macOS through both loaders), writes to it fault as before.
  
    .gnu_extab : ONLY_IF_RW {
      *(.gnu_extab)
+@@ -157,14 +171,14 @@ SECTIONS {
+     __tdata_start = .;
+     *(.tdata .tdata.* .gnu.linkonce.td.*)
+     _tdata_end = .;
+-  }
++  } :Ram :Tls
+ 
+   .tbss : {
+     _tbss_start = .;
+     *(.tbss .tbss.* .gnu.linkonce.tb.*)
+     *(.tcommon)
+     _tbss_end = .;
+-  }
++  } :Ram :Tls
+ 
+   .init_array : {
+     __init_array_start = .;
+@@ -174,7 +188,7 @@ SECTIONS {
+     KEEP(*(.init_array))
+     KEEP(*(.ctors))
+     __init_array_end = .;
+-  }
++  } :Ram
+ 
+   .fini_array : {
+     __fini_array_start = .;
