@@ -1,5 +1,5 @@
 #!/bin/sh
-# python.sh <toolchain>: test the bundled Python: its identity, the pinned packages, isolation
+# bundle.sh <toolchain>: test the bundled Python: its identity, the pinned packages, isolation
 # from the environment, subprocess (cwd, sessions, pipes, killpg), sys.executable through an
 # alias, and the west launcher's argument boundaries, from a directory whose path has spaces.
 set -eu

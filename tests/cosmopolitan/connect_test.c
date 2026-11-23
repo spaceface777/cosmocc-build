@@ -3,7 +3,7 @@
 // address first. Built with GCC 15 and later, that bind's address was the
 // family and stack garbage ({0} sets only the first member of a union),
 // and connect() failed with "Address not available" or "Address already
-// in use" (NOTES.md, "Unions initialized with {0}"). Needs no network:
+// in use". This test uses loopback only:
 //
 //     cosmocc -o connect_test connect_test.c
 //     ./connect_test

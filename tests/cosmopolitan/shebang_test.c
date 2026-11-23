@@ -3,8 +3,7 @@
 //
 // On Windows, a program or #! interpreter directly in /bin/ or /usr/bin/
 // that does not exist is looked up by its name on $PATH (the cosmopolitan
-// patch "Find missing /bin programs on PATH on Windows"; NOTES.md has the
-// details). Build with the toolchain under test, and run it in a writable
+// patch "Find missing /bin programs on PATH on Windows"). Run it in a writable
 // directory with the release's posix/bin and bin on $PATH:
 //
 //     cosmocc -o shebang_test shebang_test.c
@@ -185,9 +184,8 @@ static void run(enum How how, const char *path, char *const argv[],
     posix_spawnattr_destroy(&sa);
   }
   close(p[1]);
-  // wait first and then read what's there: under wine, a pipe whose
-  // write end went to a fork()ed child may never report end of file
-  // (NOTES.md, "POSIX userland"). the outputs fit in the pipe's buffer
+  // Under Wine the pipe may never report EOF. The output fits in the pipe buffer,
+  // so wait for the child before reading.
   if (!r->err) {
     if (waitpid(pid, &r->status, 0) == -1)
       die("waitpid");

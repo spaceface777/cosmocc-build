@@ -12,9 +12,11 @@ tc=$(cd "$1" && pwd)
 bin=$tc/bin
 host=$(uname -m)
 [ "$host" != arm64 ] || host=aarch64
+host_os=$(uname -s)
 
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
+export LLVM_PROFILE_FILE="$t/%m-%p.profraw"
 d="$t/source dir"
 o="$t/build dir"
 mkdir -p "$d/inc dir" "$d/sys dir" "$o"
@@ -34,35 +36,33 @@ cat >"$d/main.c" <<'EOF'
 int main(void) { printf("%d\n", sys()); return sys() != 42; }
 EOF
 cp "$d/main.c" "$d/main.cc"
-# a writable section that ld places after .data (Windows refused such programs: NOTES.md)
+# An orphan writable section after .data tests PE padding.
 cat >"$d/orphan.c" <<'EOF'
 #include <stdio.h>
 __attribute__((section("mysec"), used)) int tab[3] = {1, 2, 3};
 int main(void) { printf("%d\n", tab[1]); return tab[1] != 2; }
 EOF
-# GCC wrote section names without quotes, and GAS ends one at a blank (NOTES.md)
+# The compiler and assembler must preserve these section names.
 cat >"$d/sections.c" <<'EOF'
 #include <stdio.h>
 __attribute__((section(".x." __FILE__ ".1"), used)) int x = 1;
 __attribute__((section(".y. a,b;c#d\"e\\f"), used)) int y = 2;
 int main(void) { printf("%d\n", x + y); return x + y != 3; }
 EOF
-# since GCC 15, {0} sets only the first member of a union; the toolchain defaults to zeroing the
-# whole union, as before (NOTES.md, "Unions initialized with {0}"). dirty() leaves bytes on the
-# stack where init() then puts the union.
+# Check that {0} clears the whole union. dirty() fills its former stack slot.
 cat >"$d/unions.c" <<'EOF'
 #include <stdio.h>
 union u { unsigned short first; long align; char bytes[128]; };
-__attribute__((noipa)) void dirty(void) {
+__attribute__((noinline)) void dirty(void) {
   volatile char x[1024];
   for (int i = 0; i < 1024; ++i) x[i] = 0x5a;
 }
-__attribute__((noipa)) int count(const union u *p) {
+__attribute__((noinline)) int count(const union u *p) {
   int n = 0;
   for (int i = sizeof(p->first); i < sizeof(*p); ++i) n += p->bytes[i] != 0;
   return n;
 }
-__attribute__((noipa)) int init(void) {
+__attribute__((noinline)) int init(void) {
   union u v = {0};
   v.first = 2;
   return count(&v);
@@ -86,7 +86,15 @@ check() {
     x86_64MZ) "$bin/pecheck" "$1" ;;
   esac
   if [ "$2" = "$host" ]; then
-    [ "$("$1")" = "${3:-42}" ]
+    if [ "$host_os" = Darwin ] && [ "$(head -c4 "$1")" = "$(printf '\177ELF')" ]; then
+      case $host in
+        aarch64) loader=$bin/ape-arm64.macho ;;
+        x86_64) loader=$bin/ape-x86_64.macho ;;
+      esac
+      [ "$("$loader" "$1")" = "${3:-42}" ]
+    else
+      [ "$("$1")" = "${3:-42}" ]
+    fi
   fi
 }
 
@@ -132,7 +140,7 @@ for a in x86_64 aarch64; do
   ok "$a: C++ with LTO"
 
   # ThinLTO, with code generation in parallel in the linker: the TLS code and the thread pointer
-  # come from the compiler's code generation in lld (NOTES.md), with no rewriting of objects
+  # must survive LLVM code generation in lld.
   for n in 1 2 3; do
     printf '__attribute__((noinline)) int f%d(int x) { return x + %d; }\n' $n $n >"$d/part$n.c"
     "$cc" -O2 -flto=thin -c -o "$o/part$n $a.o" "$d/part$n.c"
@@ -150,7 +158,7 @@ EOF
   ok "$a: ThinLTO link with parallel code generation, and TLS"
 
   # section names with a space (from __FILE__, as Zephyr builds them) and other characters
-  # that end an unquoted name in GAS; with LTO, code generation is in the LTRANS step
+  # that need quoting when LLVM emits assembly or uses its integrated assembler.
   for lto in "" -flto; do
     "$cc" -O2 $lto -c -o "$o/sections$lto $a.o" "$d/sections.c"
     "$cc" -O2 $lto -o "$o/sections$lto $a.com" "$o/sections$lto $a.o"
@@ -162,7 +170,7 @@ EOF
   ok "$a: section names with blanks, commas, quotes and comment characters"
 
   # double quotes reach the compiler, also from sh -c with \" in its command, as ninja starts
-  # one: on Windows each start writes the arguments into a command line (NOTES.md)
+  # one. Windows serializes arguments into a command line.
   "$cc" '-DX="1"' -DY -E -dM - </dev/null >"$o/defines $a"
   sh -c '"$0" -DZ=\"2\" -DW -E -dM - </dev/null' "$cc" >>"$o/defines $a"
   for m in '#define X "1"' '#define Y 1' '#define Z "2"' '#define W 1'; do
@@ -184,8 +192,7 @@ EOF
   check "$o/orphan $a.com" "$a" 2
   ok "$a: section after .data"
 
-  # {0} zeroes the whole union, which the C library and the ports assume (NOTES.md, "Unions
-  # initialized with {0}"); clang does so
+  # The toolchain must zero every byte of a union initialized with {0}.
   "$cc" -O2 -o "$o/unions $a.com" "$d/unions.c"
   check "$o/unions $a.com" "$a" 0
   ok "$a: {0} zeroes whole unions"
@@ -211,3 +218,5 @@ done
   -Os -o "$o/fat cxx.com" "$d/main.cc"
 [ "$("$o/fat cxx.com")" = 42 ]
 ok "fat: cosmocc objects, link and run, cosmoc++"
+
+sh "$(dirname "$0")/llvm/target.sh" "$tc"

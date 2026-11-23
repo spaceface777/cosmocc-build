@@ -1,8 +1,7 @@
 // Tests that environment variable names keep their case in a child, mainly
 // on Windows, where the libc made every inherited name upper case: Zephyr's
-// Kconfig never found `srctree` (NOTES.md, "Environment variable names on
-// Windows"). Build with the toolchain under test, and run it with the
-// release's posix/bin on $PATH (for sh):
+// Kconfig could not find the lowercase variable `srctree`. Build with the
+// toolchain under test and run it with the release's posix/bin on PATH:
 //
 //     cosmocc -o environ_test environ_test.c
 //     PATH="$COSMOCC/posix/bin:$PATH" ./environ_test

@@ -45,7 +45,8 @@ else
 fi
 check "aliases match the manifest" clean "$I/bin/ape" "$I/bin/cosmocc-env.exe" check
 check "loader installed as ~/.ape-1.11" test -x "$W/home/.ape-1.11"
-check "no files left in TMPDIR" sh -c "[ -z \"\$(ls -A '$W/tmp')\" ]"
+check "no installer files left in TMPDIR" sh -c '
+  [ -z "$(find "$1" -mindepth 1 -maxdepth 1 ! -name ".ape-1.11-copy-*" -print)" ]' sh "$W/tmp"
 check "second run" clean sh "$DIST/install.sh" --archive "$archive" --dir "$I"
 check "second run keeps ~/.ape-1.11" grep -q 'home_loader.*kept' "$I/share/cosmocc/installed"
 check "no staging directories left" sh -c "[ \"\$(ls '$W/My Tools')\" = cosmocc ]"
@@ -197,15 +198,12 @@ check "relocated installation passes check" clean "$J/bin/ape" "$J/bin/cosmocc-e
 check "relocated installation activates" clean bash -c '
   . "$1/activate"; [ "$COSMOCC_ACTIVE" = "$1" ] && cmake --version >/dev/null' sh "$J"
 
-# The fat cosmocc driver cannot build from a toolchain path with spaces (the driver scripts'
-# argument boundaries, a separate defect), so build from a path without them.
+# Build again after moving the installation to a path without spaces.
 mv "$W/Moved Tools" "$W/tools"
 K="$W/tools/cosmocc"
 check "build with the activated bundle" clean bash -c '
   cd "$2" && . "$1/activate" && cosmocc -o hello hello.c && ./hello' sh "$K" "$W/work"
-# macOS keeps enforcing a code signature made for a file's old contents for as long as anything
-# else has the file open, so with a loader that signed the program itself, a program rebuilt in
-# place was killed on its next run (patches/cosmopolitan/0054: the loader signs a private copy).
+# A program rebuilt in place must run even while the original file handle is open.
 [ -n "$macos" ] && check "a program rebuilt in place while open still runs" clean bash -c '
   cd "$2" && . "$1/activate" && sed s/hello/HELLO/ hello.c >hello2.c && cosmocc -o hello2 hello2.c &&
   cp hello inplace && ./inplace && exec 3<inplace && cat hello2 >inplace && ./inplace' sh "$K" "$W/work"

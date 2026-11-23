@@ -1,7 +1,7 @@
 #!/bin/sh
 # Reproducer for 0002-give-drive-letter-paths-one-spelling-on-windows.patch.
 #
-#   sh test-drive-paths.sh <dir> <cmake> <ninja> <gcc> <ar>
+#   sh drive-paths.sh <dir> <cmake> <ninja> <gcc> <ar>
 #
 # <dir> is a work directory, in the C library's spelling (/D/x on Windows). <gcc> and
 # <ar> are a compiler and archiver that run on this host, for example cosmocc's
@@ -12,17 +12,17 @@
 # project with the source directory given as D:/x, as D:\x (the C library converts a whole
 # argument of that form, so it also passes -SD:\x, which only CMake converts), through the
 # current directory, as a drive-relative D:x, and with spaces. Each build tree must contain
-# only the C library's spelling (/D/x, or /x on the system drive), one header must reach
+# only the C library's current spelling (/D/x on every drive), one header must reach
 # the build through two spellings and be one file, and a second Ninja run must do no work.
 # First it runs a script (cmake -P) with the commands that take a path and with -D values.
 # Set UNC=//server/share/path to a UNC name of <dir> to test UNC paths in the script, and
 # UNC_BUILD=1 to configure and build there too.
 # Set SCRIPT_ONLY=1 to stop after the script: under Wine 10, a build never ends, because
-# dash's fork() and exec() never give the reader of a pipe its end-of-file (NOTES.md).
+# the reader can hang waiting for EOF after the shell starts a child.
 # On other systems, D:/x is a relative path, and the test checks that nothing converts it.
 #
 # The script uses no command substitution of external commands and no pipes: under
-# Wine, dash then waits forever (NOTES.md, "POSIX userland").
+# Wine 10, the shell can then wait forever.
 set -eu
 
 [ $# -eq 5 ] || { echo "usage: $0 <dir> <cmake> <ninja> <gcc> <ar>" >&2; exit 2; }
@@ -136,13 +136,12 @@ check() {
   count "$T.deps" -xF "    $2/inc/x.h"
   [ "$N" -eq 2 ] && ok "$1: a.o and b.o depend on $2/inc/x.h" ||
     fail "$1: $N dependencies on $2/inc/x.h"
-  # Known failure on Windows while CMake's own path is /D/...: the libc's mkntcmdline()
-  # rewrites the whole "sh -c" command as a path list (':' to ';'), so the shell runs
-  # "cmake -DV=x" and "y". Not counted until the libc keeps a cosmo child's arguments.
+  # A colon inside a shell command must survive Windows argument conversion.
   if "$NINJA" -C "$b" colon >"$T" 2>&1 && grep -qx 'x:y' "$b/colon.txt"; then
     ok "$1: a /D/... command keeps its colon"
   else
-    echo "known failure: $1: a /D/... command lost its colon (libc mkntcmdline)"
+    fail "$1: a /D/... command lost its colon"
+    cat "$T"
   fi
 }
 
@@ -182,8 +181,7 @@ win "$W"; WW=$WIN
 backslash "$WW"; BS_W=$BS
 drive=${WS%%:*}
 
-# Script mode starts no process, so it also runs where configuring cannot (Wine, see
-# NOTES.md): the commands that take a path, and -D values of each type.
+# Script mode tests typed -D values and path commands without starting build tools.
 cat >"$W/paths.cmake" <<'EOF'
 function(expect what got want)
   if(got STREQUAL want)

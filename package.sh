@@ -228,7 +228,9 @@ case "${1:-}" in
     install_aliases
     smoke_posix
     driver_test "$OUT"
-    sh "$ROOT/tests/python.sh" "$OUT"
+    sh "$ROOT/tests/cosmopolitan/bundle.sh" "$OUT"
+    "$OUT/bin/cmake" -P "$ROOT/tests/cmake/child.cmake"
+    sh "$ROOT/tests/python/bundle.sh" "$OUT"
     cmake_https
     tracing
     exit
@@ -459,7 +461,9 @@ install_aliases
 check_pe "$OUT"
 smoke_posix
 driver_test "$OUT"
-sh "$ROOT/tests/python.sh" "$OUT"
+sh "$ROOT/tests/cosmopolitan/bundle.sh" "$OUT"
+"$OUT/bin/cmake" -P "$ROOT/tests/cmake/child.cmake"
+sh "$ROOT/tests/python/bundle.sh" "$OUT"
 
 # Exercise LTO, PGO, and HTTPS with the packaged tools.
 log "smoke test"
