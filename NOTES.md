@@ -2502,6 +2502,14 @@ README once the build is stable.
   (arm64 macOS: ape-m1 makes one, 16384; Linux: 4096). With a page size of 0, MemoryBuffer's
   `shouldUseMmap` never sees that a file ends on a page boundary, maps it, and reads its
   terminating null one byte past the mapping. Windows has no auxiliary vector either.
-- patches/cosmopolitan/0049: getauxval(AT_PAGESZ) falls back to `__pagesize`. A copy of the
-  patched function prints 4096 under Rosetta. LLVM must be linked again; its profile is kept
-  (VOUCH=profile).
+- patches/cosmopolitan/0049: getauxval(AT_PAGESZ) falls back to `__pagesize`. LLVM must be
+  linked again; its profile is kept (VOUCH=profile).
+- Tested on the Mac under Rosetta with LLVM's own code (../tmp/pagesz): LLVMSupport from o/src/llvm
+  built for x86_64 cosmo with release 124, and a program that opens a 40,960-byte file through
+  `MemoryBuffer::getFile(..., RequiresNullTerminator=true)` and reads the terminator. Against
+  124's libcosmo.a: `getPageSize() = 0`, exit 139. Against a copy whose getauxval.o is the patched
+  source, compiled as the libc build compiles it (`-std=gnu23 -D_COSMO_SOURCE`):
+  `getPageSize() = 4096`, the file is read rather than mapped, exit 0. The container can't build
+  the x86-64 libc on the arm64 Mac: Docker's Rosetta refuses one of its x86-64 build tools
+  ("first load segment not at file offset 0"). Windows was not tested locally (no auxiliary
+  vector there either; Wine needs the MiniPC and the stack address of "Wine" above).
