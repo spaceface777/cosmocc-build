@@ -2181,7 +2181,7 @@ README once the build is stable.
   The check stays for any future seed. The tools are compiled by the `llvm` output, whose
   libc is the pipeline's. The first release built this way becomes the seed (see the migration
   below), after which the builder's lld has the fixes too: since 2026-11-21 the seed is
-  2026.11.21-102.
+  2026.11.21-102, since 2026-11-23 2026.11.23-132.
 - The libc in the shipped `bin/llvm` may lag the release's on a vouch (accepted: libc fixes that
   matter to LLVM are rare, and the notes say so); on the default branch the default is a rebuild.
   `llvm_config` sets `LLVM_APPEND_VC_REV=OFF`: the sources sit inside this checkout, whose commit
@@ -2219,6 +2219,12 @@ README once the build is stable.
   the llvm jobs' hash mismatch counts ("IR PGO: N functions changed since the training") check
   that against those of pipeline #102. The self-check waits for the next seed bump: moving
   picolibc into `tools/llvm.sh` changed `llvm_sources` since 2026.11.21-102.
+  Bumped again (2026-11-23) to 2026.11.23-132, for its fixes and to stop prune keeping -102's
+  packages (amd64 155 MB, arm64 146 MB; -132's are 90 and 83 MB). Pushed with `NO_VOUCH=1`:
+  the seed is a hard input of `llvm-instr`, the profile and `llvm` alike, so no `VOUCH` can take
+  a stored one (only hand-made vouch files under the new keys could). That pipeline trains
+  again, rebuilds LLVM with -132's, and runs the first self-check: -132's `llvm_sources`
+  (`06001988`) is the repository's.
 
 ## lld's intermittent crashes: two libc races (2026-11-20)
 - The seed's lld, and every lld that our pipeline links, crashed with SIGSEGV now and then: twice in
