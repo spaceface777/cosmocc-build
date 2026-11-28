@@ -8,6 +8,8 @@ Use GCC from cosmocc 4.0.2 and the three libc builds in
 - Pipe `printf 'x:y'` into `getdelim-unbuffered.c`. It must read `x:` and exit 0.
 - Run `readdir-xnu.c` on a new OpenZFS directory with one file called `entry`.
   It must print `entries named entry: 1` and exit 0.
+- Run `unmapviewoffile2.c` on Windows. It must print `ok` and exit 0. If the
+  import is wrong, it does not start (exit status 0xc0000139).
 - Run `clock-nanosleep-windows.c` on native Windows. Every sleep must last at least
   as long as requested. An unpatched run can pass if none of its timers fire early.
 - Run `utimensat-xnu.c` on macOS. It must preserve the specified nanoseconds on the
@@ -38,8 +40,8 @@ Use GCC from cosmocc 4.0.2 and the three libc builds in
 | 0008 | Run the same program with `exec` from native PowerShell. |
 | 0009 | Activate with `--path=replace` and build a program as in the Unix installer and POSIX smoke tests. |
 | 0010 | Run the native loader fallback checks in [dist/test.sh](../../dist/test.sh). Use a clean home and an activated bundle. |
-| 0011 | Run the included `mmap_test.c` private file offset case on Windows. |
-| 0012 | On Windows, reserve an unmanaged range with `VirtualAlloc` at the allocator's preferred address. An unhinted `mmap` must succeed below the conflict. |
+| 0011 | Run `unmapviewoffile2.c` on Windows. It must print `ok`. |
+| 0012 | On Windows and on Wine, run the `mmap`, `munmap`, `mprotect`, `mremap`, `posix_madvise` and `fork` tests. On Windows, also stress `fork` with shared and file mappings, for example redbean with parallel requests to a Lua page that uses `unix.mapshared` and SQLite. |
 | 0013 | On Windows, use `CreateProcessW` with a quoted `C:/...` executable name as the first command-line word. The child must see the POSIX path in `argv[0]`. |
 | 0014 | Run `shebang_test.c` on Windows with no physical `/bin`. |
 | 0015 | Run the orphan writable section case in [driver.sh](../driver.sh). Both driver paths must pass `pecheck`. |

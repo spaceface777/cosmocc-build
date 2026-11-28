@@ -10,6 +10,8 @@ See [sources.txt](sources.txt) for the exact source versions and checksums.
 | macOS | Yes | Yes |
 | Windows | Yes | |
 
+On Windows, the toolchain and the programs it builds need Windows 10 version 1803 or later.
+
 The fat archive contains executables for both architectures. Each native archive contains
 the tools for one architecture and the libraries for both compiler targets. The toolchain
 also provides C runtimes for the Raspberry Pi Pico and Pico 2.
