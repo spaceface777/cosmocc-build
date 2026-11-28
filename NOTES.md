@@ -9,6 +9,16 @@ the West launcher and the pure-Python replacement for `rpds`.
 The xz recipe applies its CLI patch in a private copy so bsdtar uses the shared,
 unmodified xz sources.
 
+Cosmopolitan has no patch directory. Its changes are commits on the `fork` branch of
+[spaceface777/cosmopolitan](https://github.com/spaceface777/cosmopolitan), on top of
+upstream `master`. `sources.txt` pins the archive of one commit of that branch. To change
+the libc, commit to the fork, tag the commit `pin-<first 12 hex digits>`, push the branch
+and the tag, and put the commit's archive URL and SHA-256 in `sources.txt`. The tag keeps a
+pinned commit downloadable after the branch is rebased. The same rules apply to its commits
+as to patches: one logical change each, in dependency order, and corrections folded into
+the commit they repair (with a rebase). [tests/cosmopolitan](tests/cosmopolitan/README.md)
+numbers the commits from `0001` and lists the check for each.
+
 Keep one logical change per patch. Fold follow-up corrections into the patch they repair.
 Keep unrelated fixes separate even when they touch the same file. Preserve the series order
 where it makes dependencies clear. Number each series consecutively from `0001`.
@@ -22,7 +32,7 @@ See [tests/](tests/README.md) for the check associated with each patch.
 
 For Cosmopolitan, build the same small reproducer three times with GCC from the official
 cosmocc 4.0.2 release. First use its bundled libc. Then use an unmodified build of the
-current upstream `master`. Finally apply only the candidate to that same commit, rebuild
+current upstream `master`. Finally cherry-pick only the candidate commit onto that same commit, rebuild
 libc, and relink the reproducer. Record the commit, platform, commands, output, and exit
 status. The first two runs must show the bug. The third must show the expected result.
 Include the smallest reproducer and both results in the submission. List any patch

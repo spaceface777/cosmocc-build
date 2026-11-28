@@ -70,7 +70,7 @@ build() {
   cp -a "$BOOT" "$TC"
   rm -rf "$TC"/*-linux-cosmo/lib
 
-  # Our fixupobj first (patches/cosmopolitan/0025: x86-64 IFUNC relocations for lld), which then
+  # Our fixupobj first (cosmopolitan change 0025: x86-64 IFUNC relocations for lld), which then
   # post-processes every library mode. It's built with the source tree's bootstrap fixupobj,
   # not 4.0.2's, which rewrites x86-64 %fs TLS accesses to %gs: the new Linux libc sets up %fs.
   # A fresh source tree afterwards, so that no object that the bootstrap fixupobj processed ends

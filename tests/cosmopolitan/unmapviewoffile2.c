@@ -1,5 +1,5 @@
 // Calls UnmapViewOfFile2() on Windows. Without the import from the memory API
-// set (patch 0011), the program does not start: the loader stops with
+// set (cosmopolitan change 0011), the program does not start: the loader stops with
 // STATUS_ENTRYPOINT_NOT_FOUND (0xc0000139). With it, the program prints "ok".
 #include <cosmo.h>
 #include <libc/dce.h>

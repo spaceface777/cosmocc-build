@@ -11,6 +11,8 @@ and platform tests. Check the source and host state before relying on old result
   Give each patch a purpose and a test when possible. See NOTES.md for the upstream matrix.
 - Compare patched source trees when regrouping patches. Source keys include patch text
   and sidecars. Changes to lib.sh affect all job keys that use it.
+- Cosmopolitan changes are commits on the `fork` branch of spaceface777/cosmopolitan,
+  pinned by archive in sources.txt. See NOTES.md. The same patch rules apply to them.
 
 ## Testing
 

@@ -49,7 +49,7 @@ PROFILE=$O/$ARCH/pgo/profile/llvm.profdata
 
 # profdata <llvm-profdata argument>...: the seed release's llvm-profdata, as it is: not
 # instrumented, of the LLVM that wrote the counts' format (it built the instrumented one), and
-# single-threaded (the seed's libc may predate patches 0039 and 0040, whose races crash LLVM's
+# single-threaded (the seed's libc may predate cosmopolitan changes 0039 and 0040, whose races crash LLVM's
 # thread pools now and then)
 profdata() {
   src "seed-$ARCH"
