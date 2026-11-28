@@ -52,6 +52,12 @@ corresponding `-c++` command for C++. On Windows, use the `.exe` alias for a
 per-architecture compiler, or run the fat driver from the bundle's `sh`.
 On Unix, use `#!/usr/bin/env COMMAND` to invoke an APE from a script's shebang.
 
+The bundle's CMake builds APEs by default. For a new build directory that names no toolchain
+file, compiler (`CC`, `CXX`) or target system, it uses `share/cosmocc/toolchain.cmake`. That
+file selects the bundle's clang for the host's architecture and names executables `*.exe`.
+Other CMake versions can use it with `--toolchain`. To build for the host instead, set `CC`
+and `CXX`, or pass `-DCMAKE_TOOLCHAIN_FILE=`.
+
 The Unix installer accepts `--dir`, `--version`, and `--archive`. If the system's tar
 cannot unpack the release, the installer can download the release's `bsdtar`.
 For an offline install, supply it with `--bsdtar FILE`.

@@ -205,6 +205,30 @@ mv "$W/Moved Tools" "$W/tools"
 K="$W/tools/cosmocc"
 check "build with the activated bundle" clean bash -c '
   cd "$2" && . "$1/activate" && cosmocc -o hello hello.c && ./hello' sh "$K" "$W/work"
+# The bundle's CMake builds APEs by default (share/cosmocc/toolchain.cmake): with no toolchain
+# file, compiler or target system, and on every host, programs that it builds and runs. A project
+# that sets its own target system keeps it, as Zephyr does.
+mkdir -p "$W/work/cm" "$W/work/own"
+cat >"$W/work/cm/CMakeLists.txt" <<'EOF'
+cmake_minimum_required(VERSION 3.20)
+project(hello C)
+include(CheckCSourceRuns)
+check_c_source_runs("int main(void) { return 0; }" RUNS)
+if(NOT RUNS)
+  message(FATAL_ERROR "try_run failed")
+endif()
+add_executable(hello ../hello.c)
+enable_testing()
+add_test(NAME hello COMMAND hello)
+EOF
+printf 'cmake_minimum_required(VERSION 3.20)\nset(CMAKE_SYSTEM_NAME Generic)\nproject(own NONE)\nmessage(STATUS "system: ${CMAKE_SYSTEM_NAME}")\n' \
+  >"$W/work/own/CMakeLists.txt"
+check "the bundle's CMake builds APEs by default" clean bash -c '
+  cd "$2/cm" && . "$1/activate" && cmake -S . -B build -G Ninja && cmake --build build &&
+  ./build/hello.exe && ctest --test-dir build && cmake --build build | grep -q "no work to do"' \
+  sh "$K" "$W/work"
+check "a project's own target system wins" clean bash -c '
+  cd "$2/own" && . "$1/activate" && cmake -S . -B build | grep -q "system: Generic"' sh "$K" "$W/work"
 # A program rebuilt in place must run even while the original file handle is open.
 [ -n "$macos" ] && check "a program rebuilt in place while open still runs" clean bash -c '
   cd "$2" && . "$1/activate" && sed s/hello/HELLO/ hello.c >hello2.c && cosmocc -o hello2 hello2.c &&

@@ -24,6 +24,6 @@ cp "$t/cosmocc-env.exe" "$T/bin/cosmocc-env.exe"
 cp "$DIST/activate" "$DIST/activate.fish" "$DIST/activate.ps1" "$T/"
 awk '{ sub(/\r$/, ""); printf "%s\r\n", $0 }' "$DIST/activate.bat" >"$T/activate.bat"
 mkdir -p "$T/share/cosmocc"
-cp "$DIST/install.sh" "$DIST/install.ps1" "$T/share/cosmocc/"
+cp "$DIST/install.sh" "$DIST/install.ps1" "$DIST/toolchain.cmake" "$T/share/cosmocc/"
 
 sh "$DIST/layout.sh" "$T"
