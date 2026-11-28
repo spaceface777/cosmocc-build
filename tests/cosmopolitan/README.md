@@ -22,6 +22,7 @@ Use GCC from cosmocc 4.0.2 and the three libc builds in
   process timeout. `pthread_create` must return `ENOTSUP`.
 - Run `zoneinfo.c` against the built distribution. It must find the generated
   `America/Coyhaique` zone after linking `localtime`.
+- Run `strtol-spaces.c`. Every white-space character must print `ok`.
 
 ## Patch checks
 
@@ -75,6 +76,7 @@ Use GCC from cosmocc 4.0.2 and the three libc builds in
 | 0046 | Run `clock-nanosleep-windows.c` on native Windows. |
 | 0047 | On macOS 26 Apple Silicon, compile `ape-fork.c` as a fixed-address APE. Run it under the loader. Repeat within a short time budget because different layouts can hide the collision. |
 | 0048 | Run the versioned-loader install and fallback checks in [dist/test.sh](../../dist/test.sh). |
+| 0049 | Run `strtol-spaces.c`. |
 
 ## Verified upstream matrix
 

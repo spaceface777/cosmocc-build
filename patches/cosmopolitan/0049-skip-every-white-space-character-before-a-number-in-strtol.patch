@@ -1,0 +1,27 @@
+Subject: Skip every white-space character before a number in strtol
+
+C requires strtol, strtoul, and their wide and long long forms to skip the
+characters that isspace() accepts. CONSUME_SPACES skipped only space and tab,
+so "\n5" converted nothing. A reader that parses one number per line with
+strtoull, as ccache reads its statistics files, stopped after the first line:
+every counter after it read as zero, and ccache's size limit never applied.
+tests/cosmopolitan/strtol-spaces.c parses a number after each white-space
+character and fails when one is not skipped.
+
+--- a/libc/fmt/internal.h
++++ b/libc/fmt/internal.h
+@@ -5,10 +5,10 @@
+ #include "libc/nt/thunk/msabi.h"
+ #include "libc/str/str.h"
+ 
+-#define CONSUME_SPACES(t, s, c) \
+-  if (endptr)                   \
+-    *endptr = (t *)(s);         \
+-  while (c == ' ' || c == '\t') \
++#define CONSUME_SPACES(t, s, c)                \
++  if (endptr)                                  \
++    *endptr = (t *)(s);                        \
++  while (c == ' ' || (c >= '\t' && c <= '\r')) \
+   c = *++s
+ 
+ #define GET_SIGN(s, c, d)   \

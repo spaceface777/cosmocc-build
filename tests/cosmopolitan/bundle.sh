@@ -10,7 +10,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 cc=$bin/$arch-unknown-cosmo-cc
-for test in getdelim-unbuffered getauxval-pagesz thread-stack zoneinfo; do
+for test in getdelim-unbuffered getauxval-pagesz thread-stack zoneinfo strtol-spaces; do
   "$cc" -O2 "$tests/$test.c" -o "$work/$test.com"
   case $test in
     getdelim-unbuffered) printf 'x:y' | "$work/$test.com" ;;
