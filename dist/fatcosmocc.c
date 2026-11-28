@@ -716,7 +716,7 @@ int main(int argc, char *argv[]) {
   Add(&ape, "-V"), Add(&ape, vector);
   Add(&ape, "-l"), Add(&ape, Tool("ape-x86_64.elf"));
   Add(&ape, "-l"), Add(&ape, Tool("ape-aarch64.elf"));
-  Add(&ape, "-M"), Add(&ape, Tool("ape-m1.c"));
+  Add(&ape, "-l"), Add(&ape, Tool("ape.macho"));
   Add(&ape, "-o"), Add(&ape, output);
   if (strip)
     Add(&ape, "-s");

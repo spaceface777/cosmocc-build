@@ -14,7 +14,7 @@ printf '#include <stdio.h>\nint main(void) { puts("second"); }\n' >"$work/second
 
 [ "$("$loader" "$work/probe.com")" = first ]
 identity=$(/usr/bin/stat -f '%d-%i' "$work/probe.com")
-[ -f "$TMPDIR/.ape-1.11-copy-$identity" ]
+[ -f "$TMPDIR/.ape-1.12-copy-$identity" ]
 
 exec 3<"$work/probe.com"
 cat "$work/replacement.com" >"$work/probe.com"

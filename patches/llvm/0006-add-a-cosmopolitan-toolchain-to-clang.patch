@@ -9,9 +9,10 @@ areas (-mftrace, -mno-ftrace), frame records, no red zone and indirect TLS refer
 outside the Linux-only modes, signed char, -fportcosmo by default, no PIC, no ifunc (no
 loader applies IRELATIVE), and a link with ld.lld and the bundle's linker script,
 followed by fixupobj, and for -o foo.com an APE: objcopy and zipcopy on x86-64, apelink with
-the APE loaders on arm64 (as the fat cosmocc does), so that the per-architecture drivers make
-programs that start on macOS too. --coverage links the profile runtime, as -fprofile-generate
-does: upstream's Linux toolchain asks needsGCovInstrumentation() as well as needsProfileRT().
+the APE loaders on arm64 (as the fat cosmocc does: the universal macOS loader, ape.macho), so
+that the per-architecture drivers make programs that start on macOS too. --coverage links the
+profile runtime, as -fprofile-generate does: upstream's Linux toolchain asks
+needsGCovInstrumentation() as well as needsProfileRT().
 -pthread is claimed: threads are part of the C library.
 
 diff --git a/clang/include/clang/Basic/DiagnosticDriverKinds.td b/clang/include/clang/Basic/DiagnosticDriverKinds.td
@@ -576,7 +577,7 @@ index 000000000..fa086314a
 +      llvm::sys::path::append(P, Name);
 +      return Args.MakeArgString(P);
 +    };
-+    Run("apelink", {"-l", Bin("ape-aarch64.elf"), "-M", Bin("ape-m1.c"), "-o",
++    Run("apelink", {"-l", Bin("ape-aarch64.elf"), "-l", Bin("ape.macho"), "-o",
 +                    Output.getFilename(), LinkOut});
 +  } else if (Ape) {
 +    // the Linux-only modes: the stripped ELF, followed by its zip

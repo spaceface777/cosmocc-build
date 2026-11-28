@@ -87,11 +87,7 @@ check() {
   esac
   if [ "$2" = "$host" ]; then
     if [ "$host_os" = Darwin ] && [ "$(head -c4 "$1")" = "$(printf '\177ELF')" ]; then
-      case $host in
-        aarch64) loader=$bin/ape-arm64.macho ;;
-        x86_64) loader=$bin/ape-x86_64.macho ;;
-      esac
-      [ "$("$loader" "$1")" = "${3:-42}" ]
+      [ "$("$bin/ape.macho" "$1")" = "${3:-42}" ]
     else
       [ "$("$1")" = "${3:-42}" ]
     fi

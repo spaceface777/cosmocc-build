@@ -31,7 +31,7 @@
 
 #define MANIFEST     "share/cosmocc/aliases"
 #define STAMP        "share/cosmocc/installed"
-#define APE_VERSION  "1.11"      // the loader name that cosmo's execve() tries (ape/ape.h)
+#define APE_VERSION  "1.12"      // the loader name that cosmo's execve() tries (ape/ape.h)
 #define DEFAULT_MODE "prepend"   // interactive PATH policy; CI passes --path=replace
 
 // The environment that activation changes. A variable is set to the bundle root, to the
@@ -392,12 +392,15 @@ static void make_alias(struct alias *a, bool loader, bool force_copy) {
   free(target);
 }
 
-// The host's APE loader in bin/, for bin/ape and $HOME/.ape-<version>.
+// The host's APE loader in bin/, for bin/ape and $HOME/.ape-<version>. On macOS the universal
+// one: Rosetta can run this program, and a native program finds the same file.
 static const char *host_loader(void) {
+  if (IsXnu())
+    return "ape.macho";
 #ifdef __aarch64__
-  return IsXnu() ? "ape-arm64.macho" : "ape-aarch64.elf";
+  return "ape-aarch64.elf";
 #else
-  return IsXnu() ? "ape-x86_64.macho" : "ape-x86_64.elf";
+  return "ape-x86_64.elf";
 #endif
 }
 

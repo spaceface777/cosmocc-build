@@ -84,7 +84,7 @@ dist/test.sh rewrites an open APE and runs it again.
 +    return -1;
 +  /* $TMPDIR, as the APE prologue uses it (confstr() would cost 1 ms) */
 +  if (!(q = getenv("TMPDIR")) || !*q || strlen(q) > sizeof(path) - 64) return -1;
-+  q = stpcpy(stpcpy(path, q), "/.ape-1.11-copy-");
++  q = stpcpy(stpcpy(path, q), "/.ape-1.12-copy-");
 +  q = Utoa(q, st.st_dev), *q++ = '-';
 +  Utoa(q, st.st_ino);
 +  GetCopyKey(&st, &key);

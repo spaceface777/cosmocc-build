@@ -94,6 +94,18 @@ and prints a warning.
 The archive carries an alias manifest. Installation creates aliases and selects a native
 APE loader. The version in Cosmopolitan's `ape/ape.h` must agree with the installer.
 Cached loaders can outlive a release, so a loader version bump changes the cache name.
+A bump also renames each `.ape-<version>` name that `ape/ape-m1.c` spells out itself.
+
+The macOS loader is one universal Mach-O, `bin/ape.macho`: the x86-64 libc's loader and the
+prebuilt Apple Silicon one. `package.sh` builds it. Every APE embeds it and installs it as
+`$TMPDIR/.ape-<version>`, and the installer as `bin/ape` and `~/.ape-<version>`. XNU runs the
+slice for the CPU, and Rosetta the x86-64 slice in a process that it translates. A loader for
+one CPU at that shared path would start every later APE on that CPU: release 142 could leave
+an x86-64 one after a Rosetta run, and then lld aborted on every native link. The x86-64
+prologue (`ape.S`) carries only the x86-64 loader. On macOS it uses the universal loader if
+another APE installed it, and otherwise extracts its own as `$TMPDIR/.ape-<version>-x86_64`,
+which nothing else starts. The arm64 clang driver also links `bin/ape.macho` into its APEs
+(`patches/llvm/0006`).
 
 The Apple Silicon loader checks that fixed-address program segments fit in its address
 space. It maps executable pages from a signed private clone or copy in `$TMPDIR`.
@@ -102,7 +114,7 @@ the file open. That can kill the next run after an in-place rebuild.
 
 If `ape/ape-m1.c` changes, run `dist/ape-arm64.sh --update` on Apple Silicon with the
 patched source. Include the resulting Mach-O and source checksum in the same change.
-`dist/bundle.sh` checks the source checksum when it builds the distribution.
+`package.sh` checks the source checksum before it links any program.
 
 ## Tests and current limits
 

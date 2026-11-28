@@ -44,11 +44,11 @@ else
     clean sh "$DIST/install.sh" --archive "$archive" --dir "$I"
 fi
 check "aliases match the manifest" clean "$I/bin/ape" "$I/bin/cosmocc-env.exe" check
-check "loader installed as ~/.ape-1.11" test -x "$W/home/.ape-1.11"
+check "loader installed as ~/.ape-1.12" test -x "$W/home/.ape-1.12"
 check "no installer files left in TMPDIR" sh -c '
-  [ -z "$(find "$1" -mindepth 1 -maxdepth 1 ! -name ".ape-1.11-copy-*" -print)" ]' sh "$W/tmp"
+  [ -z "$(find "$1" -mindepth 1 -maxdepth 1 ! -name ".ape-1.12-copy-*" -print)" ]' sh "$W/tmp"
 check "second run" clean sh "$DIST/install.sh" --archive "$archive" --dir "$I"
-check "second run keeps ~/.ape-1.11" grep -q 'home_loader.*kept' "$I/share/cosmocc/installed"
+check "second run keeps ~/.ape-1.12" grep -q 'home_loader.*kept' "$I/share/cosmocc/installed"
 check "no staging directories left" sh -c "[ \"\$(ls '$W/My Tools')\" = cosmocc ]"
 
 # An unrelated directory is never replaced.
@@ -183,12 +183,12 @@ check "#!/usr/bin/env scripts with bundle interpreters" clean bash -c '
   . "$1/activate"; printf "#!/usr/bin/env bash\necho \$BASH_VERSION\n" >"$2/envbash"; chmod +x "$2/envbash"
   case $("$2/envbash") in 5.*) ;; *) exit 1 ;; esac' sh "$I" "$W/work"
 
-# Cosmo callers without ~/.ape-1.11: execve() falls back to sh, which finds ape on PATH.
-mv "$W/home/.ape-1.11" "$W/home/.ape-1.11.away"
-check "cosmo callers without ~/.ape-1.11" clean bash -c '
-  . "$1/activate"; sh -c "make --version" >/dev/null && [ ! -e "$HOME/.ape-1.11" ] &&
-  [ ! -e "$TMPDIR/.ape-1.11" ]' sh "$I"
-mv "$W/home/.ape-1.11.away" "$W/home/.ape-1.11"
+# Cosmo callers without ~/.ape-1.12: execve() falls back to sh, which finds ape on PATH.
+mv "$W/home/.ape-1.12" "$W/home/.ape-1.12.away"
+check "cosmo callers without ~/.ape-1.12" clean bash -c '
+  . "$1/activate"; sh -c "make --version" >/dev/null && [ ! -e "$HOME/.ape-1.12" ] &&
+  [ ! -e "$TMPDIR/.ape-1.12" ]' sh "$I"
+mv "$W/home/.ape-1.12.away" "$W/home/.ape-1.12"
 
 # Relocation: the aliases are relative.
 chmod u+w "$W/My Tools"
@@ -207,6 +207,38 @@ check "build with the activated bundle" clean bash -c '
 [ -n "$macos" ] && check "a program rebuilt in place while open still runs" clean bash -c '
   cd "$2" && . "$1/activate" && sed s/hello/HELLO/ hello.c >hello2.c && cosmocc -o hello2 hello2.c &&
   cp hello inplace && ./inplace && exec 3<inplace && cat hello2 >inplace && ./inplace' sh "$K" "$W/work"
+# macOS: one universal loader for every CPU. A program with a fresh TMPDIR and HOME, and no ape
+# on PATH, installs it itself, natively and under Rosetta, and then a program runs natively. An
+# x86-64 program from the per-architecture driver (ape.S) leaves the shared loader path alone.
+if [ -n "$macos" ]; then
+  universal() { file "$1" | grep -q 'universal binary with 2 architectures'; }
+  check "bin/ape.macho is universal" universal "$K/bin/ape.macho"
+  check "~/.ape-1.12 is bin/ape.macho" cmp "$K/bin/ape.macho" "$W/home/.ape-1.12"
+  printf '#include <unistd.h>\nint main(void) { sleep(2); }\n' >"$W/work/sleeper.c"
+  printf '#include <stdio.h>\n#include <sys/utsname.h>\nint main(void) {\n  struct utsname u;\n  return uname(&u) || puts(u.machine) < 0;\n}\n' \
+    >"$W/work/machine.c"
+  check "build programs that sleep and that print the CPU" clean bash -c '
+    cd "$2" && . "$1/activate" && cosmocc -o sleeper sleeper.c && cosmocc -o machine machine.c &&
+    x86_64-unknown-cosmo-cc -o machine-x86.com machine.c' sh "$K" "$W/work"
+  mkdir "$W/fresh"
+  u='file "$2/.ape-1.12" | grep -q "universal binary with 2 architectures"'
+  check "a program installs the universal loader" clean bash -c '
+    cd "$1" && export TMPDIR="$2" HOME="$2" && ./sleeper && eval "$3"' sh "$W/work" "$W/fresh" "$u"
+  if arch -x86_64 /usr/bin/true 2>/dev/null; then
+    rm -rf "$W/fresh" && mkdir "$W/fresh"
+    check "an x86-64 program from ape.S leaves the shared loader path alone" clean bash -c '
+      cd "$1" && export TMPDIR="$2" HOME="$2" && cp machine-x86.com before.com &&
+      arch -x86_64 /bin/sh ./machine-x86.com && [ ! -e "$2/.ape-1.12" ] &&
+      [ -x "$2/.ape-1.12-x86_64" ] && cmp before.com machine-x86.com' sh "$W/work" "$W/fresh"
+    check "under Rosetta, a program installs the universal loader too" clean bash -c '
+      cd "$1" && export TMPDIR="$2" HOME="$2" && arch -x86_64 /bin/sh ./sleeper && eval "$3"' \
+      sh "$W/work" "$W/fresh" "$u"
+    [ "$(uname -m)" = arm64 ] && check "then a program runs natively" clean bash -c '
+      cd "$1" && export TMPDIR="$2" HOME="$2" && [ "$(./machine)" = aarch64 ]' sh "$W/work" "$W/fresh"
+  fi
+  rm -rf "$W/fresh"
+fi
+
 # Two shells at once, each building.
 for n in 1 2; do
   mkdir -p "$W/work/$n"

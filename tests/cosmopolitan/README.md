@@ -77,6 +77,7 @@ Use GCC from cosmocc 4.0.2 and the three libc builds in
 | 0047 | On macOS 26 Apple Silicon, compile `ape-fork.c` as a fixed-address APE. Run it under the loader. Repeat within a short time budget because different layouts can hide the collision. |
 | 0048 | Run the versioned-loader install and fallback checks in [dist/test.sh](../../dist/test.sh). |
 | 0049 | Run `strtol-spaces.c`. |
+| 0050 | On Apple Silicon, run the universal-loader checks in [dist/test.sh](../../dist/test.sh): a program installs `bin/ape.macho`'s universal loader, natively and under Rosetta. After the Rosetta install, a program must report `aarch64`. An x86-64 program from `ape.S` must leave `$TMPDIR/.ape-1.12` absent and itself unchanged. |
 
 ## Verified upstream matrix
 

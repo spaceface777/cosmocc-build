@@ -60,7 +60,7 @@ case $os in
     loader=ape-$arch.elf
     ;;
   Darwin)
-    if [ $arch = aarch64 ]; then loader=ape-arm64.macho; else loader=ape-x86_64.macho; fi
+    loader=ape.macho  # universal: x86_64 and arm64
     ;;
   MINGW*|MSYS*|CYGWIN*) die "on Windows, run install.ps1 in PowerShell" ;;
   *) die "unsupported system: $os" ;;

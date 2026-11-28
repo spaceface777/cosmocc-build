@@ -240,6 +240,40 @@ OUT=$O/cosmocc
 APELINK=$LIBC/bin/apelink
 rm -rf "$OUT"
 
+# The macOS APE loader, one universal Mach-O: the x86_64 libc's loader and the prebuilt Apple
+# Silicon one (CI has no Mac), which must come from the shipped ape-m1.c. Every APE installs this
+# file as $TMPDIR/.ape-<version>, and the installer as bin/ape and ~/.ape-<version>. xnu runs the
+# slice for the CPU, and Rosetta the x86_64 one in a process that it translates. One CPU's loader
+# there would start every later APE on that CPU.
+MACOS_LOADER=$O/ape.macho
+sum=$(sha256sum "$O/aarch64/libc/bin/ape-m1.c" | cut -d' ' -f1)
+if [ "$sum" != "$(cat "$ROOT/dist/ape-m1.c.sha256")" ]; then
+  echo "package: ape-m1.c changed: rebuild dist/ape-arm64.macho on a Mac" \
+    "(dist/ape-arm64.sh --update)" >&2
+  exit 1
+fi
+python3 -I - "$O/x86_64/libc/bin/ape-x86_64.macho" "$ROOT/dist/ape-arm64.macho" \
+  "$MACOS_LOADER" <<'EOF'
+import struct, sys
+# lipo's layout: the big-endian fat header, then each slice at its alignment (16 KiB for arm64)
+*slices, out = sys.argv[1:]
+header = struct.pack(">II", 0xCAFEBABE, len(slices))
+body = b""
+offset = 1 << 12
+for path in slices:
+    with open(path, "rb") as f:
+        data = f.read()
+    magic, cpu, sub = struct.unpack_from("<Iii", data)
+    assert magic == 0xFEEDFACF, path + ": not a 64-bit Mach-O"
+    align = 14 if cpu == 0x100000C else 12
+    offset = -(-offset >> align) << align
+    body = body.ljust(offset, b"\0") + data
+    header += struct.pack(">iiIII", cpu, sub, offset, len(data), align)
+    offset += len(data)
+with open(out, "wb") as f:
+    f.write(header + body[len(header):])
+EOF
+
 merge() {
   mkdir -p "$2"
   for t in "$O/$1/libc" "$O/$1"/tools/*; do
@@ -316,7 +350,7 @@ fat_or_copy() {
     echo "apelink $1"
     name=${1#./}
     set -- -V linux+mac+windows -l "$O/x86_64/libc/bin/ape-x86_64.elf" \
-      -l "$O/aarch64/libc/bin/ape-aarch64.elf" -M "$O/aarch64/libc/bin/ape-m1.c"
+      -l "$O/aarch64/libc/bin/ape-aarch64.elf" -l "$MACOS_LOADER"
     # with the symbol tables, which symtabs.tar.xz also gets
     "$APELINK" -0 "$@" -o "$OUT/$name" "$x" "$a"
     save_symtabs "$OUT/$name" "$name"
@@ -370,9 +404,9 @@ package_native() {
     if is_slice "$f"; then
       # the systems that the libc supports (patches/cosmopolitan/0030): no Windows on arm64
       if [ "$ARCH" = aarch64 ]; then
-        set -- -V linux+mac -l "$OUT/bin/ape-$ARCH.elf" -M "$OUT/bin/ape-m1.c"
+        set -- -V linux+mac -l "$OUT/bin/ape-$ARCH.elf" -l "$MACOS_LOADER"
       else
-        set -- -V linux+mac+windows -l "$OUT/bin/ape-$ARCH.elf"
+        set -- -V linux+mac+windows -l "$OUT/bin/ape-$ARCH.elf" -l "$MACOS_LOADER"
       fi
       echo "apelink ${f#"$OUT"/}"
       "$APELINK" -0 "$@" -o "$f.ape-tmp" "$f"
@@ -397,6 +431,8 @@ fi
 rm -f "$OUT/.key"
 clang_intrinsics "$OUT"
 python_library
+cp "$MACOS_LOADER" "$OUT/bin/ape.macho"
+chmod 755 "$OUT/bin/ape.macho"
 
 # The installer program, the activation scripts and the alias manifest. The archive holds
 # regular files only: the installer creates the aliases (dist/layout.sh).
