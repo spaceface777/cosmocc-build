@@ -107,6 +107,12 @@ another APE installed it, and otherwise extracts its own as `$TMPDIR/.ape-<versi
 which nothing else starts. The arm64 clang driver also links `bin/ape.macho` into its APEs
 (`patches/llvm/0006`).
 
+XNU names a process after the file that it executes, which for an APE is the loader. The Apple
+Silicon loader therefore clones itself as `$TMPDIR/.ape-<version>.d/NAME` when it runs a
+program under another name. The APE prologue and cosmo's `execve()` run that clone first.
+The x86-64 loader makes no clones, so programs under Rosetta and on Intel Macs keep the
+loader's name.
+
 The Apple Silicon loader checks that fixed-address program segments fit in its address
 space. It maps executable pages from a signed private clone or copy in `$TMPDIR`.
 A direct mapping of the original can retain a stale signature while another process has

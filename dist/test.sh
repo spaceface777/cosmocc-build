@@ -45,8 +45,10 @@ else
 fi
 check "aliases match the manifest" clean "$I/bin/ape" "$I/bin/cosmocc-env.exe" check
 check "loader installed as ~/.ape-1.12" test -x "$W/home/.ape-1.12"
+# The loader's private program copies and its clones named after programs (ape-m1.c) may stay.
 check "no installer files left in TMPDIR" sh -c '
-  [ -z "$(find "$1" -mindepth 1 -maxdepth 1 ! -name ".ape-1.12-copy-*" -print)" ]' sh "$W/tmp"
+  [ -z "$(find "$1" -mindepth 1 -maxdepth 1 ! -name ".ape-1.12-copy-*" ! -name .ape-1.12.d \
+    -print)" ]' sh "$W/tmp"
 check "second run" clean sh "$DIST/install.sh" --archive "$archive" --dir "$I"
 check "second run keeps ~/.ape-1.12" grep -q 'home_loader.*kept' "$I/share/cosmocc/installed"
 check "no staging directories left" sh -c "[ \"\$(ls '$W/My Tools')\" = cosmocc ]"
@@ -208,8 +210,9 @@ check "build with the activated bundle" clean bash -c '
   cd "$2" && . "$1/activate" && sed s/hello/HELLO/ hello.c >hello2.c && cosmocc -o hello2 hello2.c &&
   cp hello inplace && ./inplace && exec 3<inplace && cat hello2 >inplace && ./inplace' sh "$K" "$W/work"
 # macOS: one universal loader for every CPU. A program with a fresh TMPDIR and HOME, and no ape
-# on PATH, installs it itself, natively and under Rosetta, and then a program runs natively. An
-# x86-64 program from the per-architecture driver (ape.S) leaves the shared loader path alone.
+# on PATH, installs it itself, natively and under Rosetta, and then a program runs natively. A
+# process is named after its program. An x86-64 program from the per-architecture driver (ape.S)
+# leaves the shared loader path alone.
 if [ -n "$macos" ]; then
   universal() { file "$1" | grep -q 'universal binary with 2 architectures'; }
   check "bin/ape.macho is universal" universal "$K/bin/ape.macho"
@@ -224,6 +227,13 @@ if [ -n "$macos" ]; then
   u='file "$2/.ape-1.12" | grep -q "universal binary with 2 architectures"'
   check "a program installs the universal loader" clean bash -c '
     cd "$1" && export TMPDIR="$2" HOME="$2" && ./sleeper && eval "$3"' sh "$W/work" "$W/fresh" "$u"
+  check "a program's process is named after it" clean bash -c '
+    cd "$1" && export TMPDIR="$2" HOME="$2" && [ -x "$2/.ape-1.12.d/sleeper" ] &&
+    { ./sleeper & sleep 1; ps -o comm= -p $!; } | grep -q "/sleeper$"' sh "$W/work" "$W/fresh"
+  check "a cosmo program starts it under its name" clean bash -c '
+    cd "$2" && export TMPDIR="$3" HOME="$3" &&
+    "$1/posix/bin/sh" -c "./sleeper & sleep 1; ps -o comm= -p \$!" | grep -q "/sleeper$"' \
+    sh "$K" "$W/work" "$W/fresh"
   if arch -x86_64 /usr/bin/true 2>/dev/null; then
     rm -rf "$W/fresh" && mkdir "$W/fresh"
     check "an x86-64 program from ape.S leaves the shared loader path alone" clean bash -c '

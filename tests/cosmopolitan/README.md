@@ -78,6 +78,7 @@ Use GCC from cosmocc 4.0.2 and the three libc builds in
 | 0048 | Run the versioned-loader install and fallback checks in [dist/test.sh](../../dist/test.sh). |
 | 0049 | Run `strtol-spaces.c`. |
 | 0050 | On Apple Silicon, run the universal-loader checks in [dist/test.sh](../../dist/test.sh): a program installs `bin/ape.macho`'s universal loader, natively and under Rosetta. After the Rosetta install, a program must report `aarch64`. An x86-64 program from `ape.S` must leave `$TMPDIR/.ape-1.12` absent and itself unchanged. |
+| 0051 | Run the process-name checks in [dist/test.sh](../../dist/test.sh): from a shell and from a cosmo program, `ps -o comm=` names the program, not the loader. |
 
 ## Verified upstream matrix
 
