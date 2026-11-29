@@ -429,12 +429,22 @@ warm_get() {  # warm_get <output>: its job's last warm caches into $O/warm, and 
     rm "$O/warm.tar.zst"
   fi
   export WARM=$O/warm
+  # as unused, until this job uses them (warm_put)
+  find "$O/warm" -type f -exec touch -d @0 {} +
+  date +%s >"$O/warm.start"
 }
 
 warm_put() {  # warm_put <output>: save the warm caches that its job used, if any
   [ -d "$O/warm" ] || return 0
+  # only what this job used: ccache sets the modification time of the entries that it hits
+  # or stores, and lld the access time of its ThinLTO objects (warm_get set both to 1970)
+  start=$(($(cat "$O/warm.start") - 1))
   if [ -d "$O/warm/ccache" ]; then
     CCACHE_DIR=$O/warm/ccache ccache --show-stats || :
+    CCACHE_DIR=$O/warm/ccache ccache --evict-older-than "$(($(date +%s) - start))s" >/dev/null
+  fi
+  if [ -d "$O/warm/thinlto" ]; then
+    find "$O/warm/thinlto" -type f ! -newerat "@$start" -delete
   fi
   tar -C "$O/warm" -cf - . | zstd -T0 -3 -q >"$O/warm.tar.zst"
   log "save warm caches: $(warm_tag "$1"), $(du -h "$O/warm.tar.zst" | cut -f1)"

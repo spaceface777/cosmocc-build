@@ -143,7 +143,7 @@ warm_wrap() {
   for ww_cc; do
     { echo '#!/bin/sh'
       for ww_v in CCACHE_DIR CCACHE_COMPILERTYPE CCACHE_COMPILERCHECK CCACHE_MAXSIZE \
-          CCACHE_SLOPPINESS; do
+          CCACHE_SLOPPINESS CCACHE_DEPEND; do
         eval "printf \"export %s='%s'\\n\" \"\$ww_v\" \"\$$ww_v\""
       done
       printf "exec '%s' '%s' \"\$@\"\n" "$(command -v ccache)" "$ww_cc"
@@ -152,10 +152,14 @@ warm_wrap() {
   done
 }
 
-# warm_compiler <type> <identity>: the compiler that the following compiles run, for ccache
+# warm_compiler <type> <identity>: the compiler that the following compiles run, for ccache.
+# Depend mode: where a compile writes its dependencies (-MD, as CMake's builds do), ccache takes
+# its headers from them and never runs the preprocessor, which a miss otherwise costs; the
+# preprocessor's fallback only finds a hit when the paths change, and ours don't. Compiles
+# without -MD (cosmo's, which uses mkdeps) keep the direct mode.
 warm_compiler() {
   export CCACHE_DIR="$WARM/ccache" CCACHE_COMPILERTYPE=$1 CCACHE_COMPILERCHECK="string:$2"
-  export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-4G} CCACHE_SLOPPINESS=time_macros
+  export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-4G} CCACHE_SLOPPINESS=time_macros CCACHE_DEPEND=1
 }
 
 toolchain() {
