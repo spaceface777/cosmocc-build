@@ -440,8 +440,9 @@ warm_put() {  # warm_put <output>: save the warm caches that its job used, if an
   # or stores, and lld the access time of its ThinLTO objects (warm_get set both to 1970)
   start=$(($(cat "$O/warm.start") - 1))
   if [ -d "$O/warm/ccache" ]; then
-    CCACHE_DIR=$O/warm/ccache ccache --show-stats || :
-    CCACHE_DIR=$O/warm/ccache ccache --evict-older-than "$(($(date +%s) - start))s" >/dev/null
+    c=$(warm_ccache)
+    CCACHE_DIR=$O/warm/ccache "$c" --show-stats || :
+    CCACHE_DIR=$O/warm/ccache "$c" --evict-older-than "$(($(date +%s) - start))s" >/dev/null
   fi
   if [ -d "$O/warm/thinlto" ]; then
     find "$O/warm/thinlto" -type f ! -newerat "@$start" -delete

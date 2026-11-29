@@ -131,6 +131,25 @@ job() {
 # compiler by the string given (warm_compiler), not by its file's time, which a fresh job's
 # copy of the toolchain changes.
 
+# warm_ccache: our ccache, the seed release's, made ELF (as seed_toolchain makes its programs),
+# for the host: the libc job builds x86-64's macOS loaders with ARCH=x86_64 on AArch64 too. Its
+# version keys its cache: a new seed with another ccache version starts the warm caches afresh
+warm_ccache() {
+  wc_h=$(uname -m)
+  [ "$wc_h" != arm64 ] || wc_h=aarch64
+  # (not $B/ccache, the ccache job's build directory)
+  wc_ccache=$O/$wc_h/build/warm-ccache/ccache
+  if [ ! -f "$wc_ccache" ] || [ ! -x "$wc_ccache" ]; then
+    # not in USES: a tool, which no output depends on, rather than a source
+    (ARCH=$wc_h USES=seed-$wc_h; src seed-$wc_h) >&2
+    mkdir -p "${wc_ccache%/*}"
+    "$SRC/seed-$wc_h/bin/ape-$wc_h.elf" "$SRC/seed-$wc_h/bin/assimilate" -e -o "$wc_ccache" \
+      "$SRC/seed-$wc_h/bin/ccache" >&2
+    chmod +x "$wc_ccache"
+  fi
+  echo "$wc_ccache"
+}
+
 # warm_wrap <dir> <compiler>...: in <dir>, a script of each compiler's name that runs it through
 # ccache by its own path, from which clang and GCC find their files and their target, with the
 # compiler's ccache settings (warm_compiler, which comes first) in the script itself: cosmo's
@@ -139,6 +158,7 @@ job() {
 warm_wrap() {
   ww_dir=$1
   shift
+  ww_ccache=$(warm_ccache)  # (an assignment, so that set -e stops at its failure)
   mkdir -p "$ww_dir"
   for ww_cc; do
     { echo '#!/bin/sh'
@@ -146,7 +166,7 @@ warm_wrap() {
           CCACHE_SLOPPINESS CCACHE_DEPEND; do
         eval "printf \"export %s='%s'\\n\" \"\$ww_v\" \"\$$ww_v\""
       done
-      printf "exec '%s' '%s' \"\$@\"\n" "$(command -v ccache)" "$ww_cc"
+      printf "exec '%s' '%s' \"\$@\"\n" "$ww_ccache" "$ww_cc"
     } >"$ww_dir/${ww_cc##*/}"
     chmod +x "$ww_dir/${ww_cc##*/}"
   done

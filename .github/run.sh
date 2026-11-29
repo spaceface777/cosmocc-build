@@ -26,7 +26,7 @@ if [ -n "${PLAN_VARS:-}" ]; then
 fi
 docker run --rm -v "$PWD:/w" -w /w --env-file "$env" debian:trixie-slim sh -c '
   apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl \
-    xz-utils bzip2 unzip patch m4 make perl cmake python3 meson ninja-build jq ccache zstd \
+    xz-utils bzip2 unzip patch m4 make perl cmake python3 meson ninja-build jq zstd \
     $1 >/dev/null &&
   shift && exec ./ci.sh "$@"' sh "${EXTRA_PACKAGES:-}" "$@"
 rc=$?
