@@ -58,8 +58,9 @@ CHAIN = [('libc', None, 'build', 300), ('boot', 'libc', 'build', 300),
          ('profile', 'train', 'build', 300), ('llvm', 'profile', 'build', 360),
          ('tools', 'llvm', 'build', 300), ('check', 'llvm', 'check', 360)]
 ARCHS = ['amd64', 'arm64']
-# the stages whose jobs keep warm caches (ci.sh warm-put): their compiles' ccache and ThinLTO cache
-WARM = ('libc', 'instr', 'train', 'llvm', 'tools')
+# the stages whose jobs keep warm caches (ci.sh warm-put): their compiles' ccache and ThinLTO cache.
+# Not the training's, whose every compile and link must run the instrumented compiler
+WARM = ('libc', 'instr', 'llvm', 'tools')
 OTHER = {'amd64': 'arm64', 'arm64': 'amd64'}
 
 jobs = []  # (id, needs, command, timeout, extra env lines)

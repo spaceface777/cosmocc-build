@@ -153,10 +153,6 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
           SUITE_AUTH: ${{ secrets.SUITE_AUTH }}
-      - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
-        env:
-          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   profile_amd64:
     needs: [plan, train_amd64]
@@ -311,10 +307,6 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
           SUITE_AUTH: ${{ secrets.SUITE_AUTH }}
-      - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
-        env:
-          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   profile_arm64:
     needs: [plan, train_arm64]

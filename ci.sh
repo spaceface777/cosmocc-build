@@ -1069,7 +1069,8 @@ parts() (
 # pipeline's, should this one's fail before it
 train() {
   keys
-  warm_get "$1"
+  # no warm caches: a ccache or ThinLTO cache hit would skip the instrumented compiler's run,
+  # and the profile would lose its counts
   fetch "$ARCH/libc" "$ARCH/tools/llvm-instr"
   p=${1##*/}
   case $p in
