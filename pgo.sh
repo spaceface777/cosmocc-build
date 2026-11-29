@@ -124,9 +124,15 @@ suite() {
     s=$B/quercus-train-suite
     rm -rf "$s"
     "$tc/bin/git" init -q "$s"
+    # SUITE_AUTH, user:token (the CI's GitLab deploy token, a secret), authenticates the fetch:
+    # as a header, which neither the URL nor the checkout's config keeps
+    h=
+    if [ -n "${SUITE_AUTH:-}" ]; then
+      h="http.extraHeader=Authorization: Basic $(printf %s "$SUITE_AUTH" | base64 | tr -d '\n')"
+    fi
     # by its commit, or else every branch (a server may refuse a commit that no ref names)
-    "$tc/bin/git" -C "$s" fetch -q --depth 1 "$SUITE_URL" "$SUITE_COMMIT" ||
-      "$tc/bin/git" -C "$s" fetch -q "$SUITE_URL" '+refs/heads/*:refs/remotes/origin/*'
+    "$tc/bin/git" ${h:+-c "$h"} -C "$s" fetch -q --depth 1 "$SUITE_URL" "$SUITE_COMMIT" ||
+      "$tc/bin/git" ${h:+-c "$h"} -C "$s" fetch -q "$SUITE_URL" '+refs/heads/*:refs/remotes/origin/*'
     "$tc/bin/git" -C "$s" -c advice.detachedHead=false checkout -q "$SUITE_COMMIT"
     [ "$("$tc/bin/git" -C "$s" rev-parse HEAD)" = "$SUITE_COMMIT" ]
     PATH="$tc/bin:$PATH" sh "$s/fetch.sh"

@@ -1,0 +1,256 @@
+# The CI (ci.sh, which run.sh runs in Debian's container on GitHub's hosted runners). Each
+# architecture builds its libc (libc.sh), then LLVM with the pinned seed release's (tools/llvm.sh,
+# with a PGO profile that pgo.sh trains when its inputs change), then its other tools with that
+# LLVM (lib.sh). Package both native releases and a fat release. The plan job computes every
+# output's cache key from the repository, and lists each stage's jobs whose outputs are missing
+# from the build cache (ghcr.io); a stage with none is skipped. On the default branch, the release
+# job publishes the packages. Run by hand (gh workflow run ci.yml -r <branch> -f ...), the
+# inputs are the planner's: vouch, vouch_message, no_vouch and force (NOTES.md).
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      vouch:
+        description: "reuse a stored llvm and/or profile whose weak inputs changed: llvm, profile or llvm,profile"
+        default: ""
+      vouch_message:
+        description: "why the reused build still fits, for the release notes (with vouch)"
+        default: ""
+      no_vouch:
+        description: "1: build everything from this commit's inputs"
+        default: ""
+      force:
+        description: "also run: boot, llvm (rebuild and compare) and/or selfcheck"
+        default: ""
+
+name: ci
+concurrency:  # a newer run of the branch cancels this one
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: write  # releases
+  packages: write  # the build cache
+env:
+  GITHUB_TOKEN: ${{ github.token }}
+  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  VOUCH: ${{ inputs.vouch }}
+  VOUCH_MESSAGE: ${{ inputs.vouch_message }}
+  NO_VOUCH: ${{ inputs.no_vouch }}
+  FORCE: ${{ inputs.force }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      libc: ${{ steps.plan.outputs.libc }}
+      boot: ${{ steps.plan.outputs.boot }}
+      instr: ${{ steps.plan.outputs.instr }}
+      train: ${{ steps.plan.outputs.train }}
+      profile: ${{ steps.plan.outputs.profile }}
+      llvm: ${{ steps.plan.outputs.llvm }}
+      tools: ${{ steps.plan.outputs.tools }}
+      check: ${{ steps.plan.outputs.check }}
+      package: ${{ steps.plan.outputs.package }}
+      release: ${{ steps.plan.outputs.release }}
+      prune: ${{ steps.plan.outputs.prune }}
+      vars: ${{ steps.plan.outputs.vars }}
+      title: ${{ steps.plan.outputs.title }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: |
+          title=$(git log -1 --format=%s)
+          echo "title=$title" >>"$GITHUB_OUTPUT"
+          COMMIT_TITLE=$title sh .github/run.sh plan
+          cat o/plan.out >>"$GITHUB_OUTPUT"
+
+  libc:
+    needs: [plan]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.libc != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.libc) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/run.sh build ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+
+  boot:
+    needs: [plan, libc]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.boot != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.boot) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/run.sh build ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+          EXTRA_PACKAGES: clang-19 lld-19 libstdc++-14-dev zlib1g-dev libzstd-dev
+
+  instr:
+    needs: [plan, boot]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.instr != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.instr) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/run.sh build ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+
+  train:
+    needs: [plan, instr]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.train != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.train) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/run.sh train ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+          SUITE_AUTH: ${{ secrets.SUITE_AUTH }}
+
+  profile:
+    needs: [plan, train]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.profile != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.profile) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/run.sh build ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+
+  llvm:
+    needs: [plan, profile]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.llvm != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.llvm) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/run.sh build ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+
+  tools:
+    needs: [plan, llvm]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.tools != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.tools) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/run.sh build ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+
+  check:
+    needs: [plan, llvm]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.check != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.check) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/run.sh check ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+
+  package:
+    needs: [plan, tools, check]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.package != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.package) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/run.sh package ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+
+  release:
+    needs: [plan, package]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.release != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.release) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/run.sh release
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+          PUBLISH: ${{ matrix.publish }}
+
+  prune:
+    needs: [plan, release]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.prune != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.prune) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/run.sh prune
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+        continue-on-error: true

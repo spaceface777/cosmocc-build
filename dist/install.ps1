@@ -21,12 +21,12 @@ function Fail($message) { throw "install.ps1: $message" }
 if ($env:OS -ne 'Windows_NT') { Fail 'on Linux and macOS, run install.sh' }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$api = if ($env:COSMOCC_API) { $env:COSMOCC_API } else { 'https://gitlab.tue.nl/api/v4/projects/29704' }
-$url = if ($env:COSMOCC_URL) { $env:COSMOCC_URL } else { "$api/packages/generic/cosmocc" }
+$api = if ($env:COSMOCC_API) { $env:COSMOCC_API } else { 'https://api.github.com/repos/spaceface777/cosmocc-build' }
+$url = if ($env:COSMOCC_URL) { $env:COSMOCC_URL } else { 'https://github.com/spaceface777/cosmocc-build/releases/download' }
 $dir = if ($env:COSMOCC_DIR) { $env:COSMOCC_DIR } else { Join-Path $env:LOCALAPPDATA 'cosmocc' }
 $dir = [IO.Path]::GetFullPath($dir).TrimEnd('\')
 $headers = @{}
-if ($env:COSMOCC_TOKEN) { $headers['PRIVATE-TOKEN'] = $env:COSMOCC_TOKEN }
+if ($env:COSMOCC_TOKEN) { $headers['Authorization'] = "Bearer $env:COSMOCC_TOKEN" }
 $force = $env:COSMOCC_FORCE -eq '1'
 
 function Fetch($from, $to) {
@@ -47,7 +47,7 @@ try {
     $archive = $env:COSMOCC_ARCHIVE
     if (-not $archive) {
         if (-not $version) {
-            $version = (Invoke-RestMethod -Headers $headers -Uri "$api/releases/permalink/latest").tag_name
+            $version = (Invoke-RestMethod -Headers $headers -Uri "$api/releases/latest").tag_name
         }
         $archive = Join-Path $new 'cosmocc.tar.xz'
         Write-Host "Downloading cosmocc $version"

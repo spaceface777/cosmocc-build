@@ -1,10 +1,10 @@
 #!/bin/sh
-# CI driver for .gitlab-ci.yml. Each job output is
-# stored once, in this project's generic package registry as build-cache/<key>/<output>.tar.xz,
-# where <key> is the output's .key (lib.sh). Keys depend only on the repository, so the plan job
-# computes all of them first. It then starts a child pipeline with only the jobs whose outputs are
-# missing. If every output is stored, the child pipeline has one placeholder job: GitLab refuses
-# an empty one.
+# CI driver for .github/workflows/ci.yml (through .github/run.sh). Each job output is stored
+# once, in the build cache: the container package ghcr.io/<owner>/cosmocc-build-cache, as the tag
+# <output>.<key> (ctag) of an OCI artifact whose one layer is the output's .tar.xz, where <key>
+# is the output's .key (lib.sh). Keys depend only on the repository, so the plan job computes
+# all of them first. It then lists, for each stage of the workflow, only the jobs whose outputs
+# are missing; a stage with none is skipped.
 #
 # Outputs are named by their path under o/, and their jobs by jobname (arch x86_64 or aarch64,
 # jobs for amd64 or arm64):
@@ -30,12 +30,12 @@
 # The keys of llvm and of the profile are <hard>-<weak> (lib.sh, job): the libc is llvm's weak
 # input, LLVM's sources the profile's. Where one isn't stored, the plan takes the newest stored
 # one with the same hard inputs: on a branch other than the default one always (it lags), on the
-# default branch where a maintainer vouched for it (push options ci.variable="VOUCH=llvm",
-# "VOUCH=profile" or both, and ci.variable="VOUCH_MESSAGE=<why>": the plan stores
-# build-cache/<key>/<output>.vouch, which later plans follow and the release notes show; delete it
-# to undo). NO_VOUCH=1 takes neither: every input counts.
+# default branch where a maintainer vouched for it (a run of the workflow by hand with the inputs
+# vouch=llvm, vouch=profile or vouch=llvm,profile, and vouch_message=<why>: the plan stores the
+# tag <output>.<key>.vouch, which later plans follow and the release notes show; delete it to
+# undo). no_vouch=1 takes neither: every input counts.
 #
-# FORCE (a pipeline variable, a comma-separated list) adds: boot (the bootstrap, which then builds
+# FORCE (a workflow input, a comma-separated list) adds: boot (the bootstrap, which then builds
 # LLVM: a new profile and llvm), llvm (build llvm again and compare it with the stored one) and
 # selfcheck (build llvm again with itself, and compare). A NO_VOUCH=1 pipeline on the default
 # branch has the self-check too, and the release waits for the checks. A check implies NO_VOUCH=1.
@@ -44,14 +44,14 @@
 # how its LLVM was built (notes). Its pipeline is the one that built the packages. A release
 # whose contents, without BUILD_INFO, equal the latest release's publishes nothing.
 #
-#   ci.sh plan              write the child pipeline, o/child.yml
+#   ci.sh plan              write each stage's jobs and the plan's variables, o/plan.out
 #   ci.sh build <output>    build a libc, a tool, llvm-instr or the profile, and store it
 #   ci.sh train <output>    run one workload of the training (<arch>/pgo/<part>)
 #   ci.sh check <output>    build llvm again and compare it with the stored one (<arch>/check/*)
 #   ci.sh package <output>  build a package from the stored libcs and tools, and store it
 #   ci.sh release           smoke-test the fat package. With PUBLISH set, also publish all
 #                           packages, unless the latest release has identical files.
-#   ci.sh prune             delete old releases and stale build-cache entries
+#   ci.sh prune             delete old releases and stale build-cache tags
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
@@ -61,7 +61,7 @@ TOOLS="llvm cmake git python coreutils bsdtar ccache findutils bash
 KEEP_RELEASES=2  # prune deletes older releases and their packages, except the seed release
 CACHE_DAYS=3     # prune keeps unused build-cache entries this long (branches, reverts)
 
-# The plan's variables, which every child job gets (plan, VARS), are for this script alone: keep
+# The plan's variables, which every job gets (plan, run.sh), are for this script alone: keep
 # them out of the builds' environment. make exports a variable from its environment, so a
 # Makefile that defines the same name exports its own value: cosmopolitan's CHECKS, every check
 # target (220 KB), is over Linux's 128 KiB limit for one string, and every command make runs then
@@ -73,16 +73,126 @@ if [ -z "${BUILDER:-}" ]; then
   unset BUILDER
 fi
 
-API=$CI_API_V4_URL/projects/$CI_PROJECT_ID
-PKG=$API/packages/generic
-CACHE=$PKG/build-cache  # use a new name if the stored format changes
+# GitHub: the API, this repository, and the run (GitHub Actions' environment; DEFAULT_BRANCH,
+# COMMIT_TITLE and RELEASE_VERSION come from the workflow and the plan)
+GH=${GITHUB_API_URL:-https://api.github.com}
+SERVER=${GITHUB_SERVER_URL:-https://github.com}
+REPO=${GITHUB_REPOSITORY:-}
+OWNER=${GITHUB_REPOSITORY_OWNER:-${REPO%%/*}}
+BRANCH=${GITHUB_REF_NAME:-}
+DEFAULT_BRANCH=${DEFAULT_BRANCH:-main}
+CACHE_PKG=cosmocc-build-cache  # use a new name if the stored format changes
+REG=https://ghcr.io
+IMG=$(echo "$OWNER/$CACHE_PKG" | tr '[:upper:]' '[:lower:]')
 
-api() {  # api [curl option...] <url>: a GitLab API request with this job's token
-  curl -fsS --retry 3 -H "JOB-TOKEN: $CI_JOB_TOKEN" "$@"
+api() {  # api [curl option...] <url>: a GitHub API request with this job's token
+  curl -fsS --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" \
+    -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$@"
 }
 
-# jobname <output>: the name of <output>'s job. GitLab shows the jobs that differ only in a
-# trailing [...] as one group, so each runner's tools form one group in the build stage.
+# --- the build cache: tags of ghcr.io/$IMG --------------------------------------------------------
+
+# ctag <name> <key> [<suffix>]: the tag of <name> (an output with - for /) stored by <key>. A tag
+# has at most 128 characters, so each 64-hex-digit hash in the key keeps its first 40 (160 bits);
+# the manifest has the whole key (cache.key)
+ctag() {
+  echo "$1.$(echo "$2" | sed -E 's/([0-9a-f]{40})[0-9a-f]{24}/\1/g')${3:+.$3}"
+}
+
+reg_token() {  # a registry token for this job: pull, and push where the job may write packages
+  curl -fsS --retry 3 -u "${GITHUB_ACTOR:-ci}:$GITHUB_TOKEN" \
+    "$REG/token?service=ghcr.io&scope=repository:$IMG:pull,push" | jq -r .token
+}
+
+has() {  # has <tag>: is it stored?
+  c=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I -H "Authorization: Bearer $(reg_token)" \
+    -H "Accept: application/vnd.oci.image.manifest.v1+json" "$REG/v2/$IMG/manifests/$1")
+  case $c in
+    200) return 0 ;;
+    404) return 1 ;;
+    *) echo "ci.sh: HEAD $1: HTTP $c" >&2; exit 1 ;;
+  esac
+}
+
+blob() {  # blob <token> <file>: upload <file> as a blob, unless it's there; prints its digest
+  d=sha256:$(sha256sum "$2" | cut -d' ' -f1)
+  c=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I -H "Authorization: Bearer $1" \
+    "$REG/v2/$IMG/blobs/$d")
+  if [ "$c" != 200 ]; then
+    loc=$(curl -fsS --retry 3 -X POST -H "Authorization: Bearer $1" -D - -o /dev/null \
+      "$REG/v2/$IMG/blobs/uploads/" | tr -d '\r' | sed -n 's/^[Ll]ocation: *//p')
+    case $loc in /*) loc=$REG$loc ;; esac
+    case $loc in *\?*) loc="$loc&digest=$d" ;; *) loc="$loc?digest=$d" ;; esac
+    curl -fsS --retry 3 -o /dev/null -X PUT -H "Authorization: Bearer $1" \
+      -H "Content-Type: application/octet-stream" -T "$2" "$loc"
+  fi
+  echo "$d"
+}
+
+put() {  # put <tag> <file> <key>: store <file> as <tag>, the artifact of <key>
+  t=$(reg_token)
+  printf '{}' >"$O/empty.json"
+  e=$(blob "$t" "$O/empty.json")
+  d=$(blob "$t" "$2")
+  jq -n --arg t "$1" --arg k "$3" --arg d "$d" --argjson s "$(wc -c <"$2")" --arg e "$e" '{
+    schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json",
+    artifactType: "application/vnd.cosmocc-build.cache.v1",
+    config: {mediaType: "application/vnd.oci.empty.v1+json", digest: $e, size: 2},
+    layers: [{mediaType: "application/octet-stream", digest: $d, size: $s}],
+    annotations: {"cache.tag": $t, "cache.key": $k}}' >"$O/manifest.json"
+  curl -fsS --retry 3 -o /dev/null -X PUT -H "Authorization: Bearer $t" \
+    -H "Content-Type: application/vnd.oci.image.manifest.v1+json" \
+    --data-binary @"$O/manifest.json" "$REG/v2/$IMG/manifests/$1"
+}
+
+manifest() {  # manifest <token> <tag>: its manifest, into $O/manifest.json
+  curl -fsS --retry 3 -H "Authorization: Bearer $1" \
+    -H "Accept: application/vnd.oci.image.manifest.v1+json" -o "$O/manifest.json" \
+    "$REG/v2/$IMG/manifests/$2"
+}
+
+get() {  # get <tag> <file>: fetch the stored <tag> into <file>
+  t=$(reg_token)
+  manifest "$t" "$1"
+  d=$(jq -r '.layers[0].digest' "$O/manifest.json")
+  # the registry redirects to its storage, where curl doesn't send the token
+  curl -fsS --retry 3 -L -H "Authorization: Bearer $t" -o "$2" "$REG/v2/$IMG/blobs/$d"
+  [ "sha256:$(sha256sum "$2" | cut -d' ' -f1)" = "$d" ] ||
+    { echo "ci.sh: $1: the download isn't its blob $d" >&2; exit 1; }
+}
+
+text() {  # text <tag>: the stored small file <tag>, or nothing if it isn't stored
+  if has "$1"; then
+    get "$1" "$O/text"
+    cat "$O/text"
+  fi
+}
+
+keyof() {  # keyof <tag>: the whole key that <tag> was stored by (its manifest's cache.key)
+  manifest "$(reg_token)" "$1"
+  jq -r '.annotations["cache.key"]' "$O/manifest.json"
+}
+
+# versions: every stored tag, newest first, as "<version id> <created at> <tag>" lines (none
+# before the first store)
+versions() {
+  if [ ! -f "$O/versions" ]; then
+    pages "$GH/users/$OWNER/packages/container/$CACHE_PKG/versions?per_page=100" 2>/dev/null |
+      jq -r '.[] | .id as $i | .created_at as $c | .metadata.container.tags[] | "\($i) \($c) \(.)"' \
+      >"$O/versions" || :
+  fi
+  cat "$O/versions"
+}
+
+drop() {  # drop <tag>: delete it (the package version that has it)
+  for id in $(versions | awk -v t="$1" '$3 == t {print $1}'); do
+    api -o /dev/null -X DELETE "$GH/users/$OWNER/packages/container/$CACHE_PKG/versions/$id"
+  done
+  rm -f "$O/versions"
+}
+
+# jobname <output>: the name of <output>'s job, as GitHub shows it (each runner's tools are one
+# group of a stage's jobs, tool-amd64: [<tool>], ...)
 jobname() {
   case $1 in
     x86_64/*) a=amd64 ;;
@@ -101,10 +211,10 @@ jobname() {
   esac
 }
 
-runner() {  # runner <output>: the tag of the runner that runs <output>'s job
+runner() {  # runner <output>: the GitHub-hosted runner that runs <output>'s job
   case $1 in
-    x86_64/*|pkg/amd64|pkg/fat) echo image-build ;;
-    *) echo image-build-arm64 ;;
+    x86_64/*|pkg/amd64|pkg/fat|prune) echo ubuntu-24.04 ;;
+    *) echo ubuntu-24.04-arm ;;
   esac
 }
 
@@ -191,33 +301,33 @@ resolve() {
   fi
   k=$(cat "$PLAN/$1/.key")
   n=$(echo "$1" | tr / -)
-  v=$(api "$CACHE/$k/$n.vouch" 2>/dev/null | sed -n 1p) || v=
+  v=$(text "$(ctag "$n" "$k" vouch)" | sed -n 1p)
   if [ -n "$v" ]; then
     take "$1" "$v" vouch
     return 0
   fi
   alt=$(latest "$1" "${k%-*}")
   if [ -z "$alt" ]; then
-    log "$1 is built again: nothing is stored with its hard inputs (build-cache/${k%-*}-*)"
+    log "$1 is built again: nothing is stored with its hard inputs (${k%-*}-*)"
     return 0
-  elif [ "$CI_COMMIT_BRANCH" != "$CI_DEFAULT_BRANCH" ]; then
+  elif [ "$BRANCH" != "$DEFAULT_BRANCH" ]; then
     take "$1" "$alt" lag
   elif case ",${VOUCH:-}," in *",${1##*/},"*) true ;; *) false ;; esac; then
     # a vouch file: the key it stands for, who vouched, when, where, and why (VOUCH_MESSAGE),
     # which the release notes show (vouch_notes)
     { echo "$alt"
-      echo "$GITLAB_USER_LOGIN"
+      echo "$GITHUB_ACTOR"
       date -u '+%Y-%m-%d %H:%M UTC'
-      echo "pipeline $CI_PIPELINE_ID, commit $CI_COMMIT_SHA"
+      echo "run $GITHUB_RUN_ID, commit $GITHUB_SHA"
       printf '%s\n' "$VOUCH_MESSAGE"
     } >"$O/vouch"
-    api -o /dev/null --upload-file "$O/vouch" "$CACHE/$k/$n.vouch"
+    put "$(ctag "$n" "$k" vouch)" "$O/vouch" "$k"
     take "$1" "$alt" vouch
   else
-    log "$1 is built again: only its weak inputs changed since build-cache/$alt." \
+    log "$1 is built again: only its weak inputs changed since $alt." \
       "To reuse it, vouch for it as described in NOTES.md:" \
-      "git push -o ci.variable=\"VOUCH=${1##*/}\"" \
-      "-o ci.variable=\"VOUCH_MESSAGE=<why it still fits, for the release notes>\""
+      "gh workflow run ci.yml -r $BRANCH -f vouch=${1##*/}" \
+      "-f vouch_message='<why it still fits, for the release notes>'"
   fi
 }
 
@@ -225,60 +335,51 @@ take() {  # take <output> <key> <how>: <output> is fetched by <key> (resolve)
   cp "$PLAN/$1/.key" "$PLAN/$1/.wanted"
   echo "$2" >"$PLAN/$1/.key"
   if ! stored "$1"; then
-    echo "ci.sh: $1: build-cache/$2 ($3) isn't stored" >&2
+    echo "ci.sh: $1: $2 ($3) isn't stored" >&2
     exit 1
   fi
   RESOLVED="${RESOLVED:+$RESOLVED }$1=$2:$3"
-  log "$1: build-cache/$2 ($3) for build-cache/$(cat "$PLAN/$1/.wanted")"
+  log "$1: $2 ($3) for $(cat "$PLAN/$1/.wanted")"
 }
 
 # latest <output> <hard>: the newest stored key of <output> whose hard part is <hard>, or the
 # key that a vouch stored under such a key names
 latest() {
-  if [ ! -f "$O/versions" ]; then
-    q="package_type=generic&package_name=build-cache&order_by=created_at&sort=desc&per_page=100"
-    pages "$API/packages?$q" | jq -r '.[].version' >"$O/versions"
-  fi
   n=$(echo "$1" | tr / -)
-  grep "^$2-" "$O/versions" | while read -r k; do
-    if exists "$CACHE/$k/$n.tar.xz"; then
-      echo "$k"
-      break
-    fi
-    # an entry with only a vouch (one made by hand, as for release 2026.11.21-110's profile)
-    # stands for the build that its vouch names
-    v=$(api "$CACHE/$k/$n.vouch" 2>/dev/null | sed -n 1p) || v=
-    if [ -n "$v" ] && exists "$CACHE/$v/$n.tar.xz"; then
-      echo "$v"
-      break
-    fi
+  p=$(ctag "$n" "$2")-
+  versions | awk -v p="$p" 'index($3, p) == 1 {print $3}' | while read -r t; do
+    case $t in
+      *.vouch)
+        # a tag with only a vouch (one made by hand) stands for the build that its vouch names
+        v=$(text "$t" | sed -n 1p)
+        if [ -n "$v" ] && has "$(ctag "$n" "$v")"; then
+          echo "$v"
+          break
+        fi
+        ;;
+      *.mismatches) ;;
+      *)
+        keyof "$t"
+        break
+        ;;
+    esac
   done
 }
 
-url() {  # url <output>: where the build cache stores <output>
-  echo "$CACHE/$(cat "$O/plan/$1/.key")/$(echo "$1" | tr / -).tar.xz"
+ref() {  # ref <output>: its tag in the build cache
+  ctag "$(echo "$1" | tr / -)" "$(cat "$O/plan/$1/.key")"
 }
 
 stored() {  # stored <output>: is <output> in the build cache?
-  exists "$(url "$1")"
-}
-
-exists() {  # exists <url>: is it in the registry?
-  c=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I -H "JOB-TOKEN: $CI_JOB_TOKEN" "$1")
-  case $c in
-    2??|3??) return 0 ;;
-    404) return 1 ;;
-    *) echo "ci.sh: HEAD $1: HTTP $c" >&2; exit 1 ;;
-  esac
+  has "$(ref "$1")"
 }
 
 fetch() {  # fetch <output>...: replace o/<output> with its stored copy
   for x; do
     log "fetch $x"
-    u=$(url "$x")
     rm -rf "${O:?}/$x"
     mkdir -p "$O/$x"
-    api -L -o "$O/fetch.tar.xz" "$u"
+    get "$(ref "$x")" "$O/fetch.tar.xz"
     tar -C "$O/$x" -xJf "$O/fetch.tar.xz"
     rm "$O/fetch.tar.xz"
   done
@@ -290,7 +391,7 @@ store() {
   if stored "$1"; then
     case $1 in
       pkg/*) ;;
-      *) log "$1 is stored already: $(url "$1")"; return ;;
+      *) log "$1 is stored already: $(ref "$1")"; return ;;
     esac
     # A package names the pipeline that built it (BUILD_INFO), and a release takes all three from
     # one pipeline: the plan builds all three again when one is missing, so this one replaces a
@@ -300,48 +401,47 @@ store() {
   fi
   log "store $1"
   XZ_OPT=-T0 tar -C "$O/$1" -cJf "$O/store.tar.xz" .
-  api -o /dev/null --upload-file "$O/store.tar.xz" "$(url "$1")"
+  put "$(ref "$1")" "$O/store.tar.xz" "$(cat "$O/plan/$1/.key")"
   rm "$O/store.tar.xz"
 }
 
 # --- plan ---------------------------------------------------------------------------------------
 
-unstore() {  # unstore <output>: delete <output>'s build-cache entry (the package of its key)
-  api "$API/packages?package_type=generic&package_name=build-cache&package_version=$(cat \
-    "$O/plan/$1/.key")" >"$O/unstore.json"
-  for id in $(python3 -c 'import json, sys
-for p in json.load(open(sys.argv[1])): print(p["id"])' "$O/unstore.json"); do
-    api -o /dev/null -X DELETE "$API/packages/$id"
-  done
+unstore() {  # unstore <output>: delete <output>'s build-cache tag
+  drop "$(ref "$1")"
 }
 
-# warn <message>: a build warning: the job goes on, and ends with exit status 3, which the
-# package and release jobs allow (.gitlab-ci.yml): GitLab shows them as passed with warnings
+# warn <message>: a build warning: the job goes on, and ends with exit status 3, which run.sh
+# turns into a warning annotation on a job that passed
 warn() {
   printf '\033[1;33mWARNING: %s\033[0m\n' "$*" >&2
   WARNED=1
 }
 
-planned() {  # planned <output>: is <output>'s job in the child pipeline?
+planned() {  # planned <output>: is <output>'s job planned?
   case $JOBS in
     *"|$1|"*) return 0 ;;
     *) return 1 ;;
   esac
 }
 
-# emit <output> <template> <output>...: add <output>'s job, which needs the jobs of those given
-# outputs that are planned
+# stage <template> <output>: the workflow's job (stage) that builds <output> with <template>
+stage() {
+  case $1:$2 in
+    .tool:*/tools/llvm) echo llvm ;;
+    .tool:*) echo tools ;;
+    .publish:*) echo release ;;
+    *) echo "${1#.}" ;;
+  esac
+}
+
+# emit <output> <template> <output>...: add <output>'s job to its stage. The outputs after
+# <template> are the ones it needs, which come from the stages before its own (ci.yml)
 emit() {
   x=$1 t=$2
-  shift 2
-  n=
-  for d; do
-    if planned "$d"; then
-      n="$n${n:+, }\"$(jobname "$d")\""
-    fi
-  done
-  printf '"%s":\n  extends: %s\n  tags: [%s]\n  needs: [%s]\n  variables: {OUTPUT: "%s"%s}\n' \
-    "$(jobname "$x")" "$t" "$(runner "$x")" "$n" "$x" "${VARS:-}" >>"$O/child.yml"
+  jq -cn --arg o "$x" --arg n "$(jobname "$x")" --arg r "$(runner "$x")" \
+    --arg p "$([ "$t" = .publish ] && echo 1)" '{output: $o, name: $n, runner: $r, publish: $p}' \
+    >>"$O/stage-$(stage "$t" "$x")"
   JOBS="$JOBS|$x|"
 }
 
@@ -373,7 +473,7 @@ plan() {
     CHECKS=repro
   fi
   if forced selfcheck ||
-    { [ -n "${NO_VOUCH:-}" ] && [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; }; then
+    { [ -n "${NO_VOUCH:-}" ] && [ "$BRANCH" = "$DEFAULT_BRANCH" ]; }; then
     CHECKS="${CHECKS:+$CHECKS }selfcheck"
   fi
   # a check builds llvm from this pipeline's inputs, so llvm must be built from them too
@@ -383,9 +483,7 @@ plan() {
   PLANNING=1 RESOLVED=
   keys
   seed_release >/dev/null  # a pin that prune couldn't keep stops the pipeline here
-  # what every job needs to know of the plan: the keys depend on the first two, notes on all
-  VARS=", BUILDER: \"${BUILDER:-}\", RESOLVED: \"$RESOLVED\", CHECKS: \"$CHECKS\""
-  : >"$O/child.yml"
+  rm -f "$O"/stage-*
   JOBS=
   checks=
   for a in x86_64 aarch64; do
@@ -435,7 +533,7 @@ plan() {
   fi
   # The default branch publishes each new set of packages once. Other branches smoke-test
   # each new fat package.
-  if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
+  if [ "$BRANCH" = "$DEFAULT_BRANCH" ]; then
     want release .publish pkg/amd64 pkg/arm64 pkg/fat $checks
     if [ -n "$JOBS" ]; then
       emit prune .prune release
@@ -444,9 +542,32 @@ plan() {
     emit release .release pkg/fat
   fi
   if [ -z "$JOBS" ]; then
-    emit "up to date" .up-to-date
+    log "Every output is stored already."
   fi
-  cat "$O/child.yml"
+  # o/plan.out, for GitHub's step outputs: each stage's jobs, and what every job needs to know
+  # of the plan (vars, base64 KEY=VALUE lines for run.sh): the keys depend on BUILDER and
+  # RESOLVED, the notes on all of them. A release's tag is the day this run started (UTC) and
+  # its number, the same in every job (release_version)
+  { for g in libc boot instr train profile llvm tools check package release prune; do
+      echo "$g=$(if [ -f "$O/stage-$g" ]; then jq -sc . "$O/stage-$g"; else echo '[]'; fi)"
+    done
+    printf 'vars=%s\n' "$(printf 'BUILDER=%s\nRESOLVED=%s\nCHECKS=%s\nRELEASE_VERSION=%s\n' \
+      "${BUILDER:-}" "$RESOLVED" "$CHECKS" "$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER:-0}" |
+      base64 | tr -d '\n')"
+  } >"$O/plan.out"
+  grep -v '^vars=' "$O/plan.out"
+  visibility
+}
+
+# visibility: the build cache must be public: GitHub stores private packages only up to a small
+# quota, and the installers' users need nothing of it, but its size would bill
+visibility() {
+  v=$(api "$GH/users/$OWNER/packages/container/$CACHE_PKG" 2>/dev/null | jq -r .visibility) || v=
+  case $v in
+    public|'') ;;
+    *) warn "the build cache ghcr.io/$IMG is $v: make it public in its package settings" \
+         "($SERVER/users/$OWNER/packages/container/package/$CACHE_PKG/settings)" ;;
+  esac
 }
 
 # --- jobs ---------------------------------------------------------------------------------------
@@ -505,8 +626,8 @@ build() {
 pgo_record() {
   m=$B/llvm-pgo-mismatches
   [ -f "$m" ] || return 0
-  api -o /dev/null --upload-file "$m" \
-    "$CACHE/$(cat "$O/plan/$ARCH/tools/llvm/.key")/$ARCH-tools-llvm.mismatches"
+  k=$(cat "$O/plan/$ARCH/tools/llvm/.key")
+  put "$(ctag "$ARCH-tools-llvm" "$k" mismatches)" "$m" "$k"
   case " ${RESOLVED:-} " in
     *" $ARCH/pgo/profile="*)
       r=${RESOLVED#*"$ARCH/pgo/profile="}
@@ -528,9 +649,10 @@ pgo_record() {
       fi
       ;;
     *)
-      u=$CACHE/$(cat "$O/plan/$ARCH/pgo/profile/.key")/$ARCH-pgo-profile.mismatches
-      if ! exists "$u"; then
-        api -o /dev/null --upload-file "$m" "$u"
+      k=$(cat "$O/plan/$ARCH/pgo/profile/.key")
+      u=$(ctag "$ARCH-pgo-profile" "$k" mismatches)
+      if ! has "$u"; then
+        put "$u" "$m" "$k"
       fi
       ;;
   esac
@@ -541,11 +663,11 @@ pgo_record() {
 # llvm's build but not in the profile's own build (pgo_record), as sets of names, not counts. Exit
 # status 1 if there are any; their names are in $O/pgo-new.mismatches.
 pgo_verdict() (
-  p=$CACHE/$(cat "$O/plan/$1/pgo/profile/.key")/$1-pgo-profile.mismatches
-  l=$CACHE/$(cat "$O/plan/$1/tools/llvm/.key")/$1-tools-llvm.mismatches
-  if ! api -o "$O/pgo-ref.mismatches" "$p" 2>/dev/null; then
+  p=$(ctag "$1-pgo-profile" "$(cat "$O/plan/$1/pgo/profile/.key")" mismatches)
+  l=$(ctag "$1-tools-llvm" "$(cat "$O/plan/$1/tools/llvm/.key")" mismatches)
+  if ! has "$p" || ! get "$p" "$O/pgo-ref.mismatches"; then
     echo "❔ not verified: no record of the profile's own build to compare with"
-  elif ! api -o "$O/pgo-llvm.mismatches" "$l" 2>/dev/null; then
+  elif ! has "$l" || ! get "$l" "$O/pgo-llvm.mismatches"; then
     echo "❔ not verified: no record of this LLVM's build to compare with"
   else
     comm -13 "$O/pgo-ref.mismatches" "$O/pgo-llvm.mismatches" >"$O/pgo-new.mismatches"
@@ -560,11 +682,10 @@ pgo_verdict() (
   fi
 )
 
-# release_version: the release's tag, the same in every job of a pipeline: the day the parent
-# pipeline started (UTC) and its number. This child pipeline has its own.
+# release_version: the release's tag, the same in every job of a run: the day the plan ran (UTC)
+# and the run's number (plan)
 release_version() {
-  d=${PARENT_PIPELINE_CREATED_AT%%T*}
-  echo "$(echo "$d" | tr - .)-$PARENT_PIPELINE_IID"
+  echo "${RELEASE_VERSION:?the plan sets RELEASE_VERSION}"
 }
 
 package() {  # package pkg/<amd64|arm64|fat>
@@ -630,10 +751,9 @@ release() {
     (cd "$d" && sha256sum -- symtabs.tar.xz bsdtar ape-arm64.macho install.sh install.ps1)
   } >"$O/CONTENT"
   if [ -n "${PUBLISH:-}" ]; then
-    latest=$(api -L "$API/releases/permalink/latest" 2>/dev/null |
-      sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
-    if [ -n "$latest" ] &&
-       api -L "$PKG/cosmocc/$latest/CONTENT" 2>/dev/null | cmp -s - "$O/CONTENT"; then
+    latest=$(api "$GH/repos/$REPO/releases/latest" 2>/dev/null | jq -r '.tag_name // empty') ||
+      latest=
+    if [ -n "$latest" ] && text "release-content.$latest" | cmp -s - "$O/CONTENT"; then
       log "release $latest has the same contents"
       mark "$latest"
       return
@@ -657,25 +777,19 @@ release() {
     return
   fi
 
-  set -- cosmocc.tar.xz cosmocc-amd64.tar.xz cosmocc-arm64.tar.xz symtabs.tar.xz bsdtar \
-    ape-arm64.macho install.sh install.ps1 SHA256SUMS
-  for f; do
-    api -o /dev/null --upload-file "$d/$f" "$PKG/cosmocc/$V/$f"
+  # for the next release's comparison: in the build cache, not one of the release's assets
+  put "release-content.$V" "$O/CONTENT" "$(cat "$O/plan/release/.key")"
+  # the release, made the latest: each asset is also at .../releases/latest/download/<name>
+  jq -n --arg t "$V" --arg c "$GITHUB_SHA" --rawfile b "$O/notes.md" \
+    '{tag_name: $t, target_commitish: $c, name: "cosmocc \($t) (pre-release)", body: $b,
+      make_latest: "true"}' >"$O/release.json"
+  api -H "Content-Type: application/json" --data-binary @"$O/release.json" \
+    "$GH/repos/$REPO/releases" >"$O/created.json"
+  up=$(jq -r '.upload_url' "$O/created.json" | sed 's/{.*//')
+  for f in cosmocc.tar.xz cosmocc-amd64.tar.xz cosmocc-arm64.tar.xz symtabs.tar.xz bsdtar \
+      ape-arm64.macho install.sh install.ps1 SHA256SUMS; do
+    api -o /dev/null -X POST -H "Content-Type: application/octet-stream" -T "$d/$f" "$up?name=$f"
   done
-  # for the next release's comparison; stored with the assets, but not one of them
-  api -o /dev/null --upload-file "$O/CONTENT" "$PKG/cosmocc/$V/CONTENT"
-  python3 -I - "$V" "$PKG/cosmocc/$V" "$O/notes.md" "$@" >"$O/release.json" <<'EOF'
-import json, os, sys
-tag, url, notes, assets = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
-# direct_asset_path: each asset is also at .../-/releases/permalink/latest/downloads/<name>
-links = [{"name": f, "url": f"{url}/{f}", "link_type": "package", "direct_asset_path": f"/{f}"}
-         for f in assets]
-with open(notes) as f:
-    description = f.read()
-json.dump({"tag_name": tag, "ref": os.environ["CI_COMMIT_SHA"], "name": f"cosmocc {tag} (pre-release)",
-           "description": description, "assets": {"links": links}}, sys.stdout)
-EOF
-  api -o /dev/null -H "Content-Type: application/json" --data-binary @"$O/release.json" "$API/releases"
   mark "$V"
 }
 
@@ -687,11 +801,10 @@ version() {  # version <source>: the version in its sources.txt URL
 # Generate the release text and BUILD_INFO. Keep machine-readable data in the
 # hidden comment from notes_data. Use eight hex digits for displayed hashes.
 notes() {
-  title=$(printf '%s' "$CI_COMMIT_TITLE" | sed 's/[][\\]/\\&/g')
-  pipeline=$PARENT_PIPELINE_ID
+  title=$(printf '%s' "${COMMIT_TITLE:-}" | sed 's/[][\\]/\\&/g')
   cosmo=$(grep '^cosmopolitan ' "$ROOT/sources.txt" | sed 's|.*/archive/\([0-9a-f]*\)\..*|\1|')
   cat <<EOF
-Built from commit [$CI_COMMIT_SHORT_SHA: $title]($CI_COMMIT_SHA) by pipeline [#$pipeline](../../pipelines/$pipeline).
+Built from commit [$(short "$GITHUB_SHA"): $title]($SERVER/$REPO/commit/$GITHUB_SHA) by run [#$GITHUB_RUN_NUMBER]($SERVER/$REPO/actions/runs/$GITHUB_RUN_ID).
 
 | tool | version |
 |---|---|
@@ -724,7 +837,7 @@ vouch_notes() {
     w=$(cat "$O/plan/$o/.wanted")
     echo
     if [ "$how" = vouch ]; then
-      api "$CACHE/$w/$(echo "$o" | tr / -).vouch" >"$O/vouch.txt" 2>/dev/null || : >"$O/vouch.txt"
+      text "$(ctag "$(echo "$o" | tr / -)" "$w" vouch)" >"$O/vouch.txt"
       if [ ! -s "$O/vouch.txt" ] || sed -n 2p "$O/vouch.txt" | grep -q '^build-cache/'; then
         why="(no message recorded)"  # before VOUCH_MESSAGE
       else
@@ -752,7 +865,7 @@ check_notes() {  # check_notes: the checks that this release waited for (CHECKS)
   done
 }
 
-# notes_data: what tools read back from a release, in an HTML comment that GitLab doesn't show:
+# notes_data: what tools read back from a release, in an HTML comment that GitHub doesn't show:
 # ci.sh prune keeps the build cache keys that a kept release names, and tools/llvm.sh
 # (seed_sources) reads the seed's LLVM sources hash from its "| LLVM | ...sources `<hash>`" line
 notes_data() {
@@ -767,7 +880,7 @@ notes_data() {
   echo "-->"
 }
 
-pages() {  # pages <url>: every page of a GitLab list, as a stream of JSON arrays
+pages() {  # pages <url>: every page of a GitHub list, as a stream of JSON arrays
   p=1
   while :; do
     api "$1&page=$p" >"$O/page.json"
@@ -780,7 +893,7 @@ pages() {  # pages <url>: every page of a GitLab list, as a stream of JSON array
 # seed_release: the release that sources.txt's seed-<arch> lines pin (the tool jobs' compiler);
 # both name the same one
 seed_release() {
-  r=$(sed -n 's|^seed-[a-z0-9_]* .*/packages/generic/cosmocc/\([^/]*\)/.*|\1|p' "$ROOT/sources.txt" |
+  r=$(sed -n 's|^seed-[a-z0-9_]* .*/releases/download/\([^/]*\)/.*|\1|p' "$ROOT/sources.txt" |
     sort -u)
   if [ -z "$r" ] || [ "$(echo "$r" | wc -l)" -ne 1 ]; then
     echo "ci.sh: sources.txt must pin one seed release, not: $r" >&2
@@ -789,44 +902,47 @@ seed_release() {
   echo "$r"
 }
 
-# prune: keep the latest $KEEP_RELEASES releases, the seed release, and their cosmocc package
-# versions. Keep each build-cache entry that the current keys use, that a kept release's notes
-# name, or that is younger than $CACHE_DAYS days.
+# prune: keep the latest $KEEP_RELEASES releases and the seed release. Keep each build-cache tag
+# that the current keys use, that a kept release's notes name, that a kept release's contents
+# are (release-content.<tag>), or that is younger than $CACHE_DAYS days.
 prune() {
   keys
   seed=$(seed_release)
   # the current keys, and those that a vouch stands for (.wanted), but not the instrumented
   # LLVM's, the bootstrap's and the training parts' (only the training, FORCE=boot and the profile
   # job use them, soon after they're built); and every key that a kept release's notes name (its
-  # LLVM and profile, to rebuild them)
+  # LLVM and profile, to rebuild them). As tags: ctag shortens them
   find "$O/plan" \( -name .key -o -name .wanted \) ! -path '*/llvm-instr/*' \
     ! -path '*/llvm-boot/*' \( ! -path '*/pgo/*' -o -path '*/pgo/profile/*' \) \
     -exec cat {} + >"$O/current"
-  pages "$API/releases?per_page=100" >"$O/releases.json"
+  pages "$GH/repos/$REPO/releases?per_page=100" >"$O/releases.json"
   jq -r '.[].tag_name' "$O/releases.json" >"$O/tags"
   { head -n "$KEEP_RELEASES" "$O/tags"; echo "$seed"; } >"$O/keep"
   jq -r --rawfile keep "$O/keep" '.[] | select(.tag_name as $t | $keep | split("\n") | index($t))
-    | .description' "$O/releases.json" | grep -oE '[0-9a-f]{64}(-[0-9a-f]{64})?' >>"$O/current" ||
+    | .body' "$O/releases.json" | grep -oE '[0-9a-f]{64}(-[0-9a-f]{64})?' >>"$O/current" ||
     true
-  sort -u -o "$O/current" "$O/current"
+  ctag x "$(cat "$O/current")" | sed 's/^x\.//' | sort -u >"$O/current.tags"
   tail -n +"$((KEEP_RELEASES + 1))" "$O/tags" | while read -r t; do
     [ "$t" != "$seed" ] || continue
     log "delete release $t"
-    api -o /dev/null -X DELETE "$API/releases/$t"
+    id=$(jq -r --arg t "$t" '.[] | select(.tag_name == $t) | .id' "$O/releases.json")
+    api -o /dev/null -X DELETE "$GH/repos/$REPO/releases/$id"
   done
 
   cutoff=$(date -u -d "$CACHE_DAYS days ago" +%Y-%m-%dT%H:%M:%S)
-  pages "$API/packages?package_type=generic&per_page=100" |
-    jq -r --arg c "$cutoff" '.[] | [.id, .name, .version, .created_at < $c] | @tsv' >"$O/packages"
-  while read -r id name version old; do
-    case $name in
-      cosmocc) ! grep -qxF "$version" "$O/keep" ;;
-      build-cache) [ "$old" = true ] && ! grep -qxF "$version" "$O/current" ;;
-      *) false ;;
+  versions | while read -r id created t; do
+    case $t in
+      release-content.*) ! grep -qxF "${t#release-content.}" "$O/keep" ;;
+      *)
+        k=${t#*.}
+        k=${k%.vouch}
+        k=${k%.mismatches}
+        expr "$created" \< "$cutoff" >/dev/null && ! grep -qxF "$k" "$O/current.tags"
+        ;;
     esac || continue
-    log "delete $name $version"
-    api -o /dev/null -X DELETE "$API/packages/$id"
-  done <"$O/packages"
+    log "delete $t"
+    api -o /dev/null -X DELETE "$GH/users/$OWNER/packages/container/$CACHE_PKG/versions/$id"
+  done
 }
 
 # --- training and checks -----------------------------------------------------------------------

@@ -13,16 +13,17 @@
 #                      tar, which needs xz 5.4 or later for the archive
 #   --no-home-loader   do not install the APE loader as ~/.ape-<version>
 #   --force            replace files at alias locations that the installer did not make
-# Environment, all optional: COSMOCC_URL (the package registry), COSMOCC_API (the GitLab API),
-# and COSMOCC_TOKEN (a GitLab token, sent as the PRIVATE-TOKEN header, for a private mirror).
-# By default it downloads anonymously from the public project.
+# Environment, all optional: COSMOCC_URL (where releases' assets are, by version),
+# COSMOCC_API (the repository's GitHub API), and COSMOCC_TOKEN (a GitHub token, sent as a
+# bearer token, for a private mirror). By default it downloads anonymously from the public
+# repository.
 #
 # Running it again repairs an installation. Another version replaces it: the new release is
 # unpacked and set up next to it, then takes its place.
 set -eu
 
-api=${COSMOCC_API:-https://gitlab.tue.nl/api/v4/projects/29704}
-url=${COSMOCC_URL:-$api/packages/generic/cosmocc}
+api=${COSMOCC_API:-https://api.github.com/repos/spaceface777/cosmocc-build}
+url=${COSMOCC_URL:-https://github.com/spaceface777/cosmocc-build/releases/download}
 dir=${HOME:?}/.local/share/cosmocc
 version='' archive='' bsdtar='' opts=''
 
@@ -68,9 +69,9 @@ esac
 
 fetch() {  # fetch <url> <file>
   if command -v curl >/dev/null 2>&1; then
-    curl -fL --retry 3 ${COSMOCC_TOKEN:+-H "PRIVATE-TOKEN: $COSMOCC_TOKEN"} -o "$2" "$1"
+    curl -fL --retry 3 ${COSMOCC_TOKEN:+-H "Authorization: Bearer $COSMOCC_TOKEN"} -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then
-    wget -q ${COSMOCC_TOKEN:+--header="PRIVATE-TOKEN: $COSMOCC_TOKEN"} -O "$2" "$1"
+    wget -q ${COSMOCC_TOKEN:+--header="Authorization: Bearer $COSMOCC_TOKEN"} -O "$2" "$1"
   else
     die "needs curl or wget"
   fi
@@ -92,7 +93,7 @@ mkdir "$new"
 
 if [ -z "$archive" ]; then
   if [ -z "$version" ]; then
-    fetch "$api/releases/permalink/latest" "$new/latest.json"
+    fetch "$api/releases/latest" "$new/latest.json"
     version=$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$new/latest.json")
     [ -n "$version" ] || die "cannot find the latest release"
   fi

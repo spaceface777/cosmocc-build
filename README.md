@@ -21,13 +21,13 @@ also provides C runtimes for the Raspberry Pi Pico and Pico 2.
 On Linux or macOS, install into `~/.local/share/cosmocc`:
 
 ```sh
-curl -fsSL https://gitlab.tue.nl/20223853/cosmopolitan-distribution-builder-test/-/releases/permalink/latest/downloads/install.sh | sh
+curl -fsSL https://github.com/spaceface777/cosmocc-build/releases/latest/download/install.sh | sh
 ```
 
 On Windows, install into `%LOCALAPPDATA%\cosmocc` from PowerShell:
 
 ```powershell
-irm https://gitlab.tue.nl/20223853/cosmopolitan-distribution-builder-test/-/releases/permalink/latest/downloads/install.ps1 | iex
+irm https://github.com/spaceface777/cosmocc-build/releases/latest/download/install.ps1 | iex
 ```
 
 | Shell | Activate | Deactivate |
