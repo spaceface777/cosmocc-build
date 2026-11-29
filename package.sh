@@ -240,39 +240,18 @@ OUT=$O/cosmocc
 APELINK=$LIBC/bin/apelink
 rm -rf "$OUT"
 
-# The macOS APE loader, one universal Mach-O: the x86_64 libc's loader and the prebuilt Apple
-# Silicon one (CI has no Mac), which must come from the shipped ape-m1.c. Every APE installs this
-# file as $TMPDIR/.ape-<version>, and the installer as bin/ape and ~/.ape-<version>. xnu runs the
-# slice for the CPU, and Rosetta the x86_64 one in a process that it translates. One CPU's loader
+# The macOS APE loader, one universal Mach-O: the x86_64 libc's loader and the Apple Silicon one
+# that the fork prebuilds from ape-m1.c (build/bootstrap/ape-arm64.macho), as the x86_64 libc
+# builds it for ape.S (ape/ape-universal.S). Every APE installs this file as
+# $TMPDIR/.ape-<version>, and the installer as bin/ape and ~/.ape-<version>. xnu runs the slice
+# for the CPU, and Rosetta the x86_64 one in a process that it translates. One CPU's loader
 # there would start every later APE on that CPU.
-MACOS_LOADER=$O/ape.macho
-sum=$(sha256sum "$O/aarch64/libc/bin/ape-m1.c" | cut -d' ' -f1)
-if [ "$sum" != "$(cat "$ROOT/dist/ape-m1.c.sha256")" ]; then
-  echo "package: ape-m1.c changed: rebuild dist/ape-arm64.macho on a Mac" \
-    "(dist/ape-arm64.sh --update)" >&2
+MACOS_LOADER=$O/x86_64/libc/bin/ape.macho
+# the release publishes dist/ape-arm64.macho too: it must be the one in that loader
+if ! cmp -s "$ROOT/dist/ape-arm64.macho" "$O/x86_64/libc/bin/ape-arm64.macho"; then
+  echo "package: dist/ape-arm64.macho isn't the pinned fork's build/bootstrap/ape-arm64.macho" >&2
   exit 1
 fi
-python3 -I - "$O/x86_64/libc/bin/ape-x86_64.macho" "$ROOT/dist/ape-arm64.macho" \
-  "$MACOS_LOADER" <<'EOF'
-import struct, sys
-# lipo's layout: the big-endian fat header, then each slice at its alignment (16 KiB for arm64)
-*slices, out = sys.argv[1:]
-header = struct.pack(">II", 0xCAFEBABE, len(slices))
-body = b""
-offset = 1 << 12
-for path in slices:
-    with open(path, "rb") as f:
-        data = f.read()
-    magic, cpu, sub = struct.unpack_from("<Iii", data)
-    assert magic == 0xFEEDFACF, path + ": not a 64-bit Mach-O"
-    align = 14 if cpu == 0x100000C else 12
-    offset = -(-offset >> align) << align
-    body = body.ljust(offset, b"\0") + data
-    header += struct.pack(">iiIII", cpu, sub, offset, len(data), align)
-    offset += len(data)
-with open(out, "wb") as f:
-    f.write(header + body[len(header):])
-EOF
 
 merge() {
   mkdir -p "$2"

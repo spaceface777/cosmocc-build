@@ -21,7 +21,8 @@ COSMO_TOOLS="apelink assimilate fixupobj mkdeps mktemper march-native objbincopy
 install_cosmo() {
   t=$1 dest=$2 m=$3
   d=$ARCH
-  cosmo "$t" m=$d o/cosmocc.h.txt o/$d/ape/ape.elf $([ $ARCH != x86_64 ] || echo o/$d/ape/ape.macho)
+  cosmo "$t" m=$d o/cosmocc.h.txt o/$d/ape/ape.elf \
+    $([ $ARCH != x86_64 ] || echo o/$d/ape/ape.macho o/$d/ape/ape.universal)
   cosmo "$t" m=$m o/$m/third_party/ctags/ctags.dbg \
     $(for x in $COSMO_TOOLS; do echo o/$m/tool/build/$x.dbg; done)
   cd "$SRC/cosmopolitan"
@@ -41,7 +42,19 @@ install_cosmo() {
   cp tool/cosmocc/README.md tool/cosmocc/LICENSE.* "$dest/"
   cp -af tool/cosmocc/bin/* ape/ape-m1.c "$dest/bin/"
   cp -f o/$d/ape/ape.elf "$dest/bin/ape-$ARCH.elf"
-  [ $ARCH != x86_64 ] || cp -f o/$d/ape/ape.macho "$dest/bin/ape-x86_64.macho"
+  # macOS: the x86_64 loader, the prebuilt Apple Silicon one, and both in the universal loader
+  # that ape.S embeds (ape/ape-universal.S), which the packages install as bin/ape.macho
+  if [ $ARCH = x86_64 ]; then
+    if [ "$(sha256sum ape/ape-m1.c | cut -d' ' -f1)" != \
+        "$(cat build/bootstrap/ape-arm64.macho.sha256)" ]; then
+      echo "libc: ape/ape-m1.c changed: rebuild build/bootstrap/ape-arm64.macho on a Mac" \
+        "(build/bootstrap/ape-arm64.sh --update in the fork)" >&2
+      exit 1
+    fi
+    cp -f o/$d/ape/ape.macho "$dest/bin/ape-x86_64.macho"
+    cp -f build/bootstrap/ape-arm64.macho "$dest/bin/ape-arm64.macho"
+    cp -f o/$d/ape/ape.universal "$dest/bin/ape.macho"
+  fi
   for x in $COSMO_TOOLS; do
     case $x in
       ar|chmod|compile|cp|echo|gzip|mkdir|package|rm|sha256sum|touch) y=$x.ape ;;

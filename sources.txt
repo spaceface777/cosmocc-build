@@ -9,7 +9,7 @@ seed-aarch64 https://gitlab.tue.nl/api/v4/projects/20223853%2Fcosmopolitan-distr
 
 # libc: cosmocc 4.0.2's GCC builds it
 cosmocc      https://github.com/jart/cosmopolitan/releases/download/4.0.2/cosmocc-4.0.2.zip                            85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44
-cosmopolitan https://github.com/spaceface777/cosmopolitan/archive/bfabcddaeffceddedccacf3cad00a2beaa72bc55.tar.gz      010ad1c50f5addca4676fb73abcb37c561b0129db9da949cd495707d9338a8cd
+cosmopolitan https://github.com/spaceface777/cosmopolitan/archive/aefdbbefabebbadcbfbb8e79f16db5ffc1db202a.tar.gz      5ea68fb92e3ed344114dc7c86c028186b86b7e95a40b14519c612b28b95fbbd3
 tzcode       https://data.iana.org/time-zones/releases/tzcode2026f.tar.gz                                              5a18da01393679ef2559214dc687563f7f3d05691f6f58b7fbc0166f3e796cd6
 tzdata       https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz                                              01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d
 

@@ -236,7 +236,7 @@ check "a project's own target system wins" clean bash -c '
 # macOS: one universal loader for every CPU. A program with a fresh TMPDIR and HOME, and no ape
 # on PATH, installs it itself, natively and under Rosetta, and then a program runs natively. A
 # process is named after its program. An x86-64 program from the per-architecture driver (ape.S)
-# leaves the shared loader path alone.
+# installs the same universal loader, which it carries too.
 if [ -n "$macos" ]; then
   universal() { file "$1" | grep -q 'universal binary with 2 architectures'; }
   check "bin/ape.macho is universal" universal "$K/bin/ape.macho"
@@ -260,10 +260,13 @@ if [ -n "$macos" ]; then
     sh "$K" "$W/work" "$W/fresh"
   if arch -x86_64 /usr/bin/true 2>/dev/null; then
     rm -rf "$W/fresh" && mkdir "$W/fresh"
-    check "an x86-64 program from ape.S leaves the shared loader path alone" clean bash -c '
+    check "an x86-64 program from ape.S installs bin/ape.macho" clean bash -c '
       cd "$1" && export TMPDIR="$2" HOME="$2" && cp machine-x86.com before.com &&
-      arch -x86_64 /bin/sh ./machine-x86.com && [ ! -e "$2/.ape-1.12" ] &&
-      [ -x "$2/.ape-1.12-x86_64" ] && cmp before.com machine-x86.com' sh "$W/work" "$W/fresh"
+      arch -x86_64 /bin/sh ./machine-x86.com && cmp "$3" "$2/.ape-1.12" &&
+      cmp before.com machine-x86.com' sh "$W/work" "$W/fresh" "$K/bin/ape.macho"
+    [ "$(uname -m)" = arm64 ] && check "after it, a program runs natively" clean bash -c '
+      cd "$1" && export TMPDIR="$2" HOME="$2" && [ "$(./machine)" = aarch64 ]' sh "$W/work" "$W/fresh"
+    rm -rf "$W/fresh" && mkdir "$W/fresh"
     check "under Rosetta, a program installs the universal loader too" clean bash -c '
       cd "$1" && export TMPDIR="$2" HOME="$2" && arch -x86_64 /bin/sh ./sleeper && eval "$3"' \
       sh "$W/work" "$W/fresh" "$u"

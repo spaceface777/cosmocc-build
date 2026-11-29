@@ -107,14 +107,14 @@ Cached loaders can outlive a release, so a loader version bump changes the cache
 A bump also renames each `.ape-<version>` name that `ape/ape-m1.c` spells out itself.
 
 The macOS loader is one universal Mach-O, `bin/ape.macho`: the x86-64 libc's loader and the
-prebuilt Apple Silicon one. `package.sh` builds it. Every APE embeds it and installs it as
-`$TMPDIR/.ape-<version>`, and the installer as `bin/ape` and `~/.ape-<version>`. XNU runs the
-slice for the CPU, and Rosetta the x86-64 slice in a process that it translates. A loader for
-one CPU at that shared path would start every later APE on that CPU: release 142 could leave
-an x86-64 one after a Rosetta run, and then lld aborted on every native link. The x86-64
-prologue (`ape.S`) carries only the x86-64 loader. On macOS it uses the universal loader if
-another APE installed it, and otherwise extracts its own as `$TMPDIR/.ape-<version>-x86_64`,
-which nothing else starts. The arm64 clang driver also links `bin/ape.macho` into its APEs
+Apple Silicon one that the fork prebuilds, `build/bootstrap/ape-arm64.macho`. The x86-64 libc
+build makes it (`ape/ape-universal.S`), and `libc.sh` installs it. Every APE embeds it and
+installs it as `$TMPDIR/.ape-<version>`, and the installer as `bin/ape` and
+`~/.ape-<version>`. XNU runs the slice for the CPU, and Rosetta the x86-64 slice in a process
+that it translates. A loader for one CPU at that shared path would start every later APE on
+that CPU: release 142 could leave an x86-64 one after a Rosetta run, and then lld aborted on
+every native link. The x86-64 prologue (`ape.S`) carries the universal loader too, gzipped,
+and extracts it on macOS. The arm64 clang driver also links `bin/ape.macho` into its APEs
 (`patches/llvm/0006`).
 
 XNU names a process after the file that it executes, which for an APE is the loader. The Apple
@@ -128,9 +128,10 @@ space. It maps executable pages from a signed private clone or copy in `$TMPDIR`
 A direct mapping of the original can retain a stale signature while another process has
 the file open. That can kill the next run after an in-place rebuild.
 
-If `ape/ape-m1.c` changes, run `dist/ape-arm64.sh --update` on Apple Silicon with the
-patched source. Include the resulting Mach-O and source checksum in the same change.
-`package.sh` checks the source checksum before it links any program.
+If `ape/ape-m1.c` changes, run `build/bootstrap/ape-arm64.sh --update` in the fork on Apple
+Silicon, in the same commit: it rebuilds `build/bootstrap/ape-arm64.macho` and records the
+hash of its source, which `libc.sh` checks. The release publishes that file as
+`ape-arm64.macho` from `dist/ape-arm64.macho`, which must be a copy of it: `package.sh` checks.
 
 ## Tests and current limits
 
