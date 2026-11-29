@@ -173,13 +173,20 @@ warm_wrap() {
 }
 
 # warm_compiler <type> <identity>: the compiler that the following compiles run, for ccache.
+# Precompiled headers (CMake's build, and LLVM 23's for its libraries; with clang's
+# -fno-pch-timestamp, which both pass): ccache
+# caches the compiles that use one only with pch_defines and time_macros, as it can't see a
+# #define or __TIME__ through one; and the build writes one just before the compiles that use
+# it, whose direct mode ccache would otherwise skip as the header is too new to trust its time
+# (include_file_mtime, _ctime).
 # Depend mode: where a compile writes its dependencies (-MD, as CMake's builds do), ccache takes
 # its headers from them and never runs the preprocessor, which a miss otherwise costs; the
 # preprocessor's fallback only finds a hit when the paths change, and ours don't. Compiles
 # without -MD (cosmo's, which uses mkdeps) keep the direct mode.
 warm_compiler() {
   export CCACHE_DIR="$WARM/ccache" CCACHE_COMPILERTYPE=$1 CCACHE_COMPILERCHECK="string:$2"
-  export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-4G} CCACHE_SLOPPINESS=time_macros CCACHE_DEPEND=1
+  export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-4G} CCACHE_DEPEND=1 \
+    CCACHE_SLOPPINESS=time_macros,pch_defines,include_file_mtime,include_file_ctime
 }
 
 # warm_toolchain <dir>: with $WARM set, CC and CXX (toolchain) through ccache, for the toolchain
