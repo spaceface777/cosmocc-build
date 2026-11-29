@@ -412,14 +412,23 @@ store() {
 # --- warm caches (lib.sh: ccache and lld's ThinLTO cache) ---------------------------------------
 # Each job's are one tag, warm.<output>, by the job and not by any key: what they hold is
 # content-addressed. A job restores them first (warm_get), and ci.yml saves them after it, also
-# after a failure (warm_put). The checks build without them, to build afresh.
+# after a failure (warm_put). The checks build without them, to build afresh, and so does the PGO
+# training, whose compiles and links must all run the instrumented compiler.
 
+# warm_tag <output> [branch]: its job's warm caches on the default branch, or on [branch]: its own,
+# as a job saves only what it used, which on another branch would drop the default branch's
 warm_tag() {
-  echo "warm.$(echo "$1" | tr / -)"
+  echo "warm.$(echo "$1" | tr / -)${2:+.$(printf %s "$2" | tr -c 'A-Za-z0-9_-' - | cut -c1-40)}"
+}
+
+warm_branch() {  # the branch whose own warm caches a job uses: none on the default branch
+  [ "$BRANCH" = "$DEFAULT_BRANCH" ] || echo "$BRANCH"
 }
 
 warm_get() {  # warm_get <output>: its job's last warm caches into $O/warm, and use them
-  t=$(warm_tag "$1")
+  t=$(warm_tag "$1" "$(warm_branch)")
+  # a branch's first run starts with the default branch's
+  has "$t" || t=$(warm_tag "$1")
   rm -rf "${O:?}/warm"
   mkdir -p "$O/warm"
   if has "$t"; then
@@ -448,8 +457,9 @@ warm_put() {  # warm_put <output>: save the warm caches that its job used, if an
     find "$O/warm/thinlto" -type f ! -newerat "@$start" -delete
   fi
   tar -C "$O/warm" -cf - . | zstd -T0 -3 -q >"$O/warm.tar.zst"
-  log "save warm caches: $(warm_tag "$1"), $(du -h "$O/warm.tar.zst" | cut -f1)"
-  put "$(warm_tag "$1")" "$O/warm.tar.zst" warm
+  t=$(warm_tag "$1" "$(warm_branch)")
+  log "save warm caches: $t, $(du -h "$O/warm.tar.zst" | cut -f1)"
+  put "$t" "$O/warm.tar.zst" warm
   rm "$O/warm.tar.zst"
 }
 
@@ -1018,7 +1028,8 @@ prune() {
   cutoff=$(date -u -d "$CACHE_DAYS days ago" +%Y-%m-%dT%H:%M:%S)
   versions | while read -r id created t; do
     case $t in
-      warm.*) false ;;  # one per job, replaced
+      warm.*-pgo-*) true ;;  # the training's, which no longer has any (train)
+      warm.*) expr "$created" \< "$cutoff" >/dev/null ;;  # not saved again: no job uses it
       release-content.*) ! grep -qxF "${t#release-content.}" "$O/keep" ;;
       *)
         k=${t#*.}
