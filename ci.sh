@@ -105,42 +105,46 @@ reg_token() {  # a registry token for this job: pull, and push where the job may
 }
 
 has() {  # has <tag>: is it stored?
-  c=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I -H "Authorization: Bearer $(reg_token)" \
+  has_c=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I \
+    -H "Authorization: Bearer $(reg_token)" \
     -H "Accept: application/vnd.oci.image.manifest.v1+json" "$REG/v2/$IMG/manifests/$1")
-  case $c in
+  case $has_c in
     200) return 0 ;;
     404) return 1 ;;
-    *) echo "ci.sh: HEAD $1: HTTP $c" >&2; exit 1 ;;
+    *) echo "ci.sh: HEAD $1: HTTP $has_c" >&2; exit 1 ;;
   esac
 }
 
 blob() {  # blob <token> <file>: upload <file> as a blob, unless it's there; prints its digest
-  d=sha256:$(sha256sum "$2" | cut -d' ' -f1)
-  c=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I -H "Authorization: Bearer $1" \
-    "$REG/v2/$IMG/blobs/$d")
-  if [ "$c" != 200 ]; then
-    loc=$(curl -fsS --retry 3 -X POST -H "Authorization: Bearer $1" -D - -o /dev/null \
+  blob_d=sha256:$(sha256sum "$2" | cut -d' ' -f1)
+  blob_c=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I -H "Authorization: Bearer $1" \
+    "$REG/v2/$IMG/blobs/$blob_d")
+  if [ "$blob_c" != 200 ]; then
+    blob_loc=$(curl -fsS --retry 3 -X POST -H "Authorization: Bearer $1" -D - -o /dev/null \
       "$REG/v2/$IMG/blobs/uploads/" | tr -d '\r' | sed -n 's/^[Ll]ocation: *//p')
-    case $loc in /*) loc=$REG$loc ;; esac
-    case $loc in *\?*) loc="$loc&digest=$d" ;; *) loc="$loc?digest=$d" ;; esac
+    case $blob_loc in /*) blob_loc=$REG$blob_loc ;; esac
+    case $blob_loc in
+      *\?*) blob_loc="$blob_loc&digest=$blob_d" ;;
+      *) blob_loc="$blob_loc?digest=$blob_d" ;;
+    esac
     curl -fsS --retry 3 -o /dev/null -X PUT -H "Authorization: Bearer $1" \
-      -H "Content-Type: application/octet-stream" -T "$2" "$loc"
+      -H "Content-Type: application/octet-stream" -T "$2" "$blob_loc"
   fi
-  echo "$d"
+  echo "$blob_d"
 }
 
 put() {  # put <tag> <file> <key>: store <file> as <tag>, the artifact of <key>
-  t=$(reg_token)
+  put_t=$(reg_token)
   printf '{}' >"$O/empty.json"
-  e=$(blob "$t" "$O/empty.json")
-  d=$(blob "$t" "$2")
-  jq -n --arg t "$1" --arg k "$3" --arg d "$d" --argjson s "$(wc -c <"$2")" --arg e "$e" '{
+  put_e=$(blob "$put_t" "$O/empty.json")
+  put_d=$(blob "$put_t" "$2")
+  jq -n --arg t "$1" --arg k "$3" --arg d "$put_d" --argjson s "$(wc -c <"$2")" --arg e "$put_e" '{
     schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json",
     artifactType: "application/vnd.cosmocc-build.cache.v1",
     config: {mediaType: "application/vnd.oci.empty.v1+json", digest: $e, size: 2},
     layers: [{mediaType: "application/octet-stream", digest: $d, size: $s}],
     annotations: {"cache.tag": $t, "cache.key": $k}}' >"$O/manifest.json"
-  curl -fsS --retry 3 -o /dev/null -X PUT -H "Authorization: Bearer $t" \
+  curl -fsS --retry 3 -o /dev/null -X PUT -H "Authorization: Bearer $put_t" \
     -H "Content-Type: application/vnd.oci.image.manifest.v1+json" \
     --data-binary @"$O/manifest.json" "$REG/v2/$IMG/manifests/$1"
 }
@@ -152,13 +156,13 @@ manifest() {  # manifest <token> <tag>: its manifest, into $O/manifest.json
 }
 
 get() {  # get <tag> <file>: fetch the stored <tag> into <file>
-  t=$(reg_token)
-  manifest "$t" "$1"
-  d=$(jq -r '.layers[0].digest' "$O/manifest.json")
+  get_t=$(reg_token)
+  manifest "$get_t" "$1"
+  get_d=$(jq -r '.layers[0].digest' "$O/manifest.json")
   # the registry redirects to its storage, where curl doesn't send the token
-  curl -fsS --retry 3 -L -H "Authorization: Bearer $t" -o "$2" "$REG/v2/$IMG/blobs/$d"
-  [ "sha256:$(sha256sum "$2" | cut -d' ' -f1)" = "$d" ] ||
-    { echo "ci.sh: $1: the download isn't its blob $d" >&2; exit 1; }
+  curl -fsS --retry 3 -L -H "Authorization: Bearer $get_t" -o "$2" "$REG/v2/$IMG/blobs/$get_d"
+  [ "sha256:$(sha256sum "$2" | cut -d' ' -f1)" = "$get_d" ] ||
+    { echo "ci.sh: $1: the download isn't its blob $get_d" >&2; exit 1; }
 }
 
 text() {  # text <tag>: the stored small file <tag>, or nothing if it isn't stored
