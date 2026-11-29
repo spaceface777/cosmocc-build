@@ -182,6 +182,22 @@ warm_compiler() {
   export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-4G} CCACHE_SLOPPINESS=time_macros CCACHE_DEPEND=1
 }
 
+# warm_toolchain <dir>: with $WARM set, CC and CXX (toolchain) through ccache, for the toolchain
+# in <dir> as it is now: after seed_toolchain, which overlays the job's compiler
+warm_toolchain() {
+  [ -n "${WARM:-}" ] || return 0
+  # clang is bin/llvm, the multicall program, which every compiler name links to. ccache
+  # starts it with execv(), which can't start an APE without binfmt_misc: make it ELF (this
+  # job's copy of the toolchain), as seed_toolchain does the rest
+  if is_ape "$1/bin/llvm"; then
+    "$1/bin/assimilate" -ec "$1/bin/llvm"
+  fi
+  wt_id=$(sha256sum <"$1/bin/llvm")  # (an assignment: set -e stops the job without it)
+  warm_compiler clang "${wt_id%% *}"
+  warm_wrap "$B/warm-bin" "$CC" "$CXX"
+  export CC="$B/warm-bin/${CC##*/}" CXX="$B/warm-bin/${CXX##*/}"
+}
+
 toolchain() {
   export CC="$1/bin/$ARCH-unknown-cosmo-cc"
   export CXX="$1/bin/$ARCH-unknown-cosmo-c++"
@@ -190,17 +206,6 @@ toolchain() {
   export RANLIB="$1/bin/$ARCH-unknown-cosmo-ranlib"
   export STRIP="$1/bin/$ARCH-unknown-cosmo-strip"
   export LD="$1/bin/$ARCH-unknown-cosmo-ld"  # libtool/gettext can't get it from the cosmocc wrapper
-  if [ -n "${WARM:-}" ]; then
-    # clang is bin/llvm, the multicall program, which every compiler name links to. ccache
-    # starts it with execv(), which can't start an APE without binfmt_misc: make it ELF (this
-    # job's copy of the toolchain), as seed_toolchain does the rest
-    if is_ape "$1/bin/llvm"; then
-      "$1/bin/assimilate" -ec "$1/bin/llvm"
-    fi
-    warm_compiler clang "$(sha256sum "$1/bin/llvm" | cut -d' ' -f1)"
-    warm_wrap "$B/warm-bin" "$CC" "$CXX"
-    export CC="$B/warm-bin/${CC##*/}" CXX="$B/warm-bin/${CXX##*/}"
-  fi
 }
 
 # is_ape <file>: is it an APE program?
@@ -357,6 +362,9 @@ cosmo() {
     if [ "$(cat "$cosmo_w/for" 2>/dev/null)" != "$cosmo_tc" ]; then
       rm -rf "$cosmo_w"
       mkdir -p "$cosmo_w/bin"
+      for cosmo_f in "$cosmo_tc"/libexec/gcc/*/*/cc1 "$cosmo_tc"/libexec/gcc/*/*/cc1plus; do
+        [ -f "$cosmo_f" ] || { echo "cosmo: no compiler $cosmo_f" >&2; exit 1; }
+      done
       cat "$cosmo_tc"/libexec/gcc/*/*/cc1 "$cosmo_tc"/libexec/gcc/*/*/cc1plus | sha256sum |
         cut -d' ' -f1 >"$cosmo_w/id"
       warm_compiler gcc "$(cat "$cosmo_w/id")"
@@ -497,6 +505,7 @@ tool_setup() {
   rm -rf "$D"
   mkdir -p "$D"
   seed_toolchain "$SEED"
+  warm_toolchain "$SEED"
 }
 
 # dep_openssl: static OpenSSL in $D. Its default CA bundle is /zip/usr/share/ssl/cert.pem, i.e.
