@@ -580,6 +580,11 @@ plan() {
   # The default branch publishes each new set of packages once. Other branches smoke-test
   # each new fat package.
   if [ "$BRANCH" = "$DEFAULT_BRANCH" ]; then
+    # a recorded release whose assets didn't all upload (its job failed) is published again
+    if stored release; then
+      fetch release
+      published "$(cat "$O/release/tag")" || unstore release
+    fi
     want release .publish pkg/amd64 pkg/arm64 pkg/fat $checks
     if [ -n "$JOBS" ]; then
       emit prune .prune release
@@ -762,6 +767,11 @@ package() {  # package pkg/<amd64|arm64|fat>
   store "pkg/$v"
 }
 
+published() {  # published <tag>: has GitHub release <tag> every asset? (SHA256SUMS is the last)
+  api "$GH/repos/$REPO/releases/tags/$1" 2>/dev/null |
+    jq -e '[.assets[].name] | index("SHA256SUMS")' >/dev/null
+}
+
 mark() {  # mark <tag>: record that release <tag> has the current packages' files
   mkdir -p "$O/release"
   echo "$1" >"$O/release/tag"
@@ -804,7 +814,8 @@ release() {
   if [ -n "${PUBLISH:-}" ]; then
     latest=$(api "$GH/repos/$REPO/releases/latest" 2>/dev/null | jq -r '.tag_name // empty') ||
       latest=
-    if [ -n "$latest" ] && text "release-content.$latest" | cmp -s - "$O/CONTENT"; then
+    if [ -n "$latest" ] && published "$latest" &&
+      text "release-content.$latest" | cmp -s - "$O/CONTENT"; then
       log "release $latest has the same contents"
       mark "$latest"
       return
@@ -828,8 +839,6 @@ release() {
     return
   fi
 
-  # for the next release's comparison: in the build cache, not one of the release's assets
-  put "release-content.$V" "$O/CONTENT" "$(cat "$O/plan/release/.key")"
   # the release, made the latest: each asset is also at .../releases/latest/download/<name>
   jq -n --arg t "$V" --arg c "$GITHUB_SHA" --rawfile b "$O/notes.md" \
     '{tag_name: $t, target_commitish: $c, name: "cosmocc \($t) (pre-release)", body: $b,
@@ -841,6 +850,9 @@ release() {
       ape-arm64.macho install.sh install.ps1 SHA256SUMS; do
     api -o /dev/null -X POST -H "Content-Type: application/octet-stream" -T "$d/$f" "$up?name=$f"
   done
+  # for the next release's comparison, once every asset is up: in the build cache, not one of
+  # the release's assets
+  put "release-content.$V" "$O/CONTENT" "$(cat "$O/plan/release/.key")"
   mark "$V"
 }
 
