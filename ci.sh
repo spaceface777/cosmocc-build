@@ -843,11 +843,23 @@ release() {
   jq -n --arg t "$V" --arg c "$GITHUB_SHA" --rawfile b "$O/notes.md" \
     '{tag_name: $t, target_commitish: $c, name: "cosmocc \($t) (pre-release)", body: $b,
       make_latest: "true"}' >"$O/release.json"
-  api -H "Content-Type: application/json" --data-binary @"$O/release.json" \
-    "$GH/repos/$REPO/releases" >"$O/created.json"
+  # or, if a job that failed while uploading made it (the packages name their release), the same
+  # release again, without the assets that it has
+  if api "$GH/repos/$REPO/releases/tags/$V" >"$O/created.json" 2>/dev/null; then
+    log "release $V exists: finish it"
+    id=$(jq -r .id "$O/created.json")
+    api -o /dev/null -X PATCH -H "Content-Type: application/json" --data-binary @"$O/release.json" \
+      "$GH/repos/$REPO/releases/$id"
+  else
+    api -H "Content-Type: application/json" --data-binary @"$O/release.json" \
+      "$GH/repos/$REPO/releases" >"$O/created.json"
+  fi
   up=$(jq -r '.upload_url' "$O/created.json" | sed 's/{.*//')
   for f in cosmocc.tar.xz cosmocc-amd64.tar.xz cosmocc-arm64.tar.xz symtabs.tar.xz bsdtar \
       ape-arm64.macho install.sh install.ps1 SHA256SUMS; do
+    for x in $(jq -r --arg f "$f" '.assets[] | select(.name == $f) | .id' "$O/created.json"); do
+      api -o /dev/null -X DELETE "$GH/repos/$REPO/releases/assets/$x"  # a partial upload
+    done
     api -o /dev/null -X POST -H "Content-Type: application/octet-stream" -T "$d/$f" "$up?name=$f"
   done
   # for the next release's comparison, once every asset is up: in the build cache, not one of
