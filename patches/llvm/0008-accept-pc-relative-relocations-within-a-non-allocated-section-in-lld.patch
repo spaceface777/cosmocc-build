@@ -6,10 +6,10 @@ the warning for references that leave the section. See
 tests/llvm/README.md for a standalone ELF reproducer.
 
 diff --git a/lld/ELF/InputSection.cpp b/lld/ELF/InputSection.cpp
-index 7402c8454..e1bbfa76e 100644
+index c78800787..5e68a2b70 100644
 --- a/lld/ELF/InputSection.cpp
 +++ b/lld/ELF/InputSection.cpp
-@@ -1193,7 +1193,16 @@ void InputSection::relocateNonAlloc(Ctx &ctx, uint8_t *buf,
+@@ -1181,7 +1181,16 @@ void InputSection::relocateNonAlloc(Ctx &ctx, uint8_t *buf,
      // 2017 (https://gcc.gnu.org/bugzilla/show_bug.cgi?id=82630), but we need to
      // keep this bug-compatible code for a while.
      bool isErr = expr != R_PC && !(emachine == EM_386 && type == R_386_GOTPC);

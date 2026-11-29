@@ -6,10 +6,10 @@ Apply the same lowering to llvm.thread.pointer, including LTO. Reading %fs:0
 directly faulted on macOS and Windows.
 
 diff --git a/llvm/lib/Target/X86/X86ISelLowering.cpp b/llvm/lib/Target/X86/X86ISelLowering.cpp
-index 8dfd800..b56b05e 100644
+index ec4dbe7b1..c00a7473b 100644
 --- a/llvm/lib/Target/X86/X86ISelLowering.cpp
 +++ b/llvm/lib/Target/X86/X86ISelLowering.cpp
-@@ -19818,19 +19818,38 @@ static SDValue LowerToTLSLocalDynamicModel(GlobalAddressSDNode *GA,
+@@ -19961,19 +19961,38 @@ static SDValue LowerToTLSLocalDynamicModel(GlobalAddressSDNode *GA,
    return DAG.getNode(ISD::ADD, dl, PtrVT, Offset, Base);
  }
  
@@ -56,7 +56,7 @@ index 8dfd800..b56b05e 100644
  
    unsigned char OperandFlags = 0;
    // Most TLS accesses are not RIP relative, even on x86-64.  One exception is
-@@ -19901,7 +19920,8 @@ X86TargetLowering::LowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const {
+@@ -20051,7 +20070,8 @@ X86TargetLowering::LowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const {
        case TLSModel::InitialExec:
        case TLSModel::LocalExec:
          return LowerToTLSExecModel(GA, DAG, PtrVT, model, Subtarget.is64Bit(),
@@ -66,7 +66,7 @@ index 8dfd800..b56b05e 100644
      }
      llvm_unreachable("Unknown TLS model.");
    }
-@@ -27718,6 +27738,9 @@ SDValue X86TargetLowering::LowerINTRINSIC_WO_CHAIN(SDValue Op,
+@@ -27930,6 +27950,9 @@ SDValue X86TargetLowering::LowerINTRINSIC_WO_CHAIN(SDValue Op,
      if (Subtarget.isTargetELF()) {
        SDLoc dl(Op);
        EVT PtrVT = Op.getValueType();
@@ -76,34 +76,11 @@ index 8dfd800..b56b05e 100644
        // Get the Thread Pointer, which is %gs:0 (32-bit) or %fs:0 (64-bit).
        Value *Ptr = Constant::getNullValue(PointerType::get(
            *DAG.getContext(), Subtarget.is64Bit() ? X86AS::FS : X86AS::GS));
-@@ -35337,6 +35360,7 @@ const char *X86TargetLowering::getTargetNodeName(unsigned Opcode) const {
-   NODE_NAME_CASE(TLSADDR)
-   NODE_NAME_CASE(TLSBASEADDR)
-   NODE_NAME_CASE(TLSCALL)
-+  NODE_NAME_CASE(COSMO_THREAD_POINTER)
-   NODE_NAME_CASE(TLSDESC)
-   NODE_NAME_CASE(EH_SJLJ_SETJMP)
-   NODE_NAME_CASE(EH_SJLJ_LONGJMP)
-diff --git a/llvm/lib/Target/X86/X86ISelLowering.h b/llvm/lib/Target/X86/X86ISelLowering.h
-index a31ac81..46d4fe1 100644
---- a/llvm/lib/Target/X86/X86ISelLowering.h
-+++ b/llvm/lib/Target/X86/X86ISelLowering.h
-@@ -316,6 +316,10 @@ namespace llvm {
-     // thunk at the address from an earlier relocation.
-     TLSCALL,
- 
-+    // Thread Local Storage. Cosmopolitan's thread pointer, which a call to
-+    // one of its __get_tls_<reg> helpers returns, as %fs:0 would on Linux.
-+    COSMO_THREAD_POINTER,
-+
-     // Thread Local Storage. A descriptor containing pointer to
-     // code and to argument to get the TLS offset for the symbol.
-     TLSDESC,
 diff --git a/llvm/lib/Target/X86/X86InstrCompiler.td b/llvm/lib/Target/X86/X86InstrCompiler.td
-index d3acfc8..6a0eec1 100644
+index d3e8fdbdc..ea4e6e317 100644
 --- a/llvm/lib/Target/X86/X86InstrCompiler.td
 +++ b/llvm/lib/Target/X86/X86InstrCompiler.td
-@@ -533,6 +533,18 @@ let Defs = [EAX, EFLAGS], Uses = [RSP, SSP] in {
+@@ -544,6 +544,18 @@ let Defs = [EAX, EFLAGS], Uses = [RSP, SSP] in {
                       "# TLS_desc64", [(X86tlsdesc tls64addr:$sym)]>;
  }
  
@@ -123,24 +100,26 @@ index d3acfc8..6a0eec1 100644
  // For i386, the address of the thunk is passed on the stack, on return the
  // address of the variable is in %eax.  %ecx is trashed during the function
 diff --git a/llvm/lib/Target/X86/X86InstrFragments.td b/llvm/lib/Target/X86/X86InstrFragments.td
-index 116986a..329e7cd 100644
+index c183849d4..d5723af43 100644
 --- a/llvm/lib/Target/X86/X86InstrFragments.td
 +++ b/llvm/lib/Target/X86/X86InstrFragments.td
-@@ -314,6 +314,9 @@ def X86ProbedAlloca : SDNode<"X86ISD::PROBED_ALLOCA", SDT_X86PROBED_ALLOCA,
+@@ -447,6 +447,11 @@ def X86ProbedAlloca : SDNode<"X86ISD::PROBED_ALLOCA", SDT_X86PROBED_ALLOCA,
  def X86TLSCall : SDNode<"X86ISD::TLSCALL", SDT_X86TLSCALL,
                          [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue]>;
  
++// Thread Local Storage. Cosmopolitan's thread pointer, which a call to
++// one of its __get_tls_<reg> helpers returns, as %fs:0 would on Linux.
 +def X86CosmoThreadPointer : SDNode<"X86ISD::COSMO_THREAD_POINTER",
 +                                   SDTypeProfile<1, 0, [SDTCisVT<0, i64>]>>;
 +
+ // LWP insert record.
  def X86lwpins : SDNode<"X86ISD::LWPINS",
                         SDTypeProfile<1, 3, [SDTCisVT<0, i32>, SDTCisInt<1>,
-                                             SDTCisVT<2, i32>, SDTCisVT<3, i32>]>,
 diff --git a/llvm/lib/Target/X86/X86MCInstLower.cpp b/llvm/lib/Target/X86/X86MCInstLower.cpp
-index 1dd7020..fec12ae 100644
+index ad0946b4c..6adaf8380 100644
 --- a/llvm/lib/Target/X86/X86MCInstLower.cpp
 +++ b/llvm/lib/Target/X86/X86MCInstLower.cpp
-@@ -2505,6 +2505,17 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
+@@ -2546,6 +2546,17 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
      EmitAndCountInstruction(MCInstBuilder(getRetOpcode(*Subtarget)));
      return;
  
@@ -159,10 +138,10 @@ index 1dd7020..fec12ae 100644
      return LowerKCFI_CHECK(*MI);
  
 diff --git a/llvm/lib/Target/X86/X86Subtarget.h b/llvm/lib/Target/X86/X86Subtarget.h
-index 3b920bc..48a1fd5 100644
+index 6cfea5645..d69561a83 100644
 --- a/llvm/lib/Target/X86/X86Subtarget.h
 +++ b/llvm/lib/Target/X86/X86Subtarget.h
-@@ -290,6 +290,7 @@ public:
+@@ -301,6 +301,7 @@ public:
    bool isTargetMachO() const { return TargetTriple.isOSBinFormatMachO(); }
  
    bool isTargetLinux() const { return TargetTriple.isOSLinux(); }

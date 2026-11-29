@@ -7,6 +7,8 @@ for stack reporting. The executable path, CPU count, stack trace, and
 directory changes come from ahgamut/superconfigure's
 compiler/llvm/minimal.diff.
 
+diff --git a/llvm/include/llvm/ADT/bit.h b/llvm/include/llvm/ADT/bit.h
+index 3ac23d6d4..1d83c8231 100644
 --- a/llvm/include/llvm/ADT/bit.h
 +++ b/llvm/include/llvm/ADT/bit.h
 @@ -30,7 +30,8 @@
@@ -19,9 +21,11 @@ compiler/llvm/minimal.diff.
  #include <endian.h>
  #elif defined(_AIX)
  #include <sys/machine.h>
+diff --git a/llvm/lib/Support/Unix/Path.inc b/llvm/lib/Support/Unix/Path.inc
+index d01967330..92f8c06b9 100644
 --- a/llvm/lib/Support/Unix/Path.inc
 +++ b/llvm/lib/Support/Unix/Path.inc
-@@ -53,6 +53,8 @@
+@@ -53,6 +53,8 @@ extern char **environ;
  #elif defined(__MVS__)
  #include "llvm/Support/AutoConvert.h"
  #include <sys/ps.h>
@@ -30,7 +34,7 @@ compiler/llvm/minimal.diff.
  #endif
  
  // Both stdio.h and cstdio are included via different paths and
-@@ -111,7 +113,7 @@
+@@ -111,7 +113,7 @@ typedef uint_t uint;
  #endif
  
  #if defined(__NetBSD__) || defined(__DragonFly__) || defined(__GNU__) ||       \
@@ -39,7 +43,7 @@ compiler/llvm/minimal.diff.
  #define STATVFS_F_FLAG(vfs) (vfs).f_flag
  #else
  #define STATVFS_F_FLAG(vfs) (vfs).f_flags
-@@ -130,7 +132,7 @@
+@@ -130,7 +132,7 @@ const file_t kInvalidFile = -1;
      defined(__CYGWIN__) || defined(__DragonFly__) || defined(_AIX) ||          \
      defined(__GNU__) ||                                                        \
      (defined(__sun__) && defined(__svr4__) || defined(__HAIKU__)) ||           \
@@ -48,7 +52,7 @@ compiler/llvm/minimal.diff.
  static int test_dir(char ret[PATH_MAX], const char *dir, const char *bin) {
    struct stat sb;
    char fullpath[PATH_MAX];
-@@ -194,7 +196,18 @@
+@@ -194,7 +196,18 @@ static char *getprogpath(char ret[PATH_MAX], const char *bin) {
  std::string getMainExecutable(const char *argv0, void *MainAddr) {
    auto BypassSandbox = sandbox::scopedDisable();
  
@@ -68,7 +72,7 @@ compiler/llvm/minimal.diff.
    // On OS X the executable path is saved to the stack by dyld. Reading it
    // from there is much faster than calling dladdr, especially for large
    // binaries with symbols.
-@@ -560,7 +573,7 @@
+@@ -565,7 +578,7 @@ static bool is_local_impl(struct STATVFS &Vfs) {
  
    // vmount entry not found; "remote" is the conservative answer.
    return false;
@@ -77,9 +81,11 @@ compiler/llvm/minimal.diff.
    // The file system can have an arbitrary structure on z/OS; must go with the
    // conservative answer.
    return false;
+diff --git a/llvm/lib/Support/Unix/Signals.inc b/llvm/lib/Support/Unix/Signals.inc
+index 772fa37b0..18ea6fe7f 100644
 --- a/llvm/lib/Support/Unix/Signals.inc
 +++ b/llvm/lib/Support/Unix/Signals.inc
-@@ -860,7 +860,7 @@
+@@ -925,7 +925,7 @@ void llvm::sys::PrintStackTrace(raw_ostream &OS, int Depth) {
    OS << "Stack dump without symbol names (ensure you have llvm-symbolizer in "
          "your PATH or set the environment var `LLVM_SYMBOLIZER_PATH` to point "
          "to it):\n";
@@ -88,9 +94,11 @@ compiler/llvm/minimal.diff.
    int width = 0;
    for (int i = 0; i < depth; ++i) {
      Dl_info dlinfo;
+diff --git a/llvm/lib/Support/Unix/Threading.inc b/llvm/lib/Support/Unix/Threading.inc
+index 91dbd12fc..1bcac0c96 100644
 --- a/llvm/lib/Support/Unix/Threading.inc
 +++ b/llvm/lib/Support/Unix/Threading.inc
-@@ -393,7 +393,7 @@
+@@ -410,7 +410,7 @@ static int computeHostNumPhysicalCores() {
    }
    return CPU_COUNT(&Enabled);
  }
@@ -99,9 +107,11 @@ compiler/llvm/minimal.diff.
  static int computeHostNumPhysicalCores() {
    return sysconf(_SC_NPROCESSORS_ONLN);
  }
+diff --git a/llvm/lib/Support/VirtualOutputBackends.cpp b/llvm/lib/Support/VirtualOutputBackends.cpp
+index 0c6ce825d..8ff7be879 100644
 --- a/llvm/lib/Support/VirtualOutputBackends.cpp
 +++ b/llvm/lib/Support/VirtualOutputBackends.cpp
-@@ -244,7 +244,8 @@
+@@ -244,7 +244,8 @@ static Error createDirectoriesOnDemand(StringRef OutputPath,
                                         OutputConfig Config,
                                         llvm::function_ref<Error()> CreateFile) {
    return handleErrors(CreateFile(), [&](std::unique_ptr<ECError> EC) {

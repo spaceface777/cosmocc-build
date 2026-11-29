@@ -7,15 +7,15 @@ without them instead (InstrProfilingPlatformOther.c), which doesn't compile.
 Cosmopolitan's executables have no build ID notes to write.
 
 diff --git a/compiler-rt/lib/profile/InstrProfilingPlatformLinux.c b/compiler-rt/lib/profile/InstrProfilingPlatformLinux.c
-index acdb22200..37b63f58d 100644
+index 7a22be6bb..ffc4c5ca5 100644
 --- a/compiler-rt/lib/profile/InstrProfilingPlatformLinux.c
 +++ b/compiler-rt/lib/profile/InstrProfilingPlatformLinux.c
-@@ -23,9 +23,10 @@
+@@ -23,9 +23,11 @@
  #if defined(__linux__) || defined(__FreeBSD__) || defined(__Fuchsia__) ||      \
      (defined(__sun__) && defined(__svr4__)) || defined(__NetBSD__) ||          \
      defined(_AIX) || defined(__wasm__) || defined(__HAIKU__) ||                \
--    defined(COMPILER_RT_PROFILE_BAREMETAL)
-+    defined(__COSMOPOLITAN__) || defined(COMPILER_RT_PROFILE_BAREMETAL)
++    defined(__COSMOPOLITAN__) ||                                               \
+     (defined(COMPILER_RT_PROFILE_BAREMETAL) && !defined(__NVPTX__))
  
 -#if !defined(_AIX) && !defined(__wasm__) &&                                    \
 +// Cosmopolitan's executables have no build ID notes.
@@ -24,15 +24,15 @@ index acdb22200..37b63f58d 100644
  // Includes for non-baremetal ELF targets, used to output build IDs.
  #include <elf.h>
 diff --git a/compiler-rt/lib/profile/InstrProfilingPlatformOther.c b/compiler-rt/lib/profile/InstrProfilingPlatformOther.c
-index f5d1c74f1..86ed45eca 100644
+index 205bba106..32e9b537b 100644
 --- a/compiler-rt/lib/profile/InstrProfilingPlatformOther.c
 +++ b/compiler-rt/lib/profile/InstrProfilingPlatformOther.c
-@@ -16,7 +16,7 @@
- #if !defined(__APPLE__) && !defined(__linux__) && !defined(__FreeBSD__) &&     \
-     !defined(__Fuchsia__) && !(defined(__sun__) && defined(__svr4__)) &&       \
-     !defined(__NetBSD__) && !defined(_WIN32) && !defined(_AIX) &&              \
--    !defined(__wasm__) && !defined(__HAIKU__) &&                               \
-+    !defined(__wasm__) && !defined(__HAIKU__) && !defined(__COSMOPOLITAN__) && \
-     !defined(COMPILER_RT_PROFILE_BAREMETAL)
+@@ -17,7 +17,7 @@
+      !defined(__Fuchsia__) && !(defined(__sun__) && defined(__svr4__)) &&      \
+      !defined(__NetBSD__) && !defined(_WIN32) && !defined(_AIX) &&             \
+      !defined(__wasm__) && !defined(__HAIKU__) &&                              \
+-     !defined(COMPILER_RT_PROFILE_BAREMETAL)) ||                               \
++     !defined(__COSMOPOLITAN__) && !defined(COMPILER_RT_PROFILE_BAREMETAL)) || \
+     defined(__NVPTX__)
  
- #include <stdlib.h>
+ #include "InstrProfiling.h"

@@ -6,18 +6,18 @@ Linux's System V ABI but also run on macOS, Windows and the BSDs. Triple::isOSCo
 It isn't glibc (no TLS stack guard slot), and x18 is reserved, as on macOS and Windows.
 
 diff --git a/llvm/include/llvm/TargetParser/Triple.h b/llvm/include/llvm/TargetParser/Triple.h
-index 9c83abeeb..146c404cc 100644
+index c5af23252..a132113db 100644
 --- a/llvm/include/llvm/TargetParser/Triple.h
 +++ b/llvm/include/llvm/TargetParser/Triple.h
-@@ -315,6 +315,7 @@ public:
-     OpenCL,
+@@ -411,6 +411,7 @@ public:
+     RootSignature,
      OpenHOS,
      Mlibc,
 +    Cosmo, // Cosmopolitan Libc: Actually Portable Executables
  
      PAuthTest,
      MTIA,
-@@ -774,7 +775,8 @@ public:
+@@ -847,7 +848,8 @@ public:
    bool isOSGlibc() const {
      return (getOS() == Triple::Linux || getOS() == Triple::KFreeBSD ||
              getOS() == Triple::Hurd) &&
@@ -27,7 +27,7 @@ index 9c83abeeb..146c404cc 100644
    }
  
    /// Tests whether the OS is AIX.
-@@ -845,6 +847,10 @@ public:
+@@ -908,6 +910,10 @@ public:
    /// Tests whether the target is Android
    bool isAndroid() const { return getEnvironment() == Triple::Android; }
  
@@ -38,11 +38,23 @@ index 9c83abeeb..146c404cc 100644
    bool isAndroidVersionLT(unsigned Major) const {
      assert(isAndroid() && "Not an Android triple!");
  
+diff --git a/llvm/include/llvm/TargetParser/TripleName.def b/llvm/include/llvm/TargetParser/TripleName.def
+index bbc03b318..583480775 100644
+--- a/llvm/include/llvm/TargetParser/TripleName.def
++++ b/llvm/include/llvm/TargetParser/TripleName.def
+@@ -152,6 +152,7 @@ TRIPLE_ENV(OpenHOS, "ohos")
+ TRIPLE_ENV(PAuthTest, "pauthtest")
+ TRIPLE_ENV(LLVM, "llvm")
+ TRIPLE_ENV(Mlibc, "mlibc")
++TRIPLE_ENV(Cosmo, "cosmo")
+ TRIPLE_ENV(MTIA, "mtia")
+ 
+ #undef TRIPLE_ENV
 diff --git a/llvm/lib/TargetParser/AArch64TargetParser.cpp b/llvm/lib/TargetParser/AArch64TargetParser.cpp
-index 2c0211b3a..3767fba25 100644
+index 5d1880b77..4afa73c03 100644
 --- a/llvm/lib/TargetParser/AArch64TargetParser.cpp
 +++ b/llvm/lib/TargetParser/AArch64TargetParser.cpp
-@@ -147,7 +147,7 @@ void AArch64::fillValidCPUArchList(SmallVectorImpl<StringRef> &Values) {
+@@ -144,7 +144,7 @@ void AArch64::fillValidCPUArchList(SmallVectorImpl<StringRef> &Values) {
  
  bool AArch64::isX18ReservedByDefault(const Triple &TT) {
    return TT.isAndroid() || TT.isOSDarwin() || TT.isOSFuchsia() ||
@@ -52,27 +64,10 @@ index 2c0211b3a..3767fba25 100644
  
  // Allows partial match, ex. "v8a" matches "armv8a".
 diff --git a/llvm/lib/TargetParser/Triple.cpp b/llvm/lib/TargetParser/Triple.cpp
-index a4f9dd42c..9f5570460 100644
+index 2e4fe7ce7..97404fe40 100644
 --- a/llvm/lib/TargetParser/Triple.cpp
 +++ b/llvm/lib/TargetParser/Triple.cpp
-@@ -414,6 +414,8 @@ StringRef Triple::getEnvironmentTypeName(EnvironmentType Kind) {
-     return "llvm";
-   case Mlibc:
-     return "mlibc";
-+  case Cosmo:
-+    return "cosmo";
-   }
- 
-   llvm_unreachable("Invalid EnvironmentType!");
-@@ -812,6 +814,7 @@ static Triple::EnvironmentType parseEnvironment(StringRef EnvironmentName) {
-       .StartsWith("pauthtest", Triple::PAuthTest)
-       .StartsWith("llvm", Triple::LLVM)
-       .StartsWith("mlibc", Triple::Mlibc)
-+      .StartsWith("cosmo", Triple::Cosmo)
-       .StartsWith("mtia", Triple::MTIA)
-       .Default(Triple::UnknownEnvironment);
- }
-@@ -1377,6 +1380,12 @@ std::string Triple::normalize(StringRef Str, CanonicalForm Form) {
+@@ -1424,6 +1424,12 @@ std::string Triple::normalize(StringRef Str, CanonicalForm Form) {
      }
    }
  

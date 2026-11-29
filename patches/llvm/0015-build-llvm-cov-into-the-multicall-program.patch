@@ -5,7 +5,7 @@ reports. This also makes the profile and coverage tools available through
 one installed executable.
 
 diff --git a/llvm/tools/llvm-cov/CMakeLists.txt b/llvm/tools/llvm-cov/CMakeLists.txt
-index 7acc87e08..394fe4757 100644
+index 6602a2319..a57bc3d84 100644
 --- a/llvm/tools/llvm-cov/CMakeLists.txt
 +++ b/llvm/tools/llvm-cov/CMakeLists.txt
 @@ -20,6 +20,10 @@ add_llvm_tool(llvm-cov
@@ -16,9 +16,9 @@ index 7acc87e08..394fe4757 100644
 +  GENERATE_DRIVER
    )
  
--target_link_libraries(llvm-cov PRIVATE LLVMDebuginfod)
+-target_link_libraries(llvm-cov PRIVATE LLVMHTTP LLVMDebuginfod)
 +if(NOT LLVM_TOOL_LLVM_DRIVER_BUILD)
-+  target_link_libraries(llvm-cov PRIVATE LLVMDebuginfod)
++  target_link_libraries(llvm-cov PRIVATE LLVMHTTP LLVMDebuginfod)
 +endif()
 diff --git a/llvm/tools/llvm-cov/llvm-cov.cpp b/llvm/tools/llvm-cov/llvm-cov.cpp
 index 52610eff4..f75b06be3 100644

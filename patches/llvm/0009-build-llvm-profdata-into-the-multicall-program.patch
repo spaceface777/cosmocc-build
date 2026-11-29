@@ -5,7 +5,7 @@ profiles. Scope -debug-file-directory to merge, its only user, to avoid a
 duplicate registration with llvm-cov.
 
 diff --git a/llvm/tools/llvm-profdata/CMakeLists.txt b/llvm/tools/llvm-profdata/CMakeLists.txt
-index e5aa858f3..165be9a2e 100644
+index be3daadf3..e65298f57 100644
 --- a/llvm/tools/llvm-profdata/CMakeLists.txt
 +++ b/llvm/tools/llvm-profdata/CMakeLists.txt
 @@ -10,6 +10,9 @@ add_llvm_tool(llvm-profdata
@@ -15,15 +15,15 @@ index e5aa858f3..165be9a2e 100644
 +  GENERATE_DRIVER
    )
  
--target_link_libraries(llvm-profdata PRIVATE LLVMDebuginfod)
+-target_link_libraries(llvm-profdata PRIVATE LLVMDebuginfod LLVMHTTP)
 +if(NOT LLVM_TOOL_LLVM_DRIVER_BUILD)
-+  target_link_libraries(llvm-profdata PRIVATE LLVMDebuginfod)
++  target_link_libraries(llvm-profdata PRIVATE LLVMDebuginfod LLVMHTTP)
 +endif()
 diff --git a/llvm/tools/llvm-profdata/llvm-profdata.cpp b/llvm/tools/llvm-profdata/llvm-profdata.cpp
-index 74c4732ca..3de3a827a 100644
+index a50f427d3..b982ad442 100644
 --- a/llvm/tools/llvm-profdata/llvm-profdata.cpp
 +++ b/llvm/tools/llvm-profdata/llvm-profdata.cpp
-@@ -35,7 +35,7 @@
+@@ -36,7 +36,7 @@
  #include "llvm/Support/FileSystem.h"
  #include "llvm/Support/Format.h"
  #include "llvm/Support/FormattedStream.h"
@@ -32,7 +32,7 @@ index 74c4732ca..3de3a827a 100644
  #include "llvm/Support/MD5.h"
  #include "llvm/Support/MemoryBuffer.h"
  #include "llvm/Support/Path.h"
-@@ -137,7 +137,8 @@ static cl::opt<std::string>
+@@ -138,7 +138,8 @@ static cl::opt<std::string>
                     cl::sub(MergeSubcommand));
  static cl::list<std::string> DebugFileDirectory(
      "debug-file-directory",
@@ -42,7 +42,7 @@ index 74c4732ca..3de3a827a 100644
  static cl::opt<bool> DebugInfod("debuginfod", cl::init(false), cl::Hidden,
                                  cl::sub(MergeSubcommand),
                                  cl::desc("Enable debuginfod"));
-@@ -3471,8 +3472,7 @@ static int order_main() {
+@@ -3478,8 +3479,7 @@ static int order_main() {
    return 0;
  }
  

@@ -8,7 +8,7 @@ Cosmopolitan Libc sets up in its own constructors (dlmalloc's init_mparams at pr
 GCC did. The same priority for the cosmo triple; 0 elsewhere, as upstream.
 
 diff --git a/llvm/lib/Transforms/Instrumentation/GCOVProfiling.cpp b/llvm/lib/Transforms/Instrumentation/GCOVProfiling.cpp
-index d8422755c..50f023241 100644
+index 9f47c43bb..440f9d2bf 100644
 --- a/llvm/lib/Transforms/Instrumentation/GCOVProfiling.cpp
 +++ b/llvm/lib/Transforms/Instrumentation/GCOVProfiling.cpp
 @@ -1015,7 +1015,9 @@ void GCOVProfiler::emitGlobalConstructor(

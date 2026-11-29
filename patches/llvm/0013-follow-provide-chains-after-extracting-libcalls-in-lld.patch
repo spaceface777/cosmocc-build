@@ -13,10 +13,10 @@ Reproduce with sh tests/llvm/elf.sh provide. The link must define both
 script symbols.
 
 diff --git a/lld/ELF/Driver.cpp b/lld/ELF/Driver.cpp
-index ee5a10171..89c876e67 100644
+index 51d9e3241..454530fee 100644
 --- a/lld/ELF/Driver.cpp
 +++ b/lld/ELF/Driver.cpp
-@@ -3223,6 +3223,10 @@ template <class ELFT> void LinkerDriver::link(opt::InputArgList &args) {
+@@ -3314,6 +3314,10 @@ template <class ELFT> void LinkerDriver::link(opt::InputArgList &args) {
      llvm::Triple TT(ctx.bitcodeFiles.front()->obj->getTargetTriple());
      for (auto *s : lto::LTO::getRuntimeLibcallSymbols(TT))
        handleLibcall(ctx, s);

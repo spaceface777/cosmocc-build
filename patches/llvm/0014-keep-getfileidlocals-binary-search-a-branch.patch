@@ -6,9 +6,11 @@ probe early. On an M1, one PGO-built Clang compiled a large Zephyr C file
 with -g in 1.22 s instead of 1.45 s. The workaround uses empty inline
 assembly.
 
+diff --git a/clang/lib/Basic/SourceManager.cpp b/clang/lib/Basic/SourceManager.cpp
+index 5540aade0..e046f5299 100644
 --- a/clang/lib/Basic/SourceManager.cpp
 +++ b/clang/lib/Basic/SourceManager.cpp
-@@ -863,9 +863,16 @@
+@@ -890,9 +890,16 @@ FileID SourceManager::getFileIDLocal(SourceLocation::UIntTy SLocOffset) const {
      ++NumBinaryProbes;
  
      unsigned MiddleIndex = LessIndex + (GreaterIndex - LessIndex) / 2;

@@ -5,10 +5,10 @@ thread pointer: read it with mov instead of mrs, which fixupobj rewrote in objec
 before, and reserve x28. Code from LTO links never passed through fixupobj.
 
 diff --git a/llvm/lib/Target/AArch64/AArch64ExpandPseudoInsts.cpp b/llvm/lib/Target/AArch64/AArch64ExpandPseudoInsts.cpp
-index 473aaa942..3e8e66286 100644
+index 53f7fdaab..52a959a18 100644
 --- a/llvm/lib/Target/AArch64/AArch64ExpandPseudoInsts.cpp
 +++ b/llvm/lib/Target/AArch64/AArch64ExpandPseudoInsts.cpp
-@@ -1553,6 +1553,15 @@ bool AArch64ExpandPseudo::expandMI(MachineBasicBlock &MBB,
+@@ -1634,6 +1634,15 @@ bool AArch64ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
      Register DstReg = MI.getOperand(0).getReg();
      auto SysReg = AArch64SysReg::TPIDR_EL0;
      MachineFunction *MF = MBB.getParent();
@@ -25,10 +25,10 @@ index 473aaa942..3e8e66286 100644
        SysReg = AArch64SysReg::TPIDR_EL3;
      else if (MF->getSubtarget<AArch64Subtarget>().useEL2ForTP())
 diff --git a/llvm/lib/Target/AArch64/AArch64Subtarget.cpp b/llvm/lib/Target/AArch64/AArch64Subtarget.cpp
-index 92a7412e8..d18a6bdf4 100644
+index 9ee3d0cc9..c2c38404b 100644
 --- a/llvm/lib/Target/AArch64/AArch64Subtarget.cpp
 +++ b/llvm/lib/Target/AArch64/AArch64Subtarget.cpp
-@@ -372,6 +372,10 @@ AArch64Subtarget::AArch64Subtarget(const Triple &TT, StringRef CPU,
+@@ -382,6 +382,10 @@ AArch64Subtarget::AArch64Subtarget(const Triple &TT, StringRef CPU,
        TLInfo(TM, *this) {
    if (AArch64::isX18ReservedByDefault(TT))
      ReserveXRegister.set(18);
@@ -40,10 +40,10 @@ index 92a7412e8..d18a6bdf4 100644
    CallLoweringInfo.reset(new AArch64CallLowering(*getTargetLowering()));
    InlineAsmLoweringInfo.reset(new InlineAsmLowering(getTargetLowering()));
 diff --git a/llvm/lib/Target/AArch64/AArch64Subtarget.h b/llvm/lib/Target/AArch64/AArch64Subtarget.h
-index bd8a2d523..deb8aeb06 100644
+index b7b4a0e53..e555eff42 100644
 --- a/llvm/lib/Target/AArch64/AArch64Subtarget.h
 +++ b/llvm/lib/Target/AArch64/AArch64Subtarget.h
-@@ -305,6 +305,7 @@ public:
+@@ -311,6 +311,7 @@ public:
    bool isTargetDarwin() const { return TargetTriple.isOSDarwin(); }
    bool isTargetIOS() const { return TargetTriple.isiOS(); }
    bool isTargetLinux() const { return TargetTriple.isOSLinux(); }

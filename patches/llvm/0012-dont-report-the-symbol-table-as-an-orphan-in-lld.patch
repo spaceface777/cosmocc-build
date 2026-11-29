@@ -6,10 +6,10 @@ them from the warning, as GNU ld does. See tests/llvm/README.md for a
 standalone ELF reproducer.
 
 diff --git a/lld/ELF/LinkerScript.cpp b/lld/ELF/LinkerScript.cpp
-index dd478846e..ac5948f7b 100644
+index 64fb717e1..c59052010 100644
 --- a/lld/ELF/LinkerScript.cpp
 +++ b/lld/ELF/LinkerScript.cpp
-@@ -1075,6 +1075,12 @@ void LinkerScript::diagnoseOrphanHandling() const {
+@@ -1097,6 +1097,12 @@ void LinkerScript::diagnoseOrphanHandling() const {
      // automatically. The section is not supposed to be specified by scripts.
      if (sec == ctx.in.relroPadding.get())
        continue;

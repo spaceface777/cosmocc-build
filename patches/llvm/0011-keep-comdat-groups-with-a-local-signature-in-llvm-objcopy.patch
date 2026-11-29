@@ -6,7 +6,7 @@ Preserve the existing behavior for a signature made local by this
 invocation. The included ELF/group.test covers both cases.
 
 diff --git a/llvm/lib/ObjCopy/ELF/ELFObject.cpp b/llvm/lib/ObjCopy/ELF/ELFObject.cpp
-index 641966a86..75522ffec 100644
+index ac818343f..aebba9dd5 100644
 --- a/llvm/lib/ObjCopy/ELF/ELFObject.cpp
 +++ b/llvm/lib/ObjCopy/ELF/ELFObject.cpp
 @@ -1082,7 +1082,11 @@ void GroupSection::finalize() {

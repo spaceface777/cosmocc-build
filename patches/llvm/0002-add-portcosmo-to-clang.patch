@@ -1,16 +1,16 @@
 Subject: Add -fportcosmo to clang
 
 Adapt ahgamut/superconfigure's compiler/llvm/minimal.diff from LLVM 20.1.8
-to 22.1.8. -fportcosmo rewrites case labels and C static initializers that
+to 23.1.6. -fportcosmo rewrites case labels and C static initializers that
 refer to Cosmopolitan run-time constants. Mark referenced declarations used.
 Put the generated C initializers before libc initialization and preserve C++
 constructor priorities.
 
 diff --git a/clang/include/clang/AST/Stmt.h b/clang/include/clang/AST/Stmt.h
-index 1008e7d66..75c97b53a 100644
+index f07ba9205..b62eaab8f 100644
 --- a/clang/include/clang/AST/Stmt.h
 +++ b/clang/include/clang/AST/Stmt.h
-@@ -221,6 +221,10 @@ protected:
+@@ -222,6 +222,10 @@ protected:
      LLVM_PREFERRED_TYPE(bool)
      unsigned HasVar : 1;
  
@@ -21,7 +21,7 @@ index 1008e7d66..75c97b53a 100644
      /// If the SwitchStmt is a switch on an enum value, records whether all
      /// the enum values were covered by CaseStmts.  The coverage information
      /// value is meant to be a hint for possible clients.
-@@ -2661,6 +2665,11 @@ public:
+@@ -2680,6 +2684,11 @@ public:
      return SwitchStmtBits.AllEnumCasesCovered;
    }
  
@@ -34,10 +34,10 @@ index 1008e7d66..75c97b53a 100644
    SourceLocation getEndLoc() const LLVM_READONLY {
      return getBody() ? getBody()->getEndLoc()
 diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/clang/Basic/DiagnosticSemaKinds.td
-index 43315a6f7..455864490 100644
+index 2cb79b6ba..3d2f6b052 100644
 --- a/clang/include/clang/Basic/DiagnosticSemaKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticSemaKinds.td
-@@ -13862,4 +13862,9 @@ def err_cuda_device_kernel_launch_not_supported
+@@ -14367,4 +14367,9 @@ def err_cuda_device_kernel_launch_not_supported
  def err_cuda_device_kernel_launch_require_rdc
      : Error<"kernel launch from __device__ or __global__ function requires "
              "relocatable device code (i.e. requires -fgpu-rdc)">;
@@ -48,10 +48,10 @@ index 43315a6f7..455864490 100644
 +  "rewriting initializer with non-const elements">;
  } // end of sema component.
 diff --git a/clang/include/clang/Basic/LangOptions.def b/clang/include/clang/Basic/LangOptions.def
-index 8cba1dbae..9acdf97c4 100644
+index 1fb491a54..614fb5866 100644
 --- a/clang/include/clang/Basic/LangOptions.def
 +++ b/clang/include/clang/Basic/LangOptions.def
-@@ -97,6 +97,7 @@ LANGOPT(ZVector           , 1, 0, NotCompatible, "System z vector extensions")
+@@ -99,6 +99,7 @@ LANGOPT(ZVector           , 1, 0, NotCompatible, "System z vector extensions")
  LANGOPT(Exceptions        , 1, 0, NotCompatible, "exception handling")
  LANGOPT(ObjCExceptions    , 1, 0, NotCompatible, "Objective-C exceptions")
  LANGOPT(CXXExceptions     , 1, 0, NotCompatible, "C++ exceptions")
@@ -60,10 +60,10 @@ index 8cba1dbae..9acdf97c4 100644
  LANGOPT(IgnoreExceptions  , 1, 0, NotCompatible, "ignore exceptions")
  LANGOPT(ExternCNoUnwind   , 1, 0, NotCompatible, "Assume extern C functions don't unwind")
 diff --git a/clang/include/clang/Options/Options.td b/clang/include/clang/Options/Options.td
-index b2b8dc5d4..dda3d9001 100644
+index a7b94639e..1e3182a8a 100644
 --- a/clang/include/clang/Options/Options.td
 +++ b/clang/include/clang/Options/Options.td
-@@ -3810,6 +3810,10 @@ defm disable_block_signature_string : BoolFOption<"disable-block-signature-strin
+@@ -4074,6 +4074,10 @@ defm disable_block_signature_string : BoolFOption<"disable-block-signature-strin
    NegFlag<SetFalse, [], [ClangOption], "Don't disable">,
    BothFlags<[], [CC1Option], " block signature string)">>;
  
@@ -75,18 +75,18 @@ index b2b8dc5d4..dda3d9001 100644
    Visibility<[ClangOption, FlangOption]>,
    HelpText<"Omit the frame pointer from functions that don't need it. "
 diff --git a/clang/include/clang/Sema/Sema.h b/clang/include/clang/Sema/Sema.h
-index d68ed7c75..0c179a044 100644
+index 11550340a..293aa11b3 100644
 --- a/clang/include/clang/Sema/Sema.h
 +++ b/clang/include/clang/Sema/Sema.h
-@@ -894,6 +894,7 @@ class Sema final : public SemaBase {
-   // 33. Types (SemaType.cpp)
+@@ -909,6 +909,7 @@ class Sema final : public SemaBase {
    // 34. FixIt Helpers (SemaFixItUtils.cpp)
    // 35. Function Effects (SemaFunctionEffects.cpp)
-+  // 36. AST Rewriting for -fportcosmo (SemaPortCosmo.cpp)
+   // 36. C++ Expansion Statements (SemaExpand.cpp)
++  // 37. AST Rewriting for -fportcosmo (SemaPortCosmo.cpp)
  
    /// \name Semantic Analysis
    /// Implementations are in Sema.cpp
-@@ -10962,6 +10963,7 @@ public:
+@@ -11071,6 +11072,7 @@ public:
  
    StmtResult ActOnDeclStmt(DeclGroupPtrTy Decl, SourceLocation StartLoc,
                             SourceLocation EndLoc);
@@ -94,7 +94,7 @@ index d68ed7c75..0c179a044 100644
    void ActOnForEachDeclStmt(DeclGroupPtrTy Decl);
  
    /// DiagnoseUnusedExprResult - If the statement passed in is an expression
-@@ -11018,6 +11020,8 @@ public:
+@@ -11127,6 +11129,8 @@ public:
                                      SourceLocation RParenLoc);
    StmtResult ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
                                     Stmt *Body);
@@ -104,10 +104,10 @@ index d68ed7c75..0c179a044 100644
    /// DiagnoseAssignmentEnum - Warn if assignment to enum is a constant
    /// integer not in the range of enum values.
 diff --git a/clang/lib/AST/Stmt.cpp b/clang/lib/AST/Stmt.cpp
-index 10aacd75a..11067b6e5 100644
+index 15d0e6435..224f346bd 100644
 --- a/clang/lib/AST/Stmt.cpp
 +++ b/clang/lib/AST/Stmt.cpp
-@@ -1108,6 +1108,7 @@ SwitchStmt::SwitchStmt(const ASTContext &Ctx, Stmt *Init, VarDecl *Var,
+@@ -1146,6 +1146,7 @@ SwitchStmt::SwitchStmt(const ASTContext &Ctx, Stmt *Init, VarDecl *Var,
    SwitchStmtBits.HasInit = HasInit;
    SwitchStmtBits.HasVar = HasVar;
    SwitchStmtBits.AllEnumCasesCovered = false;
@@ -115,7 +115,7 @@ index 10aacd75a..11067b6e5 100644
  
    setCond(Cond);
    setBody(nullptr);
-@@ -1124,6 +1125,7 @@ SwitchStmt::SwitchStmt(EmptyShell Empty, bool HasInit, bool HasVar)
+@@ -1162,6 +1163,7 @@ SwitchStmt::SwitchStmt(EmptyShell Empty, bool HasInit, bool HasVar)
    SwitchStmtBits.HasInit = HasInit;
    SwitchStmtBits.HasVar = HasVar;
    SwitchStmtBits.AllEnumCasesCovered = false;
@@ -124,10 +124,10 @@ index 10aacd75a..11067b6e5 100644
  
  SwitchStmt *SwitchStmt::Create(const ASTContext &Ctx, Stmt *Init, VarDecl *Var,
 diff --git a/clang/lib/CodeGen/CGDeclCXX.cpp b/clang/lib/CodeGen/CGDeclCXX.cpp
-index 7ae99935c..1989f08f1 100644
+index 57c6bad67..c3e3903b5 100644
 --- a/clang/lib/CodeGen/CGDeclCXX.cpp
 +++ b/clang/lib/CodeGen/CGDeclCXX.cpp
-@@ -653,6 +653,13 @@ CodeGenModule::EmitCXXGlobalVarDeclInitFunc(const VarDecl *D,
+@@ -652,6 +652,13 @@ CodeGenModule::EmitCXXGlobalVarDeclInitFunc(const VarDecl *D,
           getTarget().getTriple().isOSBinFormatWasm())) {
        Fn->setComdat(C);
      }
@@ -142,10 +142,10 @@ index 7ae99935c..1989f08f1 100644
      I = DelayedCXXInitPosition.find(D); // Re-do lookup in case of re-hash.
      if (I == DelayedCXXInitPosition.end()) {
 diff --git a/clang/lib/CodeGen/CodeGenModule.cpp b/clang/lib/CodeGen/CodeGenModule.cpp
-index 85ed38f14..37bdae08d 100644
+index a910e5e0c..8d6f5af5a 100644
 --- a/clang/lib/CodeGen/CodeGenModule.cpp
 +++ b/clang/lib/CodeGen/CodeGenModule.cpp
-@@ -6022,7 +6022,11 @@ void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
+@@ -6488,7 +6488,11 @@ void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
        if (D->getType()->isReferenceType())
          T = D->getType();
  
@@ -159,10 +159,10 @@ index 85ed38f14..37bdae08d 100644
          if (!IsDefinitionAvailableExternally)
            NeedsGlobalCtor = true;
 diff --git a/clang/lib/Driver/ToolChains/Clang.cpp b/clang/lib/Driver/ToolChains/Clang.cpp
-index 3fd5eef60..33792cfb8 100644
+index db7893c54..b15276062 100644
 --- a/clang/lib/Driver/ToolChains/Clang.cpp
 +++ b/clang/lib/Driver/ToolChains/Clang.cpp
-@@ -5005,6 +5005,11 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
+@@ -5305,6 +5305,11 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
      }
    }
  
@@ -175,10 +175,10 @@ index 3fd5eef60..33792cfb8 100644
    if (const Arg *PF = Args.getLastArg(options::OPT_mprintf_kind_EQ))
      PF->claim();
 diff --git a/clang/lib/Sema/CMakeLists.txt b/clang/lib/Sema/CMakeLists.txt
-index 0ebf56ecf..6c52d6b34 100644
+index ef729e22c..02da9441d 100644
 --- a/clang/lib/Sema/CMakeLists.txt
 +++ b/clang/lib/Sema/CMakeLists.txt
-@@ -79,6 +79,7 @@ add_clang_library(clangSema
+@@ -80,6 +80,7 @@ add_clang_library(clangSema
    SemaOpenCL.cpp
    SemaOpenMP.cpp
    SemaOverload.cpp
@@ -187,10 +187,10 @@ index 0ebf56ecf..6c52d6b34 100644
    SemaPseudoObject.cpp
    SemaRISCV.cpp
 diff --git a/clang/lib/Sema/SemaDecl.cpp b/clang/lib/Sema/SemaDecl.cpp
-index d67220a2f..3b499b250 100644
+index 6a25a799a..66e643ad8 100644
 --- a/clang/lib/Sema/SemaDecl.cpp
 +++ b/clang/lib/Sema/SemaDecl.cpp
-@@ -14158,7 +14158,7 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
+@@ -14300,7 +14300,7 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
      } else if (VDecl->getStorageClass() == SC_Static) {
        // Avoid evaluating the initializer twice for constexpr variables. It will
        // be evaluated later.
@@ -199,7 +199,7 @@ index d67220a2f..3b499b250 100644
          CheckForConstantInitializer(Init);
  
        // C89 is stricter than C99 for aggregate initializers.
-@@ -14277,7 +14277,7 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
+@@ -14419,7 +14419,7 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
  
      // C99 6.7.8p4. All file scoped initializers need to be constant.
      // Avoid duplicate diagnostics for constexpr variables.
@@ -705,10 +705,10 @@ index 000000000..2428b694d
 +  return ActOnCompoundStmt(DS->getBeginLoc(), DS->getEndLoc(), rparts, false);
 +}
 diff --git a/clang/lib/Sema/SemaStmt.cpp b/clang/lib/Sema/SemaStmt.cpp
-index 1b1643250..b09e50a5c 100644
+index 4d12b6c72..c150b4c63 100644
 --- a/clang/lib/Sema/SemaStmt.cpp
 +++ b/clang/lib/Sema/SemaStmt.cpp
-@@ -79,7 +79,32 @@ StmtResult Sema::ActOnDeclStmt(DeclGroupPtrTy dg, SourceLocation StartLoc,
+@@ -80,7 +80,32 @@ StmtResult Sema::ActOnDeclStmt(DeclGroupPtrTy dg, SourceLocation StartLoc,
    // If we have an invalid decl, just return an error.
    if (DG.isNull()) return StmtError();
  
@@ -742,7 +742,7 @@ index 1b1643250..b09e50a5c 100644
  }
  
  void Sema::ActOnForEachDeclStmt(DeclGroupPtrTy dg) {
-@@ -500,6 +525,17 @@ Sema::ActOnCaseExpr(SourceLocation CaseLoc, ExprResult Val) {
+@@ -501,6 +526,17 @@ Sema::ActOnCaseExpr(SourceLocation CaseLoc, ExprResult Val) {
    if (!CondExpr)
      return ExprError();
    QualType CondType = CondExpr->getType();
@@ -760,7 +760,7 @@ index 1b1643250..b09e50a5c 100644
  
    auto CheckAndFinish = [&](Expr *E) {
      if (CondType->isDependentType() || E->isTypeDependent())
-@@ -514,8 +550,17 @@ Sema::ActOnCaseExpr(SourceLocation CaseLoc, ExprResult Val) {
+@@ -515,8 +551,17 @@ Sema::ActOnCaseExpr(SourceLocation CaseLoc, ExprResult Val) {
      }
  
      ExprResult ER = E;
@@ -779,9 +779,9 @@ index 1b1643250..b09e50a5c 100644
      if (!ER.isInvalid())
        ER = DefaultLvalueConversion(ER.get());
      if (!ER.isInvalid())
-@@ -1315,6 +1360,16 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
+@@ -1342,6 +1387,16 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
  
-   SS->setBody(BodyStmt, SwitchLoc);
+   SS->setBody(BodyStmt);
  
 +  if (SS->nonConstCaseExists()) {
 +    if (getLangOpts().PortCosmo) {

@@ -16,26 +16,26 @@ needsGCovInstrumentation() as well as needsProfileRT().
 -pthread is claimed: threads are part of the C library.
 
 diff --git a/clang/include/clang/Basic/DiagnosticDriverKinds.td b/clang/include/clang/Basic/DiagnosticDriverKinds.td
-index db0f521b7..40e28ad43 100644
+index ae3eecc60..89ec9262c 100644
 --- a/clang/include/clang/Basic/DiagnosticDriverKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticDriverKinds.td
-@@ -446,6 +446,9 @@ def warn_ignored_clang_option : Warning<"the flag '%0' has been deprecated and w
+@@ -467,6 +467,9 @@ def warn_ignored_clang_option : Warning<"the flag '%0' has been deprecated and w
  def warn_drv_unsupported_opt_for_target : Warning<
    "optimization flag '%0' is not supported for target '%1'">,
    InGroup<IgnoredOptimizationArgument>;
 +def warn_drv_cosmo_mode_missing : Warning<
 +  "'%0' libc not found in '%1', falling back to the default libc">,
 +  InGroup<DiagGroup<"cosmo-library-mode">>;
- def warn_drv_unsupported_debug_info_opt_for_target : Warning<
-   "debug information option '%0' is not supported for target '%1'">,
-   InGroup<UnsupportedTargetOpt>;
+ def warn_drv_riscv_be_experimental : Warning<
+   "big-endian RISC-V target support is experimental">,
+   InGroup<RISCVBEExperimental>;
 diff --git a/clang/include/clang/Basic/TargetInfo.h b/clang/include/clang/Basic/TargetInfo.h
-index 83467b8e9..5d7df32de 100644
+index 3aba4d261..e072609f1 100644
 --- a/clang/include/clang/Basic/TargetInfo.h
 +++ b/clang/include/clang/Basic/TargetInfo.h
-@@ -1577,7 +1577,8 @@ public:
-     if (getTriple().getArch() == llvm::Triple::ArchType::avr)
-       return true;
+@@ -1581,7 +1581,8 @@ public:
+       return getTriple().getOSMajorVersion() == 0 ||
+              getTriple().getOSVersion() >= VersionTuple(7, 2);
      return getTriple().isOSBinFormatELF() &&
 -           ((getTriple().isOSLinux() && !getTriple().isMusl()) ||
 +           ((getTriple().isOSLinux() && !getTriple().isMusl() &&
@@ -44,10 +44,10 @@ index 83467b8e9..5d7df32de 100644
    }
  
 diff --git a/clang/include/clang/Options/Options.td b/clang/include/clang/Options/Options.td
-index dda3d9001..d750675d5 100644
+index 1e3182a8a..d19ec9f8a 100644
 --- a/clang/include/clang/Options/Options.td
 +++ b/clang/include/clang/Options/Options.td
-@@ -5299,6 +5299,23 @@ def mno_global_merge : Flag<["-"], "mno-global-merge">, Group<m_Group>,
+@@ -5607,6 +5607,23 @@ def mno_global_merge : Flag<["-"], "mno-global-merge">, Group<m_Group>,
  def mno_pascal_strings : Flag<["-"], "mno-pascal-strings">,
    Alias<fno_pascal_strings>;
  def mno_red_zone : Flag<["-"], "mno-red-zone">, Group<m_Group>;
@@ -72,10 +72,10 @@ index dda3d9001..d750675d5 100644
    Visibility<[ClangOption, CC1Option]>,
    HelpText<"Disable direct TLS access through segment registers">,
 diff --git a/clang/lib/Basic/Targets/OSTargets.h b/clang/lib/Basic/Targets/OSTargets.h
-index 04608649a..0bb881918 100644
+index 7c4666606..5a08f7657 100644
 --- a/clang/lib/Basic/Targets/OSTargets.h
 +++ b/clang/lib/Basic/Targets/OSTargets.h
-@@ -354,6 +354,11 @@ protected:
+@@ -361,6 +361,11 @@ protected:
      // Linux defines; list based off of gcc output
      DefineStd(Builder, "unix", Opts);
      DefineStd(Builder, "linux", Opts);
@@ -88,10 +88,10 @@ index 04608649a..0bb881918 100644
        Builder.defineMacro("__ANDROID__", "1");
        this->PlatformName = "android";
 diff --git a/clang/lib/Driver/CMakeLists.txt b/clang/lib/Driver/CMakeLists.txt
-index 0026ba899..3ac3006ff 100644
+index 506536cdc..574081d64 100644
 --- a/clang/lib/Driver/CMakeLists.txt
 +++ b/clang/lib/Driver/CMakeLists.txt
-@@ -58,6 +58,7 @@ add_clang_library(clangDriver
+@@ -67,6 +67,7 @@ add_clang_library(clangDriver
    ToolChains/FreeBSD.cpp
    ToolChains/Fuchsia.cpp
    ToolChains/Gnu.cpp
@@ -100,10 +100,10 @@ index 0026ba899..3ac3006ff 100644
    ToolChains/HIPUtility.cpp
    ToolChains/HIPAMD.cpp
 diff --git a/clang/lib/Driver/Driver.cpp b/clang/lib/Driver/Driver.cpp
-index eb3f9cbea..8aac944f9 100644
+index e606cdc4c..e1e2208c1 100644
 --- a/clang/lib/Driver/Driver.cpp
 +++ b/clang/lib/Driver/Driver.cpp
-@@ -26,6 +26,7 @@
+@@ -25,6 +25,7 @@
  #include "ToolChains/HIPAMD.h"
  #include "ToolChains/HIPSPV.h"
  #include "ToolChains/HLSL.h"
@@ -111,7 +111,7 @@ index eb3f9cbea..8aac944f9 100644
  #include "ToolChains/Haiku.h"
  #include "ToolChains/Hexagon.h"
  #include "ToolChains/Hurd.h"
-@@ -6821,6 +6822,8 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
+@@ -7102,6 +7103,8 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
                                        const llvm::Triple &Target) const {
  
    auto &TC = ToolChains[Target.str()];
@@ -121,10 +121,10 @@ index eb3f9cbea..8aac944f9 100644
      switch (Target.getOS()) {
      case llvm::Triple::AIX:
 diff --git a/clang/lib/Driver/ToolChains/Clang.cpp b/clang/lib/Driver/ToolChains/Clang.cpp
-index 33792cfb8..dbc71f64a 100644
+index b15276062..cad62dcb6 100644
 --- a/clang/lib/Driver/ToolChains/Clang.cpp
 +++ b/clang/lib/Driver/ToolChains/Clang.cpp
-@@ -1190,6 +1190,9 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
+@@ -1209,6 +1209,9 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
  
  // FIXME: Move to target hook.
  static bool isSignedCharDefault(const llvm::Triple &Triple) {
@@ -134,7 +134,7 @@ index 33792cfb8..dbc71f64a 100644
    switch (Triple.getArch()) {
    default:
      return true;
-@@ -2142,13 +2145,19 @@ void Clang::AddX86TargetArgs(const ArgList &Args,
+@@ -2179,13 +2182,19 @@ void Clang::AddX86TargetArgs(const ArgList &Args,
    const Driver &D = getToolChain().getDriver();
    addX86AlignBranchArgs(D, Args, CmdArgs, /*IsLTO=*/false);
  
@@ -156,7 +156,7 @@ index 33792cfb8..dbc71f64a 100644
      CmdArgs.push_back("-mno-tls-direct-seg-refs");
  
    // Default to avoid implicit floating-point for kernel/kext code, but allow
-@@ -5005,10 +5014,15 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
+@@ -5305,10 +5314,15 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
      }
    }
  
@@ -174,10 +174,10 @@ index 33792cfb8..dbc71f64a 100644
    // Unconditionally claim the printf option now to avoid unused diagnostic.
    if (const Arg *PF = Args.getLastArg(options::OPT_mprintf_kind_EQ))
 diff --git a/clang/lib/Driver/ToolChains/CommonArgs.cpp b/clang/lib/Driver/ToolChains/CommonArgs.cpp
-index 10a1a412e..c3612f886 100644
+index 08c06951c..5fd918b71 100644
 --- a/clang/lib/Driver/ToolChains/CommonArgs.cpp
 +++ b/clang/lib/Driver/ToolChains/CommonArgs.cpp
-@@ -152,6 +152,9 @@ static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
+@@ -170,6 +170,9 @@ static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
  }
  
  static bool useLeafFramePointerForTargetByDefault(const llvm::Triple &Triple) {
@@ -187,7 +187,7 @@ index 10a1a412e..c3612f886 100644
    if (Triple.isAArch64() || Triple.isPS() || Triple.isVE() ||
        (Triple.isAndroid() && !Triple.isARM()))
      return false;
-@@ -163,6 +166,8 @@ static bool useLeafFramePointerForTargetByDefault(const llvm::Triple &Triple) {
+@@ -181,6 +184,8 @@ static bool useLeafFramePointerForTargetByDefault(const llvm::Triple &Triple) {
  }
  
  static bool mustUseNonLeafFramePointerForTarget(const llvm::Triple &Triple) {
@@ -196,7 +196,7 @@ index 10a1a412e..c3612f886 100644
    switch (Triple.getArch()) {
    default:
      return false;
-@@ -269,6 +274,12 @@ getFramePointerKind(const llvm::opt::ArgList &Args,
+@@ -287,6 +292,12 @@ getFramePointerKind(const llvm::opt::ArgList &Args,
    bool DefaultLeafFP =
        useLeafFramePointerForTargetByDefault(Triple) ||
        (EnableFP && framePointerImpliesLeafFramePointer(Args, Triple));
@@ -211,10 +211,10 @@ index 10a1a412e..c3612f886 100644
                     options::OPT_momit_leaf_frame_pointer, DefaultLeafFP);
 diff --git a/clang/lib/Driver/ToolChains/Cosmo.cpp b/clang/lib/Driver/ToolChains/Cosmo.cpp
 new file mode 100644
-index 000000000..fa086314a
+index 000000000..2c48877e6
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -0,0 +1,372 @@
+@@ -0,0 +1,373 @@
 +//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -328,14 +328,16 @@ index 000000000..fa086314a
 +  return Mode == "optlinux" || Mode == "tinylinux";
 +}
 +
-+SanitizerMask Cosmo::getSupportedSanitizers() const {
++SanitizerMask
++Cosmo::getSupportedSanitizers(BoundArch BA,
++                              Action::OffloadKind DeviceOffloadKind) const {
 +  // The C library has its own runtimes for these.
-+  return ToolChain::getSupportedSanitizers() | SanitizerKind::Address |
++  return ToolChain::getSupportedSanitizers(BA, DeviceOffloadKind) |
++         SanitizerKind::Address |
 +         SanitizerKind::Undefined;
 +}
 +
-+DerivedArgList *Cosmo::TranslateArgs(const DerivedArgList &Args,
-+                                     StringRef BoundArch,
++DerivedArgList *Cosmo::TranslateArgs(const DerivedArgList &Args, BoundArch BA,
 +                                     Action::OffloadKind DeviceOffloadKind) const {
 +  // Executables are static and never position independent
 +  // (https://github.com/jart/cosmopolitan/issues/1126): drop what asks for
@@ -393,7 +395,7 @@ index 000000000..fa086314a
 +}
 +
 +void Cosmo::addClangTargetOptions(const ArgList &DriverArgs,
-+                                  ArgStringList &CC1Args,
++                                  ArgStringList &CC1Args, BoundArch,
 +                                  Action::OffloadKind) const {
 +  // The C library's own adjustments of the compiler's predefined macros
 +  if (!DriverArgs.hasArg(options::OPT_nostdinc, options::OPT_nostdlibinc)) {
@@ -524,9 +526,8 @@ index 000000000..fa086314a
 +                            options::OPT_t, options::OPT_u_Group});
 +  TC.AddFilePathLibArgs(Args, CmdArgs);
 +
-+  if (D.isUsingLTO())
-+    addLTOOptions(TC, Args, CmdArgs, Output, Inputs,
-+                  D.getLTOMode() == LTOK_Thin);
++  if (auto LTO = TC.getLTOMode(Args); LTO != LTOK_None)
++    addLTOOptions(TC, Args, CmdArgs, Output, Inputs, LTO == LTOK_Thin);
 +
 +  AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
 +
@@ -589,10 +590,10 @@ index 000000000..fa086314a
 +}
 diff --git a/clang/lib/Driver/ToolChains/Cosmo.h b/clang/lib/Driver/ToolChains/Cosmo.h
 new file mode 100644
-index 000000000..f87150351
+index 000000000..b489aa201
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.h
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,113 @@
 +//===--- Cosmo.h - Cosmopolitan Libc ToolChain ------------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -678,10 +679,12 @@ index 000000000..f87150351
 +  UnwindLibType GetDefaultUnwindLibType() const override {
 +    return ToolChain::UNW_None;
 +  }
-+  SanitizerMask getSupportedSanitizers() const override;
++  SanitizerMask
++  getSupportedSanitizers(BoundArch BA,
++                         Action::OffloadKind DeviceOffloadKind) const override;
 +
 +  llvm::opt::DerivedArgList *
-+  TranslateArgs(const llvm::opt::DerivedArgList &Args, llvm::StringRef BoundArch,
++  TranslateArgs(const llvm::opt::DerivedArgList &Args, BoundArch BA,
 +                Action::OffloadKind DeviceOffloadKind) const override;
 +
 +  void
@@ -692,7 +695,7 @@ index 000000000..f87150351
 +  void AddCXXStdlibLibArgs(const llvm::opt::ArgList &Args,
 +                           llvm::opt::ArgStringList &CmdArgs) const override;
 +  void addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
-+                             llvm::opt::ArgStringList &CC1Args,
++                             llvm::opt::ArgStringList &CC1Args, BoundArch BA,
 +                             Action::OffloadKind DeviceOffloadKind) const override;
 +
 +protected:
