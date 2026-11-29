@@ -92,6 +92,10 @@ jobs:
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   boot_amd64:
     needs: [plan, libc_amd64]
@@ -127,6 +131,10 @@ jobs:
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   train_amd64:
     needs: [plan, instr_amd64]
@@ -145,6 +153,10 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
           SUITE_AUTH: ${{ secrets.SUITE_AUTH }}
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   profile_amd64:
     needs: [plan, train_amd64]
@@ -179,6 +191,10 @@ jobs:
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   tools_amd64:
     needs: [plan, llvm_amd64]
@@ -196,6 +212,10 @@ jobs:
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   check_amd64:
     needs: [plan, llvm_amd64]
@@ -230,6 +250,10 @@ jobs:
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   boot_arm64:
     needs: [plan, libc_arm64]
@@ -265,6 +289,10 @@ jobs:
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   train_arm64:
     needs: [plan, instr_arm64]
@@ -283,6 +311,10 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
           SUITE_AUTH: ${{ secrets.SUITE_AUTH }}
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   profile_arm64:
     needs: [plan, train_arm64]
@@ -317,6 +349,10 @@ jobs:
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   tools_arm64:
     needs: [plan, llvm_arm64]
@@ -334,6 +370,10 @@ jobs:
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   check_arm64:
     needs: [plan, llvm_arm64]

@@ -123,6 +123,32 @@ job() {
 }
 
 # toolchain <dir>: use <dir>'s cosmocc for $ARCH as the host compiler
+# --- warm caches ---------------------------------------------------------------------------------
+# With $WARM set (ci.sh warm: a directory that the CI restores before a job and saves after it,
+# even when the job fails), compiles go through ccache ($WARM/ccache) and ThinLTO links keep
+# their native objects in lld's cache ($WARM/thinlto). Both are content-addressed, so neither
+# can change an output: a hit is the object that compiling again would give. ccache knows a
+# compiler by the string given (warm_compiler), not by its file's time, which a fresh job's
+# copy of the toolchain changes.
+
+# warm_wrap <dir> <compiler>...: in <dir>, a script of each compiler's name that runs it through
+# ccache by its own path, from which clang and GCC find their files and their target
+warm_wrap() {
+  d=$1
+  shift
+  mkdir -p "$d"
+  for c; do
+    printf '#!/bin/sh\nexec ccache %s "$@"\n' "'$c'" >"$d/${c##*/}"
+    chmod +x "$d/${c##*/}"
+  done
+}
+
+# warm_compiler <type> <identity>: the compiler that the following compiles run, for ccache
+warm_compiler() {
+  export CCACHE_DIR="$WARM/ccache" CCACHE_COMPILERTYPE=$1 CCACHE_COMPILERCHECK="string:$2"
+  export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-4G} CCACHE_SLOPPINESS=time_macros
+}
+
 toolchain() {
   export CC="$1/bin/$ARCH-unknown-cosmo-cc"
   export CXX="$1/bin/$ARCH-unknown-cosmo-c++"
@@ -131,6 +157,17 @@ toolchain() {
   export RANLIB="$1/bin/$ARCH-unknown-cosmo-ranlib"
   export STRIP="$1/bin/$ARCH-unknown-cosmo-strip"
   export LD="$1/bin/$ARCH-unknown-cosmo-ld"  # libtool/gettext can't get it from the cosmocc wrapper
+  if [ -n "${WARM:-}" ]; then
+    # clang is bin/llvm, the multicall program, which every compiler name links to. ccache
+    # starts it with execv(), which can't start an APE without binfmt_misc: make it ELF (this
+    # job's copy of the toolchain), as seed_toolchain does the rest
+    if is_ape "$1/bin/llvm"; then
+      "$1/bin/assimilate" -ec "$1/bin/llvm"
+    fi
+    warm_compiler clang "$(sha256sum "$1/bin/llvm" | cut -d' ' -f1)"
+    warm_wrap "$B/warm-bin" "$CC" "$CXX"
+    export CC="$B/warm-bin/${CC##*/}" CXX="$B/warm-bin/${CXX##*/}"
+  fi
 }
 
 # is_ape <file>: is it an APE program?
@@ -282,6 +319,31 @@ cmake_() {
 cosmo() {
   t=$1
   shift
+  if [ -n "${WARM:-}" ]; then  # its GCC through ccache, known by its compilers proper
+    w=$B/warm-cosmo
+    if [ "$(cat "$w/for" 2>/dev/null)" != "$t" ]; then
+      rm -rf "$w"
+      mkdir -p "$w/bin"
+      for f in "$t"/bin/*; do
+        case ${f##*/} in
+          *-linux-cosmo-gcc|*-linux-cosmo-g++|*-linux-cosmo-c++|*-linux-cosmo-cc)
+            # ccache starts the driver with execv(), which can't start an APE: make it ELF
+            if [ ! -L "$f" ] && is_ape "$f"; then
+              h=$(uname -m)  # the host's loader, which ARCH=x86_64 on an AArch64 host isn't
+              [ "$h" != arm64 ] || h=aarch64
+              "$t/bin/ape-$h.elf" "$t/bin/assimilate" -ec "$f"
+            fi
+            warm_wrap "$w/bin" "$f" ;;
+          *) ln -s "$f" "$w/bin/" ;;
+        esac
+      done
+      cat "$t"/libexec/gcc/*/*/cc1 "$t"/libexec/gcc/*/*/cc1plus | sha256sum | cut -d' ' -f1 \
+        >"$w/id"
+      echo "$t" >"$w/for"
+    fi
+    warm_compiler gcc "$(cat "$w/id")"
+    t=$w
+  fi
   env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS V=0 "$BOOT/bin/make" -C "$SRC/cosmopolitan" \
     COSMOCC="$BOOT" TOOLCHAIN="$t/bin/$ARCH-linux-cosmo-" CONFIG_TARGET_ARCH= CCFLAGS="-Wno-error $GZFLAGS" "$@"
 }
@@ -377,7 +439,9 @@ tool() {
   # cosmo's errno, signal, poll, ... constants are variables, so C++'s brace initializers narrow
   # them (`pollfd pfd = { fd, POLLIN | POLLPRI, 0 }`, int to int16_t): GCC warns, clang refuses
   export CFLAGS="$TOOLFLAGS $LTO" CXXFLAGS="$TOOLFLAGS $LTO -Wno-c++11-narrowing"
-  export LDFLAGS="$TOOLFLAGS $LTO -L$D/lib"
+  # lld's ThinLTO cache would keep up to 75% of the free disk: cap it
+  export LDFLAGS="$TOOLFLAGS $LTO -L$D/lib${WARM:+ -Wl,--thinlto-cache-dir=$WARM/thinlto \
+-Wl,--thinlto-cache-policy=cache_size_bytes=3g}"
   export CPPFLAGS="-I$D/include" PKG_CONFIG_PATH="$D/lib/pkgconfig" PKG_CONFIG_LIBDIR="$D/lib/pkgconfig"
 
   log "${TOOL:-$T} ($ARCH)"

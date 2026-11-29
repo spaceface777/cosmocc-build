@@ -58,9 +58,12 @@ CHAIN = [('libc', None, 'build', 300), ('boot', 'libc', 'build', 300),
          ('profile', 'train', 'build', 300), ('llvm', 'profile', 'build', 360),
          ('tools', 'llvm', 'build', 300), ('check', 'llvm', 'check', 360)]
 ARCHS = ['amd64', 'arm64']
+# the stages whose jobs keep warm caches (ci.sh warm-put): their compiles' ccache and ThinLTO cache
+WARM = ('libc', 'instr', 'train', 'llvm', 'tools')
 OTHER = {'amd64': 'arm64', 'arm64': 'amd64'}
 
 jobs = []  # (id, needs, command, timeout, extra env lines)
+# (the id's stage is before its first _)
 for a in ARCHS:
     for s, after, cmd, t in CHAIN:
         env = []
@@ -114,6 +117,12 @@ for j, needs, cmd, t, env in jobs:
           COMMIT_TITLE: ${{{{ needs.plan.outputs.title }}}}
 ''']
     lines += [f'          {e}\n' for e in env]
+    if j.split('_')[0] in WARM:  # also after a failure, and not for a cancelled run
+      lines.append('''      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+''')
     if j == 'prune':
         lines.append('        continue-on-error: true\n')
     out += lines

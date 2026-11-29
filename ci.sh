@@ -405,6 +405,39 @@ store() {
   rm "$O/store.tar.xz"
 }
 
+# --- warm caches (lib.sh: ccache and lld's ThinLTO cache) ---------------------------------------
+# Each job's are one tag, warm.<output>, by the job and not by any key: what they hold is
+# content-addressed. A job restores them first (warm_get), and ci.yml saves them after it, also
+# after a failure (warm_put). The checks build without them, to build afresh.
+
+warm_tag() {
+  echo "warm.$(echo "$1" | tr / -)"
+}
+
+warm_get() {  # warm_get <output>: its job's last warm caches into $O/warm, and use them
+  t=$(warm_tag "$1")
+  rm -rf "${O:?}/warm"
+  mkdir -p "$O/warm"
+  if has "$t"; then
+    log "warm caches: $t"
+    get "$t" "$O/warm.tar.zst"
+    zstd -dcq "$O/warm.tar.zst" | tar -C "$O/warm" -xf -
+    rm "$O/warm.tar.zst"
+  fi
+  export WARM=$O/warm
+}
+
+warm_put() {  # warm_put <output>: save the warm caches that its job used, if any
+  [ -d "$O/warm" ] || return 0
+  if [ -d "$O/warm/ccache" ]; then
+    CCACHE_DIR=$O/warm/ccache ccache --show-stats || :
+  fi
+  tar -C "$O/warm" -cf - . | zstd -T0 -3 -q >"$O/warm.tar.zst"
+  log "save warm caches: $(warm_tag "$1"), $(du -h "$O/warm.tar.zst" | cut -f1)"
+  put "$(warm_tag "$1")" "$O/warm.tar.zst" warm
+  rm "$O/warm.tar.zst"
+}
+
 # --- plan ---------------------------------------------------------------------------------------
 
 unstore() {  # unstore <output>: delete <output>'s build-cache tag
@@ -592,6 +625,10 @@ boot() {
 # build <arch>/libc | <arch>/tools/<tool> | <arch>/pgo/profile, for this runner's architecture
 build() {
   keys
+  case $1 in
+    */tools/llvm-boot|*/pgo/profile) ;;  # Debian's clang, and no compiles
+    *) warm_get "$1" ;;
+  esac
   case $1 in
     "$ARCH"/libc) sh "$ROOT/libc.sh" ;;
     "$ARCH"/tools/llvm-boot)
@@ -942,6 +979,7 @@ prune() {
   cutoff=$(date -u -d "$CACHE_DAYS days ago" +%Y-%m-%dT%H:%M:%S)
   versions | while read -r id created t; do
     case $t in
+      warm.*) false ;;  # one per job, replaced
       release-content.*) ! grep -qxF "${t#release-content.}" "$O/keep" ;;
       *)
         k=${t#*.}
@@ -953,6 +991,15 @@ prune() {
     log "delete $t"
     api -o /dev/null -X DELETE "$GH/users/$OWNER/packages/container/$CACHE_PKG/versions/$id"
   done
+  # versions without tags: what a tag held before it was stored again (warm caches, packages)
+  pages "$GH/users/$OWNER/packages/container/$CACHE_PKG/versions?per_page=100" |
+    jq -r '.[] | select((.metadata.container.tags | length) == 0) | "\(.id) \(.created_at)"' |
+    while read -r id created; do
+      if expr "$created" \< "$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%S)" >/dev/null; then
+        log "delete untagged version $id"
+        api -o /dev/null -X DELETE "$GH/users/$OWNER/packages/container/$CACHE_PKG/versions/$id"
+      fi
+    done
 }
 
 # --- training and checks -----------------------------------------------------------------------
@@ -983,6 +1030,7 @@ parts() (
 # pipeline's, should this one's fail before it
 train() {
   keys
+  warm_get "$1"
   fetch "$ARCH/libc" "$ARCH/tools/llvm-instr"
   p=${1##*/}
   case $p in
@@ -1025,7 +1073,9 @@ case ${1:-} in
   prune) prune ;;
   train) train "$2" ;;
   check) check "$2" ;;
-  *) echo "usage: $0 plan | build|train|check|package <output> | release | prune" >&2; exit 2 ;;
+  warm-put) warm_put "$2" ;;
+  *) echo "usage: $0 plan | build|train|check|package|warm-put <output> | release | prune" >&2
+     exit 2 ;;
 esac
 if [ -n "${WARNED:-}" ]; then
   exit 3
