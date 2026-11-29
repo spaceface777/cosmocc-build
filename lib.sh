@@ -132,14 +132,15 @@ job() {
 # copy of the toolchain changes.
 
 # warm_wrap <dir> <compiler>...: in <dir>, a script of each compiler's name that runs it through
-# ccache by its own path, from which clang and GCC find their files and their target
+# ccache by its own path, from which clang and GCC find their files and their target. (Its
+# variables, like cosmo()'s, have their own names: sh has no local ones, and callers have t, d, f)
 warm_wrap() {
-  d=$1
+  ww_dir=$1
   shift
-  mkdir -p "$d"
-  for c; do
-    printf '#!/bin/sh\nexec ccache %s "$@"\n' "'$c'" >"$d/${c##*/}"
-    chmod +x "$d/${c##*/}"
+  mkdir -p "$ww_dir"
+  for ww_cc; do
+    printf '#!/bin/sh\nexec ccache %s "$@"\n' "'$ww_cc'" >"$ww_dir/${ww_cc##*/}"
+    chmod +x "$ww_dir/${ww_cc##*/}"
   done
 }
 
@@ -317,35 +318,35 @@ cmake_() {
 # V=0 prints one line per build step (full output on failure). Its make would import CFLAGS & co.
 # from the environment, overriding cosmo's per-file flags.
 cosmo() {
-  t=$1
+  cosmo_tc=$1
   shift
   if [ -n "${WARM:-}" ]; then  # its GCC through ccache, known by its compilers proper
-    w=$B/warm-cosmo
-    if [ "$(cat "$w/for" 2>/dev/null)" != "$t" ]; then
-      rm -rf "$w"
-      mkdir -p "$w/bin"
-      for f in "$t"/bin/*; do
-        case ${f##*/} in
+    cosmo_w=$B/warm-cosmo
+    if [ "$(cat "$cosmo_w/for" 2>/dev/null)" != "$cosmo_tc" ]; then
+      rm -rf "$cosmo_w"
+      mkdir -p "$cosmo_w/bin"
+      for cosmo_f in "$cosmo_tc"/bin/*; do
+        case ${cosmo_f##*/} in
           *-linux-cosmo-gcc|*-linux-cosmo-g++|*-linux-cosmo-c++|*-linux-cosmo-cc)
             # ccache starts the driver with execv(), which can't start an APE: make it ELF
-            if [ ! -L "$f" ] && is_ape "$f"; then
-              h=$(uname -m)  # the host's loader, which ARCH=x86_64 on an AArch64 host isn't
-              [ "$h" != arm64 ] || h=aarch64
-              "$t/bin/ape-$h.elf" "$t/bin/assimilate" -ec "$f"
+            if [ ! -L "$cosmo_f" ] && is_ape "$cosmo_f"; then
+              cosmo_h=$(uname -m)  # the host's loader, which ARCH=x86_64 on AArch64 isn't
+              [ "$cosmo_h" != arm64 ] || cosmo_h=aarch64
+              "$cosmo_tc/bin/ape-$cosmo_h.elf" "$cosmo_tc/bin/assimilate" -ec "$cosmo_f"
             fi
-            warm_wrap "$w/bin" "$f" ;;
-          *) ln -s "$f" "$w/bin/" ;;
+            warm_wrap "$cosmo_w/bin" "$cosmo_f" ;;
+          *) ln -s "$cosmo_f" "$cosmo_w/bin/" ;;
         esac
       done
-      cat "$t"/libexec/gcc/*/*/cc1 "$t"/libexec/gcc/*/*/cc1plus | sha256sum | cut -d' ' -f1 \
-        >"$w/id"
-      echo "$t" >"$w/for"
+      cat "$cosmo_tc"/libexec/gcc/*/*/cc1 "$cosmo_tc"/libexec/gcc/*/*/cc1plus | sha256sum |
+        cut -d' ' -f1 >"$cosmo_w/id"
+      echo "$cosmo_tc" >"$cosmo_w/for"
     fi
-    warm_compiler gcc "$(cat "$w/id")"
-    t=$w
+    warm_compiler gcc "$(cat "$cosmo_w/id")"
+    cosmo_tc=$cosmo_w
   fi
   env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS V=0 "$BOOT/bin/make" -C "$SRC/cosmopolitan" \
-    COSMOCC="$BOOT" TOOLCHAIN="$t/bin/$ARCH-linux-cosmo-" CONFIG_TARGET_ARCH= CCFLAGS="-Wno-error $GZFLAGS" "$@"
+    COSMOCC="$BOOT" TOOLCHAIN="$cosmo_tc/bin/$ARCH-linux-cosmo-" CONFIG_TARGET_ARCH= CCFLAGS="-Wno-error $GZFLAGS" "$@"
 }
 
 # libc_src: fresh cosmopolitan sources, with current time zone data
