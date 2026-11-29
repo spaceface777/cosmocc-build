@@ -425,15 +425,24 @@ planned() {  # planned <output>: is <output>'s job planned?
   esac
 }
 
-# stage <template> <output>: the workflow's job (stage) that builds <output> with <template>
+# stage <template> <output>: the workflow's job that builds <output> with <template>: its stage,
+# and for an architecture's output, the architecture (each has its own jobs, ci.yml)
 stage() {
   case $1:$2 in
-    .tool:*/tools/llvm) echo llvm ;;
-    .tool:*) echo tools ;;
-    .publish:*) echo release ;;
-    *) echo "${1#.}" ;;
+    .tool:*/tools/llvm) g=llvm ;;
+    .tool:*) g=tools ;;
+    .publish:*) g=release ;;
+    *) g=${1#.} ;;
+  esac
+  case $2 in
+    x86_64/*|pkg/amd64) echo "${g}_amd64" ;;
+    aarch64/*|pkg/arm64) echo "${g}_arm64" ;;
+    pkg/fat) echo "${g}_fat" ;;
+    *) echo "$g" ;;
   esac
 }
+
+STAGES="libc boot instr train profile llvm tools check"  # each architecture's, in this order
 
 # emit <output> <template> <output>...: add <output>'s job to its stage. The outputs after
 # <template> are the ones it needs, which come from the stages before its own (ci.yml)
@@ -548,7 +557,8 @@ plan() {
   # of the plan (vars, base64 KEY=VALUE lines for run.sh): the keys depend on BUILDER and
   # RESOLVED, the notes on all of them. A release's tag is the day this run started (UTC) and
   # its number, the same in every job (release_version)
-  { for g in libc boot instr train profile llvm tools check package release prune; do
+  { for g in $(for s in $STAGES; do echo ${s}_amd64 ${s}_arm64; done) package_amd64 \
+        package_arm64 package_fat release prune; do
       echo "$g=$(if [ -f "$O/stage-$g" ]; then jq -sc . "$O/stage-$g"; else echo '[]'; fi)"
     done
     printf 'vars=%s\n' "$(printf 'BUILDER=%s\nRESOLVED=%s\nCHECKS=%s\nRELEASE_VERSION=%s\n' \
