@@ -132,14 +132,22 @@ job() {
 # copy of the toolchain changes.
 
 # warm_wrap <dir> <compiler>...: in <dir>, a script of each compiler's name that runs it through
-# ccache by its own path, from which clang and GCC find their files and their target. (Its
-# variables, like cosmo()'s, have their own names: sh has no local ones, and callers have t, d, f)
+# ccache by its own path, from which clang and GCC find their files and their target, with the
+# compiler's ccache settings (warm_compiler, which comes first) in the script itself: cosmo's
+# compile.ape keeps only some variables of the environment. (The variables here and in cosmo()
+# have names of their own: sh has no local ones, and callers have t, d, f)
 warm_wrap() {
   ww_dir=$1
   shift
   mkdir -p "$ww_dir"
   for ww_cc; do
-    printf '#!/bin/sh\nexec ccache %s "$@"\n' "'$ww_cc'" >"$ww_dir/${ww_cc##*/}"
+    { echo '#!/bin/sh'
+      for ww_v in CCACHE_DIR CCACHE_COMPILERTYPE CCACHE_COMPILERCHECK CCACHE_MAXSIZE \
+          CCACHE_SLOPPINESS; do
+        eval "printf \"export %s='%s'\\n\" \"\$ww_v\" \"\$$ww_v\""
+      done
+      printf "exec '%s' '%s' \"\$@\"\n" "$(command -v ccache)" "$ww_cc"
+    } >"$ww_dir/${ww_cc##*/}"
     chmod +x "$ww_dir/${ww_cc##*/}"
   done
 }
@@ -325,6 +333,9 @@ cosmo() {
     if [ "$(cat "$cosmo_w/for" 2>/dev/null)" != "$cosmo_tc" ]; then
       rm -rf "$cosmo_w"
       mkdir -p "$cosmo_w/bin"
+      cat "$cosmo_tc"/libexec/gcc/*/*/cc1 "$cosmo_tc"/libexec/gcc/*/*/cc1plus | sha256sum |
+        cut -d' ' -f1 >"$cosmo_w/id"
+      warm_compiler gcc "$(cat "$cosmo_w/id")"
       for cosmo_f in "$cosmo_tc"/bin/*; do
         case ${cosmo_f##*/} in
           *-linux-cosmo-gcc|*-linux-cosmo-g++|*-linux-cosmo-c++|*-linux-cosmo-cc)
@@ -338,8 +349,6 @@ cosmo() {
           *) ln -s "$cosmo_f" "$cosmo_w/bin/" ;;
         esac
       done
-      cat "$cosmo_tc"/libexec/gcc/*/*/cc1 "$cosmo_tc"/libexec/gcc/*/*/cc1plus | sha256sum |
-        cut -d' ' -f1 >"$cosmo_w/id"
       echo "$cosmo_tc" >"$cosmo_w/for"
     fi
     warm_compiler gcc "$(cat "$cosmo_w/id")"
