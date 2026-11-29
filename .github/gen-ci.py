@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # gen-ci.py: writes .github/workflows/ci.yml, whose jobs are the stages of ci.sh's plan: each
-# architecture's chain (libc, boot, instr, train, profile, llvm, then tools and check), so that
-# neither waits for the other's, then the packages, each after only what it's made from (a
+# architecture's chain (libc, boot, instr, train, profile, llvm, then tools and check, and GCC
+# after the libc, beside the rest), so that neither waits for the other's, then the packages, each after only what it's made from (a
 # native package has its own architecture's tools and the other's libc), then the release and
 # the pruning. Run it after changing the stages: python3 .github/gen-ci.py
 import os
@@ -56,11 +56,12 @@ BOOT = 'clang-19 lld-19 libstdc++-14-dev zlib1g-dev libzstd-dev'
 CHAIN = [('libc', None, 'build', 300), ('boot', 'libc', 'build', 300),
          ('instr', 'boot', 'build', 300), ('train', 'instr', 'train', 300),
          ('profile', 'train', 'build', 300), ('llvm', 'profile', 'build', 360),
-         ('tools', 'llvm', 'build', 300), ('check', 'llvm', 'check', 360)]
+         ('tools', 'llvm', 'build', 300), ('check', 'llvm', 'check', 360),
+         ('gcc', 'libc', 'build', 300)]  # GCC: the seed's clang compiles it, beside LLVM
 ARCHS = ['amd64', 'arm64']
 # the stages whose jobs keep warm caches (ci.sh warm-put): their compiles' ccache and ThinLTO cache.
 # Not the training's, whose every compile and link must run the instrumented compiler
-WARM = ('libc', 'instr', 'llvm', 'tools')
+WARM = ('libc', 'gcc', 'instr', 'llvm', 'tools')
 OTHER = {'amd64': 'arm64', 'arm64': 'amd64'}
 
 jobs = []  # (id, needs, command, timeout, extra env lines)

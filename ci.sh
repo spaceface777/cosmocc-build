@@ -56,8 +56,10 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
 # Each runner takes 4 jobs at a time, in this order (LPT-scheduled), once its libc job is done.
-TOOLS="llvm cmake git python coreutils bsdtar ccache findutils bash
+TOOLS="llvm gcc-x86_64 gcc-aarch64 cmake git python coreutils bsdtar ccache findutils bash
   diffutils grep sed patch gzip gawk file xz make ninja dash"
+# the tools that no package has yet: GCC and binutils, until the GCC packages
+UNPACKAGED="gcc-x86_64 gcc-aarch64"
 KEEP_RELEASES=2  # prune deletes older releases and their packages, except the seed release
 CACHE_DAYS=3     # prune keeps unused build-cache entries this long (branches, reverts)
 
@@ -223,8 +225,8 @@ runner() {  # runner <output>: the GitHub-hosted runner that runs <output>'s job
 }
 
 needs() {  # needs <tool>: the other tools whose outputs <tool>'s job builds with: llvm, its
-  # compiler (but llvm's own), and its NEEDS
-  [ "$1" = llvm ] || echo llvm
+  # compiler (but llvm's own, and GCC's, which the seed's clang compiles), and its NEEDS
+  case $1 in llvm | gcc-*) ;; *) echo llvm ;; esac
   for n in $(sed -n 's/^NEEDS="\(.*\)".*/\1/p' "$ROOT/tools/$1.sh"); do
     [ "$n" = llvm ] || echo "$n"
   done
@@ -242,7 +244,9 @@ inputs() {  # inputs pkg/<amd64|arm64|fat>: the outputs that the package is made
     echo $a/libc  # a native package's other target's runtime, too
     case $1:$a in
       pkg/amd64:aarch64|pkg/arm64:x86_64) ;;
-      *) for t in $TOOLS; do echo $a/tools/$t; done ;;
+      *) for t in $TOOLS; do
+           case " $UNPACKAGED " in *" $t "*) ;; *) echo $a/tools/$t ;; esac
+         done ;;
     esac
   done
 }
@@ -488,6 +492,7 @@ planned() {  # planned <output>: is <output>'s job planned?
 stage() {
   case $1:$2 in
     .tool:*/tools/llvm) g=llvm ;;
+    .tool:*/tools/gcc-*) g=gcc ;;  # after the libc, beside the LLVM chain
     .tool:*) g=tools ;;
     .publish:*) g=release ;;
     *) g=${1#.} ;;
@@ -500,7 +505,7 @@ stage() {
   esac
 }
 
-STAGES="libc boot instr train profile llvm tools check"  # each architecture's, in this order
+STAGES="libc gcc boot instr train profile llvm tools check"  # each architecture's, in this order
 
 # emit <output> <template> <output>...: add <output>'s job to its stage. The outputs after
 # <template> are the ones it needs, which come from the stages before its own (ci.yml)

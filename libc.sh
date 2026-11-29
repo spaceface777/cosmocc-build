@@ -14,7 +14,7 @@ MODES=" tiny sysv optlinux tinylinux"
 
 # cosmopolitan's host tools, installed into bin/ as in its tool/cosmocc/package.sh
 COSMO_TOOLS="apelink assimilate fixupobj mkdeps mktemper march-native objbincopy pecheck resymbol
-  zipcopy zipobj cocmd ar chmod compile cp echo gzip mkdir package rm sha256sum touch"
+  zipcopy zipobj cocmd tlscc ar chmod compile cp echo gzip mkdir package rm sha256sum touch"
 
 # Install headers, wrappers, loaders, and tools. Use the default mode for
 # shipped tools so they support tracing. apelink leaves DWARF in the build tree.

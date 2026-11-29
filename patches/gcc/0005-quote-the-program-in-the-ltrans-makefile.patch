@@ -1,0 +1,58 @@
+Subject: Quote the program in lto-wrapper's LTRANS makefile
+
+diff --git a/gcc/lto-wrapper.cc b/gcc/lto-wrapper.cc
+--- a/gcc/lto-wrapper.cc
++++ b/gcc/lto-wrapper.cc
+@@ -1405,6 +1405,24 @@
+ 	       "make", NULL, NULL, &exit_status, &err);
+   freeargv (make_argv);
+   return errmsg == NULL && exit_status == 0 && err == 0;
++}
++
++/* Write ARG to the makefile STREAM as one word of a recipe's shell command:
++   in single quotes, with each ' as '\'' for the shell, and each $ as $$ for
++   make.  */
++
++static void
++print_makefile_shell_word (FILE *stream, const char *arg)
++{
++  putc ('\'', stream);
++  for (; *arg; arg++)
++    if (*arg == '\'')
++      fputs ("'\\''", stream);
++    else if (*arg == '$')
++      fputs ("$$", stream);
++    else
++      putc (*arg, stream);
++  putc ('\'', stream);
+ }
+ 
+ /* Execute gcc. ARGC is the number of arguments. ARGV contains the arguments. */
+@@ -2136,14 +2154,23 @@
+ 	  argv_ptr[5] = NULL;
+ 	  if (parallel)
+ 	    {
+-	      fprintf (mstream, "%s:\n\t@%s ", output_name, new_argv[0]);
+-	      for (j = 1; new_argv[j] != NULL; ++j)
+-		fprintf (mstream, " '%s'", new_argv[j]);
++	      /* The program, the compiler driver, can have a space in its
++		 path, like any argument.  */
++	      fprintf (mstream, "%s:\n\t@", output_name);
++	      for (j = 0; new_argv[j] != NULL; ++j)
++		{
++		  if (j)
++		    putc (' ', mstream);
++		  print_makefile_shell_word (mstream, new_argv[j]);
++		}
+ 	      /* If we are not preserving the ltrans input files then
+ 	         truncate them as soon as we have processed it.  This
+ 		 reduces temporary disk-space usage.  */
+ 	      if (!ltrans_cache && !save_temps)
+-		fprintf (mstream, " -truncate '%s'", input_name);
++		{
++		  fputs (" -truncate ", mstream);
++		  print_makefile_shell_word (mstream, input_name);
++		}
+ 	      fprintf (mstream, "\n");
+ 	    }
+ 	  else

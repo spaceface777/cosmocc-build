@@ -19,6 +19,8 @@ ninja        https://github.com/ninja-build/ninja/archive/refs/tags/v1.13.2.tar.
 ccache       https://github.com/ccache/ccache/releases/download/v4.14.3/ccache-4.14.3.tar.xz                           e1999132cf7dbce48de7d946b767f3e26ea09adcb5daa4a7103a8fa09ee0637d
 cmake        https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5.tar.gz                              a0c54c88abb8078dd8eccadb717fc6bb194bf18e7d44c86309910288886e04e2
 git          https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz                                    f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
+binutils     https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz                                                     154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff
+gcc          https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz                                                  e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e
 llvm         https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/llvm-project-23.1.6.src.tar.xz      d3b86ab29cfb4445a6652e5c2642ccc75e04e38084dde3701d323320f35a31da
 picolibc     https://github.com/picolibc/picolibc/releases/download/1.8.12/picolibc-1.8.12.tar.xz                      64e8c412e1c40fa6eb1a72d2b5cdbcbfe6ceca4cbea454edbad54557ffc747fa
 bash         https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz                                                              0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba
@@ -31,6 +33,9 @@ openssl      https://github.com/openssl/openssl/releases/download/openssl-4.1.0/
 curl         https://github.com/curl/curl/releases/download/curl-8_23_0/curl-8.23.0.tar.xz                             8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
 xz           https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.xz                            4ce24038fd4221e0d13bc1a2de7a4db56e90b92b3bf75321f6c14be73f65de4b
 cacert       https://curl.se/ca/cacert-2026-11-05.pem                                                                  427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285
+gmp          https://gcc.gnu.org/pub/gcc/infrastructure/gmp-6.3.0.tar.bz2                                              ac28211a7cfb609bae2e2c8d6058d66c8fe96434f740cf6fe2e47b000d1c20cb
+mpfr         https://gcc.gnu.org/pub/gcc/infrastructure/mpfr-4.2.2.tar.bz2                                             9ad62c7dc910303cd384ff8f1f4767a655124980bb6d8650fe62c815a231bb7b
+mpc          https://gcc.gnu.org/pub/gcc/infrastructure/mpc-1.3.1.tar.gz                                               ab642492f5cf882b74aa0cb730cd410a81edcdbec895183ce930e706c1c759b8
 
 # POSIX userland (xz uses the pin above)
 coreutils    https://ftp.gnu.org/gnu/coreutils/coreutils-9.4.tar.xz                                                ea613a4cf44612326e917201bbbcdfbd301de21ffc3b59b6e5c07e040b275e52
