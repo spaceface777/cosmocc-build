@@ -250,9 +250,9 @@ needs() {  # needs <tool>: the other tools whose outputs <tool>'s job builds wit
   done
 }
 
-gcc_profile() {  # gcc_profile <tool>: for a GCC job, the profile of its target, which it uses
-  case $1 in
-    gcc-*) echo "${1#gcc-}/pgo/gcc" ;;
+gcc_profile() {  # gcc_profile <tool>: for a GCC job, the profiles that it uses: both targets'
+  case $1 in      # (its GCC, its target's; binutils, one program for both, both merged)
+    gcc-*) echo "x86_64/pgo/gcc aarch64/pgo/gcc" ;;
   esac
 }
 
@@ -733,9 +733,9 @@ build() {
       fetch "$ARCH/libc" "$ARCH/tools/gcc-$ARCH-instr"
       sh "$ROOT/pgo-gcc.sh" profile
       ;;
-    "$ARCH"/tools/gcc-*)  # with its target's profile, which that architecture trained
+    "$ARCH"/tools/gcc-*)  # with the profiles, which each target's architecture trained
       t=${1##*/}
-      fetch "$ARCH/libc" "${t#gcc-}/pgo/gcc"
+      fetch "$ARCH/libc" $(gcc_profile "$t")
       sh "$ROOT/tools/$t.sh"
       ;;
     "$ARCH"/tools/*)

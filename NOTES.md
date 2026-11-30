@@ -73,8 +73,10 @@ Bump `PROFILE_REV` in `pgo.sh` to retrain with the same inputs.
 GCC also has an IR profile from the seed's Clang. `pgo-gcc.sh` trains the GCC for each target
 on that target's own architecture: the instrumented GCC builds C and C++ projects through the
 GCC driver, so configure scripts can run their test programs. Both architectures' builds of
-that GCC use the profile. Its key covers GCC's sources and recipe, the workload, the driver,
-and the seed, but not `lib.sh`. Bump `PROFILE_REV` in `pgo-gcc.sh` to retrain it.
+that GCC use the profile. Binutils is one program for both targets, so it uses both targets'
+profiles merged, and each GCC job fetches both. The profile's key covers GCC's sources and
+recipe, the workload, the driver, and the seed, but not `lib.sh`. Bump `PROFILE_REV` in
+`pgo-gcc.sh` to retrain it.
 
 ## CI and releases
 

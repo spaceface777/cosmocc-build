@@ -1,4 +1,4 @@
-// GCC's LTO linker plugin, statically linked into binutils (see build_binutils in lib.sh).
+// GCC's LTO linker plugin, statically linked into binutils (see build_binutils_mc in tools/gcc.sh).
 //
 // Cosmopolitan binaries can't dlopen() shared objects, so ld/ar/nm can't load
 // liblto_plugin.so. Instead this file compiles GCC's lto-plugin.c into binutils and
