@@ -92,6 +92,7 @@ order. Elsewhere in this repository a change is named by its number, for example
 | [0056](https://github.com/spaceface777/cosmopolitan/commit/eccdecbbfcdaecaaaffbee0666625aff095be408) | Run `zipos_test` 1000 times on x86-64 Linux. None may fail. |
 | [0057](https://github.com/spaceface777/cosmopolitan/commit/aefdbbefabebbadcbfbb8e79f16db5ffc1db202a) | Run `package.sh` and compare its output with cosmocc-4.0.2.zip: it must have every path and the same symlinks, and its other paths must come from the newer tree. |
 | [0058](https://github.com/spaceface777/cosmopolitan/commit/cfbfbbadccfddecbdaad72af0f34bdb430a45c2e) | Build and run `test/libcxx/float16_test` on AArch64: it fails to compile without the change. |
+| [0059](https://github.com/spaceface777/cosmopolitan/commit/bafacdbccffeffcdeffe759ab990c235e1fcde04) | Build and run `test/libcxx/errc17_test` (C++17) on AArch64: it fails to compile without the change; `errc_test` and `filesystem_test` still pass. |
 
 ## Verified upstream matrix
 
