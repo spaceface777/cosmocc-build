@@ -1,0 +1,355 @@
+// <arch>-unknown-cosmo-cc, <arch>-unknown-cosmo-c++: the per-architecture
+// compiler drivers for GCC, as upstream's cosmocross script was, in C so
+// that no shell runs between make and the compiler, on Windows too. They
+// run <arch>-linux-cosmo-gcc and -g++ with Cosmopolitan's flags, headers,
+// startup files and libraries (bin/../include, bin/../<arch>-linux-cosmo/lib
+// and its library modes), and fixupobj on every object and program; a program named *.com or *.exe is also
+// *.com.dbg, the ELF with its debug information. -mclang runs the clang
+// of the same name instead (<arch>-unknown-cosmo-clang and -clang++), with
+// the rest of the command line; -mgcc changes nothing. As clang's driver
+// does (llvm patch 0006), an arm64 *.com or *.exe is an APE, of the ELF and
+// the loaders, except in the Linux-only modes. See tests/driver.sh.
+// Beyond the script: --version and -dumpversion are GCC's own, compiles
+// without -o and programs written to a.out get fixupobj too, and queries
+// without inputs (-print-*, -dump*, -v) go to GCC.
+
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "driver.inc"
+
+// Runs <cmd> and exits with its status if it failed.
+static void Must(char **argv, const struct List *cmd) {
+  int rc = Run(argv, cmd);
+  if (rc)
+    Exit(rc);
+}
+
+static void Fixup(char **argv, const char *file) {
+  struct List cmd = {0};
+  Add(&cmd, Tool("fixupobj"));
+  Add(&cmd, file);
+  Must(argv, &cmd);
+}
+
+static bool IsMode(const char *a) {
+  return !strcmp(a, "-mtiny") || !strcmp(a, "-msysv") || !strcmp(a, "-mdbg") ||
+         !strcmp(a, "-moptlinux") || !strcmp(a, "-mtinylinux");
+}
+
+int main(int argc, char *argv[]) {
+  const char *argv0 = argc > 0 && argv[0] ? argv[0] : "cosmocross";
+  prog = BaseName(argv0);
+  bin = FindBin(argv0);
+  // the command line with its response files' contents, which may hold the
+  // flags that we act on (a library mode); $BUILDLOG gets it as it was
+  char **orig = argv;
+  struct List all = {0};
+  Add(&all, argv0);
+  for (int i = 1; i < argc; ++i)
+    Add(&all, argv[i]);
+  ExpandResponseFiles(&all);
+  argc = all.n;
+  argv = (char **)all.p;
+  char *name = CommandName(argv0);
+  char *dash = strchr(name, '-');
+  if (!dash)
+    Fatal("run this as <arch>-unknown-cosmo-cc or -c++");
+  const char *arch = StrNDup(name, dash - name);
+  bool x86 = !strcmp(arch, "x86_64");
+  if (!x86 && strcmp(arch, "aarch64"))
+    Fatal("unsupported architecture");
+  bool cplusplus = EndsWith(name, "++");
+
+  // -mclang: the same command with clang
+  for (int i = 1; i < argc; ++i) {
+    if (!strcmp(argv[i], "-mclang")) {
+      struct List cmd = {0};
+      char *clang = Tool(Cat3(arch, "-unknown-cosmo-",
+                              cplusplus ? "clang++" : "clang"));
+      if (access(clang, F_OK))
+        Fatal("-mclang: this toolchain has no clang");
+      Add(&cmd, clang);
+      for (int j = 1; j < argc; ++j)
+        if (strcmp(argv[j], "-mclang") && strcmp(argv[j], "-mgcc"))
+          Add(&cmd, argv[j]);
+      Exit(Run(orig, &cmd));
+    }
+  }
+
+  if (argc > 1 && !strcmp(argv[1], "--help"))
+    Help();
+
+  // the library mode, the language and the startup file
+  const char *mode = "", *x = 0, *crt = "crt";
+  for (int i = 1; i < argc; ++i) {
+    const char *a = argv[i];
+    if (!strcmp(a, "-x") && i + 1 < argc)
+      x = argv[++i];
+    else if (StartsWith(a, "-x") && a[2])
+      x = a + 2;
+    else if (IsMode(a))
+      mode = a + 2;
+    else if (!strcmp(a, "-ffast-math") ||
+             !strcmp(a, "-funsafe-math-optimizations"))
+      crt = "crtfastmath";
+  }
+  bool linuxonly = !strcmp(mode, "optlinux") || !strcmp(mode, "tinylinux");
+  bool tiny = EndsWith(mode, "tiny");
+  if (x)
+    cplusplus = StartsWith(x, "c++");
+  char *libroot = Cat3(bin, "/../", Cat(arch, "-linux-cosmo/lib"));
+  char *lib = *mode ? Cat3(libroot, "/", mode) : libroot;
+  char *cc = Tool(Cat3(arch, "-linux-cosmo-", cplusplus ? "g++" : "gcc"));
+
+  // GCC's own answers
+  if (argc > 1 && (!strcmp(argv[1], "--version") ||
+                   !strcmp(argv[1], "-dumpversion"))) {
+    struct List cmd = {0};
+    Add(&cmd, cc);
+    Add(&cmd, argv[1]);
+    Exit(Run(orig, &cmd));
+  }
+
+  struct List platform = {0}, cflags = {0}, cppflags = {0}, ldflags = {0};
+  struct List ldlibs = {0}, crts = {0}, args = {0}, inputs = {0};
+  AddWords(&platform, "-D__COSMOPOLITAN__ -D__COSMOCC__");
+  AddWords(&cflags, "-fportcosmo -fno-semantic-interposition");
+  if (cplusplus) {
+    Add(&cppflags, "-isystem");
+    Add(&cppflags, Cat(bin, "/../include/third_party/libcxx"));
+  }
+  AddWords(&cppflags, "-fno-pie -nostdinc");
+  Add(&cppflags, "-isystem");
+  Add(&cppflags, Cat(bin, "/../include"));
+  AddWords(&ldflags, "-static -no-pie -nostdlib -fuse-ld=bfd "
+                     "-Wl,-z,noexecstack");
+  const char *cosmos = getenv("COSMOS");
+  if (cosmos && *cosmos) {
+    Add(&ldflags, Cat3("-L", cosmos, "/lib"));
+    Add(&cppflags, Cat3("-I", cosmos, "/include"));
+  }
+  Add(&ldflags, Cat("-L", lib));
+  Add(&ldflags, Cat("-L", libroot));
+  if (cplusplus) {
+    Add(&cflags, "-std=gnu++17");
+    Add(&ldlibs, "-lcxx");
+  } else {
+    AddWords(&cflags, "-std=gnu17 -Wno-implicit-int");
+  }
+  Add(&ldlibs, "-lcosmo");
+  if (x86) {
+    Add(&crts, Cat(lib, "/ape-no-modify-self.o"));
+    if (!linuxonly) {
+      Add(&cflags, "-mno-tls-direct-seg-refs");
+      Add(&cppflags, "-mno-red-zone");
+    }
+    Add(&ldflags, Cat3("-Wl,-T,", lib, "/ape.lds"));
+    Add(&ldflags, "-Wl,-z,common-page-size=4096");
+  } else {
+    Add(&cppflags, "-fsigned-char");
+    AddWords(&cflags, "-ffixed-x18 -ffixed-x28");
+    Add(&ldflags, Cat3("-Wl,-T,", lib, "/aarch64.lds"));
+    Add(&ldflags, "-Wl,-z,common-page-size=16384");
+  }
+  Add(&ldflags, "-Wl,-z,max-page-size=16384");
+  Add(&crts, Cat3(lib, "/", Cat(crt, ".o")));
+
+  // the command line: what it asks, its output, and the flags we replace
+  enum { LD, CC, S, CPP, H } intent = LD;
+  const char *output = 0, *opt = "";
+  bool strip = false, query = false, gcov = false;
+  int ftrace = -1;  // -mftrace, -mno-ftrace: 1, 0; else by the mode and -O
+  bool entries = false;  // -fpatchable-function-entry= given
+  for (int i = 1; i < argc; ++i) {
+    const char *a = argv[i];
+    if (TakesValue(a) && i + 1 < argc) {
+      if (!strcmp(a, "-o"))
+        output = argv[i + 1];
+      Add(&args, a);
+      Add(&args, argv[++i]);
+      continue;
+    }
+    if (a[0] != '-' || !a[1]) {
+      Add(&inputs, a);  // and in args, where it was: a link's order matters
+    } else if (!strcmp(a, "-static-libstdc++") ||
+               !strcmp(a, "-static-libgcc") || !strcmp(a, "-m64") ||
+               !strcmp(a, "-mgcc") || IsMode(a) || !strcmp(a, "-fpic") ||
+               !strcmp(a, "-fPIC") || !strcmp(a, "-fpie") ||
+               !strcmp(a, "-pie")) {
+      continue;  // no shared objects, nor position independent programs
+    } else if (!strcmp(a, "-s")) {
+      strip = true;
+      continue;
+    } else if (!strcmp(a, "-mftrace") || !strcmp(a, "-mno-ftrace")) {
+      ftrace = !strcmp(a, "-mftrace");
+      continue;
+    } else if (!strcmp(a, "-mcosmo")) {
+      Add(&cppflags, "-D_COSMO_SOURCE");
+      continue;
+    } else if (!strcmp(a, "-shared") || !strcmp(a, "-nostdlib") ||
+               !strcmp(a, "-mred-zone") || !strcmp(a, "-fsanitize=thread")) {
+      fprintf(stderr, "%s: %s not supported\n", prog, a);
+      Exit(1);
+    } else if (!strcmp(a, "-fomit-frame-pointer")) {
+      // Apple: "The frame pointer register must always address a valid
+      // frame record": leaf functions and tail calls may go without one
+      AddWords(&args, "-momit-leaf-frame-pointer -foptimize-sibling-calls");
+      continue;
+    } else if (StartsWith(a, "-O")) {
+      opt = a;
+    } else if (StartsWith(a, "-fpatchable-function-entry=")) {
+      entries = true;
+    } else if (!strcmp(a, "--coverage") || !strcmp(a, "-fprofile-arcs") ||
+               StartsWith(a, "-fprofile-generate")) {
+      gcov = true;  // GCC's profiling runtime, which -nostdlib leaves out
+    } else if (!strcmp(a, "-c")) {
+      intent = CC;
+    } else if (!strcmp(a, "-S")) {
+      intent = S;
+    } else if (!strcmp(a, "-E") || !strcmp(a, "-M") || !strcmp(a, "-MM")) {
+      intent = CPP;
+    } else if (!strcmp(a, "-r")) {
+      Add(&ldflags, "-r");
+    } else if (StartsWith(a, "-o")) {
+      output = a + 2;
+    } else if (!strcmp(a, "-Wl,--version") || !strcmp(a, "-dumpmachine") ||
+               StartsWith(a, "-print-") || StartsWith(a, "-dump") ||
+               !strcmp(a, "-v") || !strcmp(a, "-###")) {
+      query = true;
+    }
+    Add(&args, a);
+  }
+  // a query without inputs runs GCC as it is
+  query = query && !inputs.n;
+  if (!inputs.n && !query)
+    Fatal("no input files");
+
+  // precompiled headers: only headers as inputs, or -x c-header, c++-header
+  if (intent != CPP) {
+    if (x) {
+      if (EndsWith(x, "-header"))
+        intent = H;
+    } else if (inputs.n) {
+      bool headers = true;
+      for (size_t i = 0; i < inputs.n; ++i)
+        if (!EndsWith(inputs.p[i], ".h") && !EndsWith(inputs.p[i], ".hpp"))
+          headers = false;
+      if (headers)
+        intent = H;
+    }
+  }
+
+  // --ftrace's patchable function entries, unless optimizing for size or in
+  // the tiny and Linux-only modes (-mftrace, -mno-ftrace decide, as for
+  // clang); frame pointers everywhere in the tiny modes, unless optimizing
+  // for size
+  bool small = !strcmp(opt, "-Os") || !strcmp(opt, "-Oz");
+  if (ftrace < 0)
+    ftrace = !small && !linuxonly && !tiny;
+  if (ftrace && !entries)
+    AddWords(&cflags, x86 ? "-fpatchable-function-entry=18,16 "
+                            "-fno-inline-functions-called-once"
+                          : "-fpatchable-function-entry=7,6 "
+                            "-fno-inline-functions-called-once");
+  if (!small && !linuxonly && tiny)
+    AddWords(&cflags, "-fno-optimize-sibling-calls "
+                      "-mno-omit-leaf-frame-pointer");
+  if (strcmp(opt, "-O3") && !linuxonly)
+    Add(&cflags, "-fno-schedule-insns2");
+
+  // (not through tlscc, as the script was: our GCC calls the TLS helpers itself, patches/gcc 0003,
+  // and tlscc's temporary output named the compile's other outputs, such as a --coverage .gcda)
+  struct List cmd = {0};
+  Add(&cmd, cc);
+  AddList(&cmd, &platform);
+  if (intent == CPP) {
+    AddList(&cmd, &cppflags);
+    AddList(&cmd, &args);
+  } else {
+    AddWords(&cmd, "-include libc/integral/normalize.inc");
+    AddList(&cmd, &cflags);
+    AddList(&cmd, &cppflags);
+    if (intent == LD && !query)
+      AddList(&cmd, &crts);
+    AddList(&cmd, &args);
+    if (intent == LD && !query) {
+      AddList(&cmd, &ldflags);
+      if (gcov)
+        Add(&cmd, "-lgcov");
+      AddList(&cmd, &ldlibs);
+    }
+    Add(&cmd, "-fno-omit-frame-pointer");
+  }
+  Must(orig, &cmd);
+  if (query)
+    Exit(0);
+
+  // fixupobj: each object, and the program
+  if (intent == CC) {
+    if (output) {
+      Fixup(orig, output);
+    } else {
+      for (size_t i = 0; i < inputs.n; ++i)
+        if (IsSourceName(inputs.p[i]))
+          Fixup(orig, ObjectName(inputs.p[i]));
+    }
+  } else if (intent == LD) {
+    if (!output)
+      output = "a.out";
+    if (access(output, F_OK))
+      Exit(0);
+    Fixup(orig, output);
+    if (EndsWith(output, ".com") || EndsWith(output, ".exe")) {
+      // foo.com: the program, and foo.com.dbg: the ELF it is made from
+      char *dbg = Cat(output, ".dbg");
+      if (rename(output, dbg)) {
+        fprintf(stderr, "%s: %s: %s\n", prog, dbg, strerror(errno));
+        Exit(1);
+      }
+      if (!x86 && !linuxonly) {
+        // arm64 programs start through the APE loader on Linux and macOS:
+        // apelink joins the ELF with the loaders, as clang's driver does
+        struct List apelink = {0};
+        Add(&apelink, Tool("apelink"));
+        Add(&apelink, "-l");
+        Add(&apelink, Tool("ape-aarch64.elf"));
+        Add(&apelink, "-l");
+        Add(&apelink, Tool("ape.macho"));
+        Add(&apelink, "-o");
+        Add(&apelink, output);
+        Add(&apelink, dbg);
+        Must(orig, &apelink);
+        Exit(0);
+      }
+      // the x86-64 APE is the ELF's image, and a Linux-only program the
+      // stripped ELF, either followed by its zip
+      struct List objcopy = {0}, zipcopy = {0};
+      Add(&objcopy, Tool(Cat(arch, "-linux-cosmo-objcopy")));
+      AddWords(&objcopy, x86 ? "-S -O binary" : "-S");
+      Add(&objcopy, dbg);
+      Add(&objcopy, output);
+      Must(orig, &objcopy);
+      Add(&zipcopy, Tool("zipcopy"));
+      Add(&zipcopy, dbg);
+      Add(&zipcopy, output);
+      Must(orig, &zipcopy);
+    } else if (strip) {
+      struct List s = {0};
+      Add(&s, Tool(Cat(arch, "-linux-cosmo-strip")));
+      Add(&s, output);
+      Must(orig, &s);
+    }
+  }
+  Exit(0);
+}
