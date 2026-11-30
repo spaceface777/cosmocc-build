@@ -475,40 +475,14 @@ if [ -n "${BUILD_INFO:-}" ]; then
   cp "$BUILD_INFO" "$OUT/BUILD_INFO"
 fi
 
-# xz: BCJ filters for both architectures' code (about 7% smaller); one thread, so one block,
-# with a 256 MiB dictionary, which reaches the repeats between programs and between the libc's
-# modes: 7.8% smaller than -T0's 9e (64 MiB, 192 MiB blocks), in about twice the time, 2.7 GB
-# to compress and 264 MB to decompress. No memory limit:
-# xz would shrink the dictionary to meet one, and the archive would depend on the runner.
-export XZ_OPT="-T1 $filters --lzma2=preset=9,dict=256MiB"
-tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cJf "$O/$archive" cosmocc
-if tar -tvf "$O/$archive" | grep '^[hl]'; then
-  echo "package: the archive holds links" >&2
-  exit 1
-fi
-
-# The symbol tables of the programs that the package still has. They are not code: no BCJ filter.
-# One xz block (-T1), with one window over all the tables, e.g. a program's two slices; the
-# zip assets were each DEFLATE-compressed on their own.
-if [ "$variant" = fat ]; then
-  find "$SYMTABS" -type f -name 'symtab.*' | while read -r f; do
-    d=${f%/*}
-    if [ ! -f "$OUT/${d#"$SYMTABS"/}" ]; then
-      rm -f "$f"
-    fi
-  done
-  find "$SYMTABS" -depth -type d -empty -delete
-  for a in amd64 arm64; do
-    if [ ! -f "$SYMTABS/bin/cmake/symtab.$a" ]; then
-      echo "package: no $a symbol table for bin/cmake" >&2
-      exit 1
-    fi
-  done
-  XZ_OPT="-T1 --lzma2=preset=9e" tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner \
-    --mtime=@0 -cJf "$O/symtabs.tar.xz" symtabs
-fi
-
-# Test the archive's contents with their aliases, as installed.
+# Test the package before compressing it, which takes minutes (one xz thread): a copy, as
+# installed, with its aliases, and whatever the tests write into it. The archive is the tree as it
+# was, once the copy passed.
+PKG=$OUT
+OUT=$O/test/cosmocc
+rm -rf "$O/test"
+mkdir -p "$O/test"
+cp -a "$PKG" "$OUT"
 install_aliases
 check_pe "$OUT"
 smoke_posix
@@ -564,6 +538,42 @@ clang=$ARCH-unknown-cosmo-cc
 rm -rf "$t"
 cmake_https
 tracing
+rm -rf "$O/test"
+OUT=$PKG
+
+# xz: BCJ filters for both architectures' code (about 7% smaller); one thread, so one block,
+# with a 256 MiB dictionary, which reaches the repeats between programs and between the libc's
+# modes: 7.8% smaller than -T0's 9e (64 MiB, 192 MiB blocks), in about twice the time, 2.7 GB
+# to compress and 264 MB to decompress. No memory limit:
+# xz would shrink the dictionary to meet one, and the archive would depend on the runner.
+export XZ_OPT="-T1 $filters --lzma2=preset=9,dict=256MiB"
+tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cJf "$O/$archive" cosmocc
+if tar -tvf "$O/$archive" | grep '^[hl]'; then
+  echo "package: the archive holds links" >&2
+  exit 1
+fi
+
+# The symbol tables of the programs that the package still has. They are not code: no BCJ filter.
+# One xz block (-T1), with one window over all the tables, e.g. a program's two slices; the
+# zip assets were each DEFLATE-compressed on their own.
+if [ "$variant" = fat ]; then
+  find "$SYMTABS" -type f -name 'symtab.*' | while read -r f; do
+    d=${f%/*}
+    if [ ! -f "$OUT/${d#"$SYMTABS"/}" ]; then
+      rm -f "$f"
+    fi
+  done
+  find "$SYMTABS" -depth -type d -empty -delete
+  for a in amd64 arm64; do
+    if [ ! -f "$SYMTABS/bin/cmake/symtab.$a" ]; then
+      echo "package: no $a symbol table for bin/cmake" >&2
+      exit 1
+    fi
+  done
+  XZ_OPT="-T1 --lzma2=preset=9e" tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner \
+    --mtime=@0 -cJf "$O/symtabs.tar.xz" symtabs
+fi
+
 
 if [ "$variant" = fat ]; then
   cp "$OUT/bin/bsdtar" "$O/bsdtar"
