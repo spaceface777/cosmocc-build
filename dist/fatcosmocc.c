@@ -329,6 +329,8 @@ int main(int argc, char *argv[]) {
   Add(&ape, "-l"), Add(&ape, Tool("ape-x86_64.elf"));
   Add(&ape, "-l"), Add(&ape, Tool("ape-aarch64.elf"));
   Add(&ape, "-l"), Add(&ape, Tool("ape.macho"));
+  if (check_pe)  // Windows on ARM64 runs the AArch64 program through this loader
+    Add(&ape, "-W"), Add(&ape, Tool("ape-arm64.exe"));
   Add(&ape, "-o"), Add(&ape, output);
   if (strip)
     Add(&ape, "-s");

@@ -144,6 +144,13 @@ APE loader. The version in Cosmopolitan's `ape/ape.h` must agree with the instal
 Cached loaders can outlive a release, so a loader version bump changes the cache name.
 A bump also renames each `.ape-<version>` name that `ape/ape-m1.c` spells out itself.
 
+Windows on ARM64 has an APE loader of its own, `ape/ape-arm64.exe`, a native ARM64 PE that
+maps a program's AArch64 image at its link address, as the Apple Silicon loader does. `apelink
+-W` makes it the PE image of an AArch64 APE, and stores it in a fat APE, whose x86-64 program
+starts it from a copy in `%LOCALAPPDATA%\cosmo` on an ARM64 machine. Both libc jobs build it
+(`libc.sh`), and every apelink here passes it: `package.sh`, `dist/bundle.sh`,
+`dist/fatcosmocc.c`, `dist/cosmocross.c` and clang's driver (`patches/llvm/0006`).
+
 The macOS loader is one universal Mach-O, `bin/ape.macho`: the x86-64 libc's loader and the
 Apple Silicon one that the fork prebuilds, `build/bootstrap/ape-arm64.macho`. The x86-64 libc
 build makes it (`ape/ape-universal.S`), and `libc.sh` installs it. Every APE embeds it and

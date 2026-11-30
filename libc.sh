@@ -26,6 +26,9 @@ install_cosmo() {
   # macOS's loaders, for either architecture's libc: the arm64 clang driver links bin/ape.macho
   # into its APEs (patches/llvm/0006), as the tool jobs' toolchain does on AArch64 too
   (ARCH=x86_64; cosmo "$t" m=x86_64 o/x86_64/ape/ape.macho o/x86_64/ape/ape.universal)
+  # Windows on ARM64's loader, for either architecture's libc: apelink -W makes it the PE image of
+  # an AArch64 APE, and stores it in a fat one for the x86-64 program to start it with
+  (ARCH=aarch64; cosmo "$t" m=aarch64 o/aarch64/ape/ape-arm64.exe)
   cosmo "$t" m=$m o/$m/third_party/ctags/ctags.dbg \
     $(for x in $COSMO_TOOLS; do echo o/$m/tool/build/$x.dbg; done)
   cd "$SRC/cosmopolitan"
@@ -56,6 +59,7 @@ install_cosmo() {
   cp -f o/x86_64/ape/ape.macho "$dest/bin/ape-x86_64.macho"
   cp -f build/bootstrap/ape-arm64.macho "$dest/bin/ape-arm64.macho"
   cp -f o/x86_64/ape/ape.universal "$dest/bin/ape.macho"
+  cp -f o/aarch64/ape/ape-arm64.exe "$dest/bin/ape-arm64.exe"
   for x in $COSMO_TOOLS; do
     case $x in
       ar|chmod|compile|cp|echo|gzip|mkdir|package|rm|sha256sum|touch) y=$x.ape ;;

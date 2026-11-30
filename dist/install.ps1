@@ -2,9 +2,9 @@
 #
 #   irm <release>/install.ps1 | iex
 #
-# It installs the native archive, cosmocc[-FLAVOR]-amd64.tar.xz: the x86-64 tools, and the
-# libraries for both compiler targets. Windows on ARM runs them too, as x64 programs: the arm64
-# native archives have no Windows support yet.
+# It installs the native archive for this machine's CPU, cosmocc[-FLAVOR]-amd64.tar.xz or
+# -arm64.tar.xz: the tools for this CPU, and the libraries for both compiler targets. (On Windows
+# on ARM, arm64's, also from a PowerShell that runs as an x64 program.)
 #
 # irm | iex passes no arguments. Set these variables first to change the defaults:
 #   $env:COSMOCC_DIR      where to install (default: %LOCALAPPDATA%\cosmocc)
@@ -42,8 +42,16 @@ $name = switch ($flavor) {
     'clang' { 'cosmocc-clang' }
     default { Fail "COSMOCC_FLAVOR: full, gcc or clang, not $flavor" }
 }
+# the machine's CPU: the system's own PROCESSOR_ARCHITECTURE, which an emulated x64 process's
+# environment says is AMD64 on ARM64 too
+$cpu = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
+$native = switch ($cpu) {
+    'AMD64' { 'amd64' }
+    'ARM64' { 'arm64' }
+    default { Fail "unsupported CPU: $cpu" }
+}
 if ($env:COSMOCC_FAT -eq '1') { $name = "$name.tar.xz" }
-elseif (-not $env:COSMOCC_FAT -or $env:COSMOCC_FAT -eq '0') { $name = "$name-amd64.tar.xz" }
+elseif (-not $env:COSMOCC_FAT -or $env:COSMOCC_FAT -eq '0') { $name = "$name-$native.tar.xz" }
 else { Fail "COSMOCC_FAT: 1 or 0, not $env:COSMOCC_FAT" }
 
 function Fetch($from, $to) {

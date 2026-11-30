@@ -9,8 +9,9 @@ areas (-mftrace, -mno-ftrace), frame records, no red zone and indirect TLS refer
 outside the Linux-only modes, signed char, -fportcosmo by default, no PIC, no ifunc (no
 loader applies IRELATIVE), and a link with ld.lld and the bundle's linker script,
 followed by fixupobj, and for -o foo.com an APE: objcopy and zipcopy on x86-64, apelink with
-the APE loaders on arm64 (as the fat cosmocc does: the universal macOS loader, ape.macho), so
-that the per-architecture drivers make programs that start on macOS too. --coverage links the
+the APE loaders on arm64 (as the fat cosmocc does: the universal macOS loader, ape.macho, and
+Windows on ARM64's, ape-arm64.exe, which -W makes the PE image), so that the per-architecture
+drivers make programs that start on macOS and Windows too. --coverage links the
 profile runtime, as -fprofile-generate does: upstream's Linux toolchain asks
 needsGCovInstrumentation() as well as needsProfileRT().
 -pthread is claimed: threads are part of the C library.
@@ -214,7 +215,7 @@ new file mode 100644
 index 000000000..2c48877e6
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -0,0 +1,373 @@
+@@ -0,0 +1,374 @@
 +//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -571,15 +572,16 @@ index 000000000..2c48877e6
 +    Run("llvm-objcopy", {"-S", "-O", "binary", LinkOut, Output.getFilename()});
 +    Run("zipcopy", {LinkOut, Output.getFilename()});
 +  } else if (Ape && !TC.isLinuxOnly(Args)) {
-+    // arm64 programs start through the APE loader on Linux and macOS: apelink
-+    // joins the ELF with the loaders, as the fat cosmocc does
++    // arm64 programs start through the APE loader on Linux, macOS and Windows
++    // on ARM64 (whose loader -W makes the PE image): apelink joins the ELF with
++    // the loaders, as the fat cosmocc does
 +    auto Bin = [&](const char *Name) {
 +      SmallString<128> P(D.Dir);
 +      llvm::sys::path::append(P, Name);
 +      return Args.MakeArgString(P);
 +    };
-+    Run("apelink", {"-l", Bin("ape-aarch64.elf"), "-l", Bin("ape.macho"), "-o",
-+                    Output.getFilename(), LinkOut});
++    Run("apelink", {"-l", Bin("ape-aarch64.elf"), "-l", Bin("ape.macho"), "-W",
++                    Bin("ape-arm64.exe"), "-o", Output.getFilename(), LinkOut});
 +  } else if (Ape) {
 +    // the Linux-only modes: the stripped ELF, followed by its zip
 +    Run("llvm-objcopy", {"-S", LinkOut, Output.getFilename()});

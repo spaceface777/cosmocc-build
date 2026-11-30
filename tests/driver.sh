@@ -90,11 +90,11 @@ ok() {
   echo "ok: $*"
 }
 
-# check <program> <arch> [output]: check the PE image of an x86_64 APE (an arm64 one has none),
-# and run it if it is for this host
+# check <program> <arch> [output]: check the PE image of an APE (an arm64 one's is Windows on
+# ARM64's loader), and run it if it is for this host
 check() {
-  case $2$(head -c2 "$1") in
-    x86_64MZ) "$bin/pecheck" "$1" ;;
+  case $(head -c2 "$1") in
+    MZ) "$bin/pecheck" "$1" ;;
   esac
   if [ "$2" = "$host" ]; then
     if [ "$host_os" = Darwin ] && [ "$(head -c4 "$1")" = "$(printf '\177ELF')" ]; then

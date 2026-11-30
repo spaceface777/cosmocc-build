@@ -370,7 +370,8 @@ fat_or_copy() {
     echo "apelink $1"
     name=${1#./}
     set -- -V linux+mac+windows -l "$O/x86_64/libc/bin/ape-x86_64.elf" \
-      -l "$O/aarch64/libc/bin/ape-aarch64.elf" -l "$MACOS_LOADER"
+      -l "$O/aarch64/libc/bin/ape-aarch64.elf" -l "$MACOS_LOADER" \
+      -W "$O/aarch64/libc/bin/ape-arm64.exe"
     # with the symbol tables, which symtabs.tar.xz also gets
     "$APELINK" -0 "$@" -o "$OUT/$name" "$x" "$a"
     save_symtabs "$OUT/$name" "$name"
@@ -424,9 +425,10 @@ package_native() {
 
   find "$OUT" -type f | sort | while read -r f; do
     if is_slice "$f"; then
-      # the systems that the libc supports (cosmopolitan change 0030): no Windows on arm64
+      # Windows on ARM64 runs an AArch64 APE through the loader that -W makes its PE image
       if [ "$ARCH" = aarch64 ]; then
-        set -- -V linux+mac -l "$OUT/bin/ape-$ARCH.elf" -l "$MACOS_LOADER"
+        set -- -V linux+mac+windows -l "$OUT/bin/ape-$ARCH.elf" -l "$MACOS_LOADER" \
+          -W "$OUT/bin/ape-arm64.exe"
       else
         set -- -V linux+mac+windows -l "$OUT/bin/ape-$ARCH.elf" -l "$MACOS_LOADER"
       fi

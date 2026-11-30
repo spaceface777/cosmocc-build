@@ -26,7 +26,7 @@ if [ "$flavor" != clang ]; then
       -o "$t/cosmocross.$a" "$DIST/cosmocross.c"
   done
   "$T/bin/apelink" -0 -V linux+mac+windows -l "$T/bin/ape-x86_64.elf" \
-    -l "$T/bin/ape-aarch64.elf" -l "$T/bin/ape.macho" -o "$t/cosmocross" \
+    -l "$T/bin/ape-aarch64.elf" -l "$T/bin/ape.macho" -W "$T/bin/ape-arm64.exe" -o "$t/cosmocross" \
     "$t/cosmocross.x86_64" "$t/cosmocross.aarch64"
   for a in x86_64 aarch64; do
     for n in cc c++; do
@@ -41,7 +41,8 @@ for a in x86_64 aarch64; do
   "$T/bin/$a-unknown-cosmo-cc" -Os -mftrace -Wall -Werror -o "$t/cosmocc.$a" "$DIST/fatcosmocc.c"
 done
 "$T/bin/apelink" -0 -V linux+mac+windows -l "$T/bin/ape-x86_64.elf" -l "$T/bin/ape-aarch64.elf" \
-  -l "$T/bin/ape.macho" -o "$T/bin/cosmocc" "$t/cosmocc.x86_64" "$t/cosmocc.aarch64"
+  -l "$T/bin/ape.macho" -W "$T/bin/ape-arm64.exe" -o "$T/bin/cosmocc" "$t/cosmocc.x86_64" \
+  "$t/cosmocc.aarch64"
 
 # The installer program.
 "$T/bin/cosmocc" -Os -mftrace -Wall -o "$t/cosmocc-env.exe" "$DIST/cosmocc-env.c"

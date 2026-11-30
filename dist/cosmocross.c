@@ -318,14 +318,17 @@ int main(int argc, char *argv[]) {
         Exit(1);
       }
       if (!x86 && !linuxonly) {
-        // arm64 programs start through the APE loader on Linux and macOS:
-        // apelink joins the ELF with the loaders, as clang's driver does
+        // arm64 programs start through the APE loader on Linux, macOS and
+        // Windows on ARM64 (whose loader -W makes the PE image): apelink
+        // joins the ELF with the loaders, as clang's driver does
         struct List apelink = {0};
         Add(&apelink, Tool("apelink"));
         Add(&apelink, "-l");
         Add(&apelink, Tool("ape-aarch64.elf"));
         Add(&apelink, "-l");
         Add(&apelink, Tool("ape.macho"));
+        Add(&apelink, "-W");
+        Add(&apelink, Tool("ape-arm64.exe"));
         Add(&apelink, "-o");
         Add(&apelink, output);
         Add(&apelink, dbg);

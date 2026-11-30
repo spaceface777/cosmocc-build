@@ -266,9 +266,9 @@ toolchain() {
 }
 
 # is_ape <file>: is it an APE program?
-is_ape() {
+is_ape() {  # (MZqFpD: an APE's PE header; a plain PE, as bin/ape-arm64.exe, isn't one)
   case "$(head -c6 "$1")" in
-    MZ*|jartsr|APEDBG) return 0 ;;
+    MZqFpD|jartsr|APEDBG) return 0 ;;
     *) return 1 ;;
   esac
 }

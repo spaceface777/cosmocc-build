@@ -9,9 +9,11 @@ See [sources.txt](sources.txt) for the exact source versions and checksums.
 |---|---|---|
 | Linux with glibc | Yes | Yes |
 | macOS | Yes | Yes |
-| Windows | Yes | |
+| Windows | Yes | Yes |
 
 On Windows, the toolchain and the programs it builds need Windows 10 version 1803 or later.
+Windows on ARM runs AArch64 programs natively, through the APE loader that they carry, and the
+AArch64 half of fat programs too.
 
 Each release has three flavors, each as a fat archive and two native archives:
 
@@ -39,8 +41,7 @@ On Windows, install into `%LOCALAPPDATA%\cosmocc` from PowerShell:
 irm https://github.com/spaceface777/cosmocc-build/releases/latest/download/install.ps1 | iex
 ```
 
-The installers download the native archive for the machine's CPU. On Windows, this is always
-the amd64 archive, which Windows on ARM runs as x64 programs. To choose a flavor, or the fat
+The installers download the native archive for the machine's CPU. To choose a flavor, or the fat
 archive for an installation that machines of both CPUs share, set the variables for the
 shell that runs the installer, after the pipe:
 
