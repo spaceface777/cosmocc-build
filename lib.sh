@@ -615,12 +615,33 @@ llvm_sources() (
   key "$ROOT/tools/llvm.sh"
 )
 
-# tool_setup: what a tool job's build() starts from (job runs it first): the toolchain, and an
-# empty deps directory
+# seed_tools <dir>: the build tools of <dir>, a seed toolchain (seed_toolchain, which made them
+# ELF), first on PATH, in $B/seed-tools: the release builds its successor with its own CMake,
+# Ninja, make and Python, and its text tools, so a job also tests them. Not the shell, which
+# configure scripts name themselves (/bin/sh), nor the seed's compiler names, which would hide the
+# host's (cc, ld, ...) from the builds' own host tools. DOGFOOD=0: the host's tools.
+SEED_TOOLS="bin/cmake bin/ninja bin/make bin/python posix/bin/sed posix/bin/grep posix/bin/gawk
+  posix/bin/patch posix/bin/diff posix/bin/find posix/bin/xargs posix/bin/xz posix/bin/gzip"
+seed_tools() {
+  [ "${DOGFOOD:-1}" = 1 ] || return 0
+  rm -rf "$B/seed-tools"
+  mkdir -p "$B/seed-tools"
+  for st_t in $SEED_TOOLS; do
+    ln -s "$1/$st_t" "$B/seed-tools/${st_t##*/}"
+  done
+  ln -s python "$B/seed-tools/python3"
+  ln -s gawk "$B/seed-tools/awk"
+  ln -s make "$B/seed-tools/gmake"  # which CMake looks for first
+  case ":$PATH:" in *":$B/seed-tools:"*) ;; *) export PATH="$B/seed-tools:$PATH" ;; esac
+}
+
+# tool_setup: what a tool job's build() starts from (job runs it first): the toolchain, its build
+# tools, and an empty deps directory
 tool_setup() {
   rm -rf "$D"
   mkdir -p "$D"
   seed_toolchain "$SEED"
+  seed_tools "$SEED"
   warm_toolchain "$SEED"
 }
 
