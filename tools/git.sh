@@ -1,19 +1,13 @@
 #!/bin/sh
-# git, with https support through static zlib, OpenSSL and curl
+# git, with https support through the deps job's static zlib and OpenSSL, and curl
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
-USES="git zlib openssl curl cacert"
+USES="git curl cacert"
+NEEDS="deps"
 
 build() {
-  src zlib
-  rm -rf "$B/zlib"
-  mkdir -p "$B/zlib"
-  cd "$B/zlib"
-  "$SRC/zlib/configure" --static --prefix="$D"
-  make install
-
-  dep_openssl
+  deps_use
   dep_cacert
 
   # Use the embedded CA file. Disable curl's threaded resolver for Windows.

@@ -5,7 +5,8 @@
 #   pgo.sh instr                the instrumented LLVM: $O/$ARCH/tools/llvm-instr (tools/llvm.sh
 #                               with LLVM_PGO_GENERATE)
 #   pgo.sh tools <part> <tool>...  workload 1: the instrumented LLVM builds those tool jobs from
-#                               scratch, as their compiler, linker and binutils (COMPILER);
+#                               scratch, as their compiler, linker and binutils (COMPILER),
+#                               after the deps job, which they link;
 #                               the tool llvm: LLVM_TRAIN_TARGETS of the llvm job
 #   pgo.sh suite <part>...      workload 2: those parts of the quercus training suite (its
 #                               train.sh), with the instrumented LLVM in the seed toolchain
@@ -105,6 +106,16 @@ tools() {
   rm -rf "$raw"
   mkdir -p "$raw/tools"
   echo 1 >"$raw/tools/weight"
+  # the deps job's libraries, which the tool jobs link, compiled by the instrumented LLVM too, in
+  # every part that builds tool jobs: its counts once, in the first
+  if [ "$name" != llvm ]; then
+    counts_clear
+    rm -f "$O/$ARCH/tools/deps/.key"
+    COMPILER=$INSTR sh "$ROOT/tools/deps.sh"
+    case $name in
+      tools | tools-1) for f in "$COUNTS"/*.profraw; do mv "$f" "$raw/tools/deps-${f##*/}"; done ;;
+    esac
+  fi
   for t; do
     counts_clear
     # every tool is built from scratch: its output's key covers the instrumented LLVM, but not

@@ -32,7 +32,7 @@ esac
 # git, ccache), regular expressions (grep, sed, gawk), an interpreter (python) and the build
 # tools' parsing (ninja, cmake, make). The others wait on system calls and other processes more
 # than on themselves, and stay small. (llvm.sh and gcc.sh optimize their compilers themselves.)
-SPEED_TOOLS="xz gzip bsdtar git ccache grep sed gawk python ninja cmake make"
+SPEED_TOOLS="xz gzip bsdtar git ccache grep sed gawk python ninja cmake make deps"
 
 # make -s: CI logs are capped at 4 MB, so show warnings, errors and progress, not every command
 export LC_ALL=C SOURCE_DATE_EPOCH=0 MAKEINFO=true
@@ -127,13 +127,13 @@ job() {
   echo "$K" >"$P/.key"
 }
 
-# tool_pgo <train> <build>: PGO within a tool's job, as CPython's --enable-optimizations does its
-# own: <build> (a function that configures and makes) instrumented, <train> (a function that runs
-# the instrumented build on its workload), then <build> again with the counts. The workload is
-# in the tool's script, so in its key, and runs one thread, so that the counts, and the optimized
-# build, are the same each time.
+# tool_pgo <train> <build> [name]: PGO within a tool's job, as CPython's --enable-optimizations
+# does its own: <build> (a function that configures and makes) instrumented, <train> (a function
+# that runs the instrumented build on its workload), then <build> again with the counts, in
+# $B/pgo-<name> (by default the job's). The workload is in the tool's script, so in its key, and
+# runs one thread, so that the counts, and the optimized build, are the same each time.
 tool_pgo() {
-  tp_dir=$B/pgo-$T
+  tp_dir=$B/pgo-${3:-$T}
   rm -rf "$tp_dir"
   mkdir -p "$tp_dir"
   tp_c=$CFLAGS tp_cxx=$CXXFLAGS tp_ld=$LDFLAGS
@@ -147,6 +147,7 @@ tool_pgo() {
     CXXFLAGS="$tp_cxx -fprofile-use=$tp_dir/merged.profdata" \
     LDFLAGS="$tp_ld -fprofile-use=$tp_dir/merged.profdata"
   "$2"
+  export CFLAGS="$tp_c" CXXFLAGS="$tp_cxx" LDFLAGS="$tp_ld"
 }
 
 # run_built <program> <arg>...: run a program that this job built (an APE, through the seed's
@@ -159,12 +160,12 @@ run_built() {
   fi
 }
 
-# pgo_corpus <dir>: a training corpus in <dir>: code (24 MiB of the seed's bin/llvm) and text (a
-# tar of $SRC/<the job's first USES>)
+# pgo_corpus <dir> [source]: a training corpus in <dir>: code (24 MiB of the seed's bin/llvm) and
+# text (a tar of $SRC/<source>, by default the job's first USES)
 pgo_corpus() {
   mkdir -p "$1"
   head -c 25165824 "$SEED/bin/llvm" >"$1/code"
-  tar -C "$SRC" -cf "$1/text" "${USES%% *}"
+  tar -C "$SRC" -cf "$1/text" "${2:-${USES%% *}}"
 }
 
 # toolchain <dir>: use <dir>'s cosmocc for $ARCH as the host compiler
@@ -580,6 +581,10 @@ tool() {
       COMPILER=$O/$ARCH/tools/llvm
     fi
   fi
+  # the other tool jobs' outputs that this one builds with (NEEDS: ci.sh fetches them)
+  for n in ${NEEDS:-}; do
+    KEY_FILES="${KEY_FILES:-} $O/$ARCH/tools/$n/.key"
+  done
   libc_key=$LIBC/.key
   if [ -n "${LIBC_WEAK:-}" ]; then
     WEAK=$(cat "$LIBC/.key")
@@ -619,17 +624,11 @@ tool_setup() {
   warm_toolchain "$SEED"
 }
 
-# dep_openssl: static OpenSSL in $D. Its default CA bundle is /zip/usr/share/ssl/cert.pem, i.e.
-# inside the executable itself (see dep_cacert); $SSL_CERT_FILE and $SSL_CERT_DIR override it.
-dep_openssl() {
-  src openssl
-  rm -rf "$B/openssl"
-  mkdir -p "$B/openssl"
-  cd "$B/openssl"
-
-  "$SRC/openssl/Configure" linux-$ARCH no-shared no-asm no-dso no-async no-secure-memory \
-    no-tests no-docs --prefix="$D" --libdir=lib --openssldir=/zip/usr/share/ssl
-  make install_sw
+# deps_use: the libraries and headers of the deps job (tools/deps.sh), in this job's $D; for a
+# tool that sets NEEDS="deps"
+deps_use() {
+  cp -R "$O/$ARCH/tools/deps/." "$D/"
+  rm -f "$D/.key"
 }
 
 # dep_cacert: $D/cacert.o, which embeds Mozilla's CA bundle (as curl distributes it) as

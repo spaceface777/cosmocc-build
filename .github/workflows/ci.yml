@@ -53,6 +53,7 @@ jobs:
       tools_amd64: ${{ steps.plan.outputs.tools_amd64 }}
       check_amd64: ${{ steps.plan.outputs.check_amd64 }}
       gcc_amd64: ${{ steps.plan.outputs.gcc_amd64 }}
+      deps_amd64: ${{ steps.plan.outputs.deps_amd64 }}
       libc_arm64: ${{ steps.plan.outputs.libc_arm64 }}
       boot_arm64: ${{ steps.plan.outputs.boot_arm64 }}
       instr_arm64: ${{ steps.plan.outputs.instr_arm64 }}
@@ -62,6 +63,7 @@ jobs:
       tools_arm64: ${{ steps.plan.outputs.tools_arm64 }}
       check_arm64: ${{ steps.plan.outputs.check_arm64 }}
       gcc_arm64: ${{ steps.plan.outputs.gcc_arm64 }}
+      deps_arm64: ${{ steps.plan.outputs.deps_arm64 }}
       package_amd64: ${{ steps.plan.outputs.package_amd64 }}
       package_arm64: ${{ steps.plan.outputs.package_arm64 }}
       package_fat: ${{ steps.plan.outputs.package_fat }}
@@ -195,7 +197,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   tools_amd64:
-    needs: [plan, llvm_amd64]
+    needs: [plan, llvm_amd64, deps_amd64]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.tools_amd64 != '[]' }}
     strategy:
       fail-fast: false
@@ -242,6 +244,27 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/run.sh build ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+
+  deps_amd64:
+    needs: [plan, libc_amd64]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.deps_amd64 != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.deps_amd64) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - run: sh .github/run.sh build ${{ matrix.output }}
@@ -370,7 +393,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   tools_arm64:
-    needs: [plan, llvm_arm64]
+    needs: [plan, llvm_arm64, deps_arm64]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.tools_arm64 != '[]' }}
     strategy:
       fail-fast: false
@@ -417,6 +440,27 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/run.sh build ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+
+  deps_arm64:
+    needs: [plan, libc_arm64]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.deps_arm64 != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.deps_arm64) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - run: sh .github/run.sh build ${{ matrix.output }}

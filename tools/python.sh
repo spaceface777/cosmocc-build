@@ -8,7 +8,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PACKAGES="py-attrs py-colorama py-docopt py-jsonschema py-jsonschema-specifications py-packaging
   py-pyelftools py-pykwalify py-python-dateutil py-pyyaml py-referencing py-ruamel.yaml
   py-typing-extensions py-west"
-USES="python zlib $(echo $PACKAGES)"
+USES="python $(echo $PACKAGES)"
+NEEDS="deps"
 
 PYV=3.15
 
@@ -22,12 +23,7 @@ wheel() {
 }
 
 build() {
-  src zlib
-  rm -rf "$B/zlib"
-  mkdir -p "$B/zlib"
-  cd "$B/zlib"
-  "$SRC/zlib/configure" --static --prefix="$D"
-  make install
+  deps_use
 
   # Link extensions statically and find the library in /zip. Run CPython's
   # PGO task and require a test summary. NOTES.md lists the three allowed failures.

@@ -1,15 +1,13 @@
 #!/bin/sh
-# ccache, with a static zstd (ccache downloads xxhash itself, verifying its hash)
+# ccache, with the deps job's static zstd (ccache downloads xxhash itself, verifying its hash)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
-USES="ccache zstd"
+USES="ccache"
+NEEDS="deps"
 
 build() {
-  # zstd's x86 assembly builds to an object without symbols under cosmo, which cosmocc rejects
-  src zstd
-  cd "$SRC/zstd/lib"
-  make ZSTD_NO_ASM=1 PREFIX="$D" install-static install-includes
+  deps_use
 
   # ccache's dev mode (-Werror) switches on whenever $CI is set, and cosmo has a (x86-only)
   # cpuid.h on every architecture

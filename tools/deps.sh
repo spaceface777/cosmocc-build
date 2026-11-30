@@ -1,0 +1,111 @@
+#!/bin/sh
+# The static libraries that several tool jobs link, built once for them (deps_use, in lib.sh):
+# zlib (bsdtar, git, python), zstd (bsdtar, ccache), liblzma (bsdtar) and OpenSSL (cmake, git).
+# The seed's clang compiles them, as GCC, right after the libc and beside the LLVM chain (ci.sh's
+# deps stage), with -O2 (SPEED_TOOLS) and PGO, each trained by its own program (tool_pgo). Not as
+# LTO bitcode: lld's ThinLTO won't import a function between modules of two profiles (zlib's and
+# zstd's in bsdtar, or the libraries' and Python's own), so the tools link native code, which
+# GCC's links can also take.
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/lib.sh"
+
+USES="zlib zstd xz openssl"
+COMPILER=${COMPILER-}  # the seed's clang (needs, in ci.sh, leaves llvm out)
+
+# zlib: minigzip, zlib's own gzip, compressing at its fastest, default and smallest levels
+zlib_build() {
+  configure_ zlib-build "$SRC/zlib" --static --prefix="$P"
+  make libz.a minigzip
+}
+zlib_train() {
+  c=$B/pgo-zlib/corpus
+  pgo_corpus "$c" zlib
+  for f in "$c/code" "$c/text"; do
+    for o in -1 -6 -9; do
+      run_built "$B/zlib-build/minigzip" $o -c "$f" >"$f.gz"
+      run_built "$B/zlib-build/minigzip" -d -c "$f.gz" | cmp - "$f"
+    done
+  done
+}
+
+# zstd: its CLI at ccache's level (1), the default (3) and a high one (19). A copy of the
+# sources for each build, which its make wouldn't rebuild for other flags. (No x86 assembly: it
+# builds to an object without symbols under cosmo, which cosmocc rejects.)
+zstd_build() {
+  rm -rf "$B/zstd"
+  cp -a "$SRC/zstd" "$B/zstd"
+  make -C "$B/zstd/lib" ZSTD_NO_ASM=1 libzstd.a
+  make -C "$B/zstd/programs" ZSTD_NO_ASM=1 zstd
+}
+zstd_train() {
+  c=$B/pgo-zstd/corpus
+  pgo_corpus "$c" zstd
+  for f in "$c/code" "$c/text"; do
+    for o in -1 -3 -19; do
+      run_built "$B/zstd/programs/zstd" -q -T1 $o -c "$f" >"$f.zst"
+      run_built "$B/zstd/programs/zstd" -q -d -c "$f.zst" | cmp - "$f"
+    done
+  done
+}
+
+# liblzma: the xz program, with the release archives' settings (package.sh) and the default preset.
+# No sandbox: with cosmo's pledge(), the instrumented xz couldn't write its counts at exit.
+xz_build() {
+  configure_ xz "$SRC/xz" --prefix="$P" --disable-shared --disable-nls --disable-doc \
+    --disable-sandbox --disable-scripts --disable-xzdec --disable-lzmadec --disable-lzmainfo --disable-lzma-links
+  make
+}
+xz_train() {
+  c=$B/pgo-xz/corpus
+  pgo_corpus "$c" xz
+  for f in "$c/code" "$c/text"; do
+    for o in "--x86 --lzma2=preset=9,dict=256MiB" "--arm64 --lzma2=preset=9,dict=256MiB" -6; do
+      run_built "$B/xz/src/xz/xz" -T1 $o -c "$f" >"$f.xz"
+      run_built "$B/xz/src/xz/xz" -d -c "$f.xz" | cmp - "$f"
+    done
+  done
+}
+
+# OpenSSL, without its assembly (no-asm): its C, hashing and encrypting with the openssl program
+# what HTTPS downloads do, with a fixed key, so that the counts are the same each time. Its default
+# CA bundle is /zip/usr/share/ssl/cert.pem, inside each executable that embeds one (dep_cacert);
+# $SSL_CERT_FILE and $SSL_CERT_DIR override it.
+openssl_build() {
+  rm -rf "$B/openssl"
+  mkdir -p "$B/openssl"
+  cd "$B/openssl"
+  "$SRC/openssl/Configure" linux-$ARCH no-shared no-asm no-dso no-async no-secure-memory \
+    no-tests no-docs --prefix="$P" --libdir=lib --openssldir=/zip/usr/share/ssl
+  make
+}
+openssl_train() {
+  c=$B/pgo-openssl/corpus
+  pgo_corpus "$c" openssl
+  o=$B/openssl/apps/openssl
+  k=000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+  for f in "$c/code" "$c/text"; do
+    for d in -sha1 -sha256 -sha512; do
+      run_built "$o" dgst $d "$f" >/dev/null
+    done
+    for e in "-aes-128-ctr -K ${k%????????????????????????????????} -iv ${k#????????????????????????????????}" \
+      "-chacha20 -K $k -iv ${k#????????????????????????????????}"; do
+      run_built "$o" enc $e -in "$f" -out "$f.enc"
+      run_built "$o" enc -d $e -in "$f.enc" | cmp - "$f"
+    done
+  done
+}
+
+build() {
+  src zlib zstd xz openssl
+  export CFLAGS="$CFLAGS -fno-lto" CXXFLAGS="$CXXFLAGS -fno-lto" LDFLAGS="$LDFLAGS -fno-lto"
+  tool_pgo zlib_train zlib_build zlib
+  make install
+  tool_pgo zstd_train zstd_build zstd
+  make -C "$B/zstd/lib" ZSTD_NO_ASM=1 PREFIX="$P" install-static install-includes
+  tool_pgo xz_train xz_build xz
+  make -C src/liblzma install
+  tool_pgo openssl_train openssl_build openssl
+  make install_sw
+}
+
+tool

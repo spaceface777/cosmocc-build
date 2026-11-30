@@ -57,11 +57,14 @@ CHAIN = [('libc', None, 'build', 300), ('boot', 'libc', 'build', 300),
          ('instr', 'boot', 'build', 300), ('train', 'instr', 'train', 300),
          ('profile', 'train', 'build', 300), ('llvm', 'profile', 'build', 360),
          ('tools', 'llvm', 'build', 300), ('check', 'llvm', 'check', 360),
-         ('gcc', 'libc', 'build', 300)]  # GCC: the seed's clang compiles it, beside LLVM
+         ('gcc', 'libc', 'build', 300),  # GCC: the seed's clang compiles it, beside LLVM
+         ('deps', 'libc', 'build', 120)]  # the tools' shared libraries: the same
 ARCHS = ['amd64', 'arm64']
 # the stages whose jobs keep warm caches (ci.sh warm-put): their compiles' ccache and ThinLTO cache.
 # Not the training's, whose every compile and link must run the instrumented compiler
-WARM = ('libc', 'gcc', 'instr', 'llvm', 'tools')
+WARM = ('libc', 'gcc', 'deps', 'instr', 'llvm', 'tools')
+# the stages that also need others than the one before them in CHAIN: the deps job's libraries
+EXTRA_NEEDS = {'tools': ['deps']}
 OTHER = {'amd64': 'arm64', 'arm64': 'amd64'}
 
 jobs = []  # (id, needs, command, timeout, extra env lines)
@@ -73,7 +76,8 @@ for a in ARCHS:
             env.append(f'EXTRA_PACKAGES: {BOOT}')
         if s == 'train':
             env.append('SUITE_AUTH: ${{ secrets.SUITE_AUTH }}')
-        jobs.append((f'{s}_{a}', [f'{after}_{a}'] if after else [], cmd, t, env))
+        needs = ([f'{after}_{a}'] if after else []) + [f'{n}_{a}' for n in EXTRA_NEEDS.get(s, [])]
+        jobs.append((f'{s}_{a}', needs, cmd, t, env))
 for a in ARCHS:
     jobs.append((f'package_{a}', [f'tools_{a}', f'check_{a}', f'libc_{OTHER[a]}'], 'package', 120, []))
 jobs.append(('package_fat', [f'{s}_{a}' for a in ARCHS for s in ('tools', 'check')], 'package', 120, []))

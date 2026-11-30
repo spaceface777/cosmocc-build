@@ -1,12 +1,13 @@
 #!/bin/sh
-# CMake, with a static OpenSSL for https downloads (libuv port: patches/cmake/)
+# CMake, with the deps job's static OpenSSL for https downloads (libuv port: patches/cmake/)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
-USES="cmake openssl cacert"
+USES="cmake cacert"
+NEEDS="deps"
 
 build() {
-  dep_openssl
+  deps_use
   dep_cacert
 
   # its precompiled headers (CMake_BUILD_PCH) without clang's build time stamp, which CMake leaves
