@@ -19,6 +19,7 @@ COSMO_TOOLS="apelink assimilate fixupobj mkdeps mktemper march-native objbincopy
 # Install headers, wrappers, loaders, and tools. Use the default mode for
 # shipped tools so they support tracing. apelink leaves DWARF in the build tree.
 install_cosmo() {
+  local t dest m d x y
   t=$1 dest=$2 m=$3
   d=$ARCH
   cosmo "$t" m=$d o/cosmocc.h.txt o/$d/ape/ape.elf
@@ -75,6 +76,7 @@ install_cosmo() {
 }
 
 build() {
+  local mode
   # 4.0.2's compilers without 4.0.2's libc, so that nothing can link it by accident
   TC=$B/gcc
   src cosmocc

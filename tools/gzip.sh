@@ -21,6 +21,7 @@ gzip_build() {
 
 # compressing at -9 and the default -6, and decompressing
 gzip_train() {
+  local c f o
   c=$B/pgo-gzip/corpus
   pgo_corpus "$c"
   for f in "$c/code" "$c/text"; do

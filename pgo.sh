@@ -72,6 +72,7 @@ counts_clear() {
 # part <name> <phases dir>: merge each <phases dir>/<phase>/'s runs at its weight into the part
 # <name>; print what went in
 part() {
+  local args d w n f
   set -- "$1" "$2" "$PARTS/$1.profdata"
   mkdir -p "$PARTS"
   log "part $1"
@@ -99,6 +100,7 @@ instr() {
 }
 
 tools() {
+  local name raw f t
   name=$1
   shift
   [ -x "$INSTR/bin/llvm" ] || { echo "pgo.sh: no instrumented LLVM in $INSTR" >&2; exit 1; }
@@ -136,6 +138,7 @@ tools() {
 }
 
 suite() {
+  local tc s h p raw
   [ -x "$INSTR/bin/llvm" ] || { echo "pgo.sh: no instrumented LLVM in $INSTR" >&2; exit 1; }
   tc=$B/pgo-toolchain
   mkdir -p "$B"  # a fresh job's: no tool job made it
@@ -180,6 +183,7 @@ profile() {
 }
 
 build() {
+  local f
   log "merge: $(ls "$PARTS")"
   rm -rf "$B/parts"
   mkdir -p "$B/parts"

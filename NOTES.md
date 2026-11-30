@@ -86,6 +86,12 @@ CI runs on GitHub's hosted runners: `.github/workflows/ci.yml` runs `ci.sh` thro
 of the workflow, the jobs whose outputs are missing; a stage without jobs is skipped.
 Source keys include patch descriptions and sidecars. Changing `lib.sh` also changes
 the build keys that use it. Package keys include `dist/`, `tests/`, and the input keys.
+
+The scripts call one another's functions, and shell variables are global. A function must
+declare each lowercase variable that it sets `local`. UPPERCASE names are globals: use them
+for a value that a function gives back to its caller. The plan job runs `tests/lint-sh.py`
+first, which fails on an undeclared lowercase variable. `dist/install.sh` is exempt, as it
+runs on users' shells.
 The build cache is the container package `ghcr.io/spaceface777/cosmocc-build-cache`: each
 result is the tag `<output>.<key>`, with each hash of the key shortened to 40 hex digits. The
 package must be public, as GitHub stores private packages only up to a small quota; the plan

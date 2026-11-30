@@ -48,6 +48,7 @@ instr() {
 # toolchain_gcc <dir>: the instrumented GCC in <dir> with this pipeline's libc and the driver
 # (dist/cosmocross.c, built by the seed's clang), its APE programs made ELF, as a package has it
 toolchain_gcc() {
+  local f n
   [ -x "$INSTR/bin/$ARCH-linux-cosmo-gcc" ] || {
     echo "pgo-gcc.sh: no instrumented GCC in $INSTR" >&2
     exit 1
@@ -75,6 +76,7 @@ toolchain_gcc() {
 # gcc_intrinsics <dir> <toolchain>: <dir>/third_party/<aarch64|intel>, of a toolchain's include/ or
 # a source tree, with the intrinsic headers of the toolchain's GCC (dist/gcc-intrinsics.py)
 gcc_intrinsics() {
+  local gi_d
   case $ARCH in
     x86_64) gi_d=intel ;;
     *) gi_d=aarch64 ;;
@@ -85,6 +87,7 @@ gcc_intrinsics() {
 
 # workload <toolchain>: the builds, in $B/pgo-gcc
 workload() {
+  local tc w mode m f g lto
   tc=$1
   w=$B/pgo-gcc
   rm -rf "$w"

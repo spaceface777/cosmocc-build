@@ -8,6 +8,7 @@ cli_patch=$ROOT/patches/xz/cli/0001-recognize-windows-alias-names.patch
 KEY_FILES=$cli_patch
 
 build() {
+  local name
   src xz
 
   # Patch the CLI in a private source tree. bsdtar shares the upstream xz pin.
@@ -29,6 +30,7 @@ xz_build() {
 # the release archives' settings (package.sh: both BCJ filters, preset 9, a 256 MiB dictionary, one
 # thread), the default preset, and decompressing both
 xz_train() {
+  local c x f o
   c=$B/pgo-xz/corpus
   pgo_corpus "$c"
   x=$B/xz/src/xz/xz

@@ -52,6 +52,7 @@ fi
 # sources elsewhere than $SRC/llvm has none of their counts here: a third of its functions.
 # Refuse a profile that has any.
 pgo_paths() {
+  local total other
   "$SEED/bin/llvm-profdata" show --all-functions "$1" | sed -n 's/^  \(.*\);.*:$/\1/p' |
     sort | uniq -c | sort -rn >"$B/llvm-pgo-paths"
   total=$(awk '{ n += $1 } END { print n + 0 }' "$B/llvm-pgo-paths")
@@ -67,6 +68,7 @@ pgo_paths() {
 # Fail if a compiler or linker crashed in a configure probe. Otherwise the probe
 # can silently disable a feature.
 no_crashes() {
+  local crashes f
   crashes='PLEASE submit a bug report|Stack dump:|due to signal|Segmentation fault'
   for f; do
     if [ -f "$f" ] && grep -l -E "$crashes|Invalid memory address" "$f"; then
@@ -105,6 +107,7 @@ BAREMETAL="thumbv8m.main_soft_nofp thumbv8m.main-unknown-none-eabi -mfloat-abi=s
 # into clang's resource directory under <prefix>, and the BAREMETAL builtins into
 # <prefix>/lib/clang-runtimes. The archives are code for the targets, not for this host.
 runtimes() {
+  local bin sysroot prefix build res a f y dir target flags t fpu
   bin=$1 sysroot=$2 prefix=$3 build=$4
   res=$prefix/lib/clang/$("$bin/clang" -dumpversion | cut -d. -f1)
 
@@ -146,6 +149,7 @@ runtimes() {
 # rt <name> <cmake args>...: build and install compiler-rt in <builddir>/rt-<name>, with nothing
 # but what the arguments turn on, and the tool job's flags (for the seed's compiler) left out
 rt() {
+  local d
   d=$build/rt-$1
   shift
   rm -rf "$d"
@@ -189,6 +193,7 @@ llvm_config() {
 # clang headers compile llvm-instr and llvm in place of the seed release's LLVM (lib.sh,
 # LLVM_BUILDER), whose runtimes they keep (seed_toolchain).
 build_boot() {
+  local h
   src llvm
   h=${LLVM_BOOT_HOST:-/usr/lib/llvm-19/bin}
   "$h/clang" --version
@@ -206,6 +211,7 @@ build_boot() {
 # itself, which only matches if the seed that built it is from the same sources: the seed's
 # release notes name them (ci.sh, notes)
 seed_sources() {
+  local s
   s=$(sed -n 's/^| LLVM | .*sources `\([0-9a-f]*\)`.*/\1/p' "$SRC/seed-$ARCH/BUILD_INFO" \
     2>/dev/null) || s=
   if [ "$s" != "$(llvm_sources)" ]; then
@@ -216,6 +222,7 @@ seed_sources() {
 }
 
 build() {
+  local tools f t v
   if [ -n "${LLVM_BOOT:-}" ]; then
     build_boot
     return

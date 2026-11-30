@@ -44,6 +44,7 @@ normalize() {
 
 # resolve <symlink>: the regular file that it ends at
 resolve() {
+  local p n l
   p=$1
   n=0
   while [ -L "$p" ]; do

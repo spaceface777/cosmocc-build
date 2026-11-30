@@ -18,6 +18,7 @@ zlib_build() {
   make libz.a minigzip
 }
 zlib_train() {
+  local c f o
   c=$B/pgo-zlib/corpus
   pgo_corpus "$c" zlib
   for f in "$c/code" "$c/text"; do
@@ -38,6 +39,7 @@ zstd_build() {
   make -C "$B/zstd/programs" ZSTD_NO_ASM=1 zstd
 }
 zstd_train() {
+  local c f o
   c=$B/pgo-zstd/corpus
   pgo_corpus "$c" zstd
   for f in "$c/code" "$c/text"; do
@@ -56,6 +58,7 @@ xz_build() {
   make
 }
 xz_train() {
+  local c f o
   c=$B/pgo-xz/corpus
   pgo_corpus "$c" xz
   for f in "$c/code" "$c/text"; do
@@ -79,6 +82,7 @@ openssl_build() {
   make
 }
 openssl_train() {
+  local c o k f d e
   c=$B/pgo-openssl/corpus
   pgo_corpus "$c" openssl
   o=$B/openssl/apps/openssl

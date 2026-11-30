@@ -23,6 +23,7 @@ wheel() {
 }
 
 build() {
+  local n
   deps_use
 
   # Link extensions statically and find the library in /zip. Run CPython's

@@ -44,6 +44,7 @@ log() {
 
 # src <name>...: download, verify, unpack and patch sources into $SRC/<name> (once)
 src() {
+  local n source_key source_patch
   for n; do
     case " $USES " in
       *" $n "*) ;;
@@ -133,6 +134,7 @@ job() {
 # $B/pgo-<name> (by default the job's). The workload is in the tool's script, so in its key, and
 # runs one thread, so that the counts, and the optimized build, are the same each time.
 tool_pgo() {
+  local tp_dir tp_c tp_cxx tp_ld
   tp_dir=$B/pgo-${3:-$T}
   rm -rf "$tp_dir"
   mkdir -p "$tp_dir"
@@ -181,6 +183,7 @@ pgo_corpus() {
 # for the host: the libc job builds x86-64's macOS loaders with ARCH=x86_64 on AArch64 too. Its
 # version keys its cache: a new seed with another ccache version starts the warm caches afresh
 warm_ccache() {
+  local wc_h wc_ccache
   wc_h=$(uname -m)
   [ "$wc_h" != arm64 ] || wc_h=aarch64
   # (not $B/ccache, the ccache job's build directory)
@@ -202,6 +205,7 @@ warm_ccache() {
 # compile.ape keeps only some variables of the environment. (The variables here and in cosmo()
 # have names of their own: sh has no local ones, and callers have t, d, f)
 warm_wrap() {
+  local ww_dir ww_ccache ww_cc ww_v
   ww_dir=$1
   shift
   ww_ccache=$(warm_ccache)  # (an assignment, so that set -e stops at its failure)
@@ -237,6 +241,7 @@ warm_compiler() {
 # warm_toolchain <dir>: with $WARM set, CC and CXX (toolchain) through ccache, for the toolchain
 # in <dir> as it is now: after seed_toolchain, which overlays the job's compiler
 warm_toolchain() {
+  local wt_id
   [ -n "${WARM:-}" ] || return 0
   # clang is bin/llvm, the multicall program, which every compiler name links to. ccache
   # starts it with execv(), which can't start an APE without binfmt_misc: make it ELF (this
@@ -271,6 +276,7 @@ is_ape() {
 # Overlay this build's libc, headers and native tools on the pinned seed. Convert
 # APE helpers to ELF so Linux posix_spawn works without binfmt_misc.
 seed_toolchain() {
+  local f
   src seed-$ARCH
   rm -rf "$1"
   cp -a "$SRC/seed-$ARCH" "$1"
@@ -318,6 +324,7 @@ seed_toolchain() {
 # Keep typedefs from normalize.inc out of preprocessor-only configure probes.
 # Invoke Clang through the original target name to retain its target and mode.
 seed_cpp_wrappers() {
+  local n x
   mkdir -p "$1/libexec/cosmo-cpp"
   for n in cc:"" c++:'-isystem "$r/include/third_party/libcxx" '; do
     x=$ARCH-unknown-cosmo-${n%%:*}
@@ -367,6 +374,7 @@ PY
 
 # configure_ <name> <srcdir> [args...]: configure out of tree in a fresh $B/<name>, and cd there
 configure_() {
+  local s
   rm -rf "$B/$1"
   mkdir -p "$B/$1"
   cd "$B/$1"
@@ -379,25 +387,6 @@ configure_() {
 # --- GCC and binutils (tools/gcc.sh) -----------------------------------------------------------
 
 COMMON="--disable-nls --disable-werror --disable-shared --enable-static"
-
-# build_binutils <prefix> <target>: binutils with GCC's LTO plugin linked in statically
-build_binutils() {
-  configure_ binutils-$2 "$SRC/binutils" $COMMON --prefix="$1" --target="$2" \
-    --enable-deterministic-archives --enable-plugins --disable-gdb --disable-gdbserver \
-    --disable-sim --disable-gprof --disable-gprofng \
-    --without-mmap  # bfd maps sections at page-size offsets, which fails on Windows (NOTES.md)
-
-  # cosmo binaries can't dlopen(), see patches/binutils/builtin-lto-plugin.c
-  $CC $CFLAGS -c -o lto-plugin.o -DBASE_VERSION=\"$(cat "$SRC/gcc/gcc/BASE-VER")\" \
-    -I"$SRC/gcc/lto-plugin" -I"$SRC/gcc/include" "$ROOT/patches/binutils/builtin-lto-plugin.c"
-  make configure-host  # first, so that the plugin object never reaches configure tests
-  make LDFLAGS="${LDFLAGS:-} $PWD/lto-plugin.o"
-  make install
-
-  # placeholder for bfd's plugin search (ar, nm)
-  mkdir -p "$1/lib/bfd-plugins"
-  echo "built into ld, ar and nm" >"$1/lib/bfd-plugins/liblto_plugin.so"
-}
 
 # build_gcc <prefix> <target>: the C/C++ compiler only; cosmopolitan provides the runtime.
 # --with-specs: since GCC 15, `= {0}` sets only the first member of a union, not the whole union
@@ -436,6 +425,7 @@ build_libgcov() {
 
 # autotools <name> [configure args...]: configure, build and install source <name>
 autotools() {
+  local n
   n=$1
   shift
 
@@ -447,6 +437,7 @@ autotools() {
 # cmake_ <srcdir> [args...]: configure a CMake project in a fresh $B/$T that installs into $P,
 # and cd there
 cmake_() {
+  local s
   s=$1
   shift
   rm -rf "$B/$T"
@@ -465,6 +456,7 @@ cmake_() {
 # V=0 prints one line per build step (full output on failure). Its make would import CFLAGS & co.
 # from the environment, overriding cosmo's per-file flags.
 cosmo() {
+  local cosmo_tc cosmo_w cosmo_f cosmo_h
   cosmo_tc=$1
   shift
   if [ -n "${WARM:-}" ]; then  # its GCC through ccache, known by its compilers proper
@@ -513,6 +505,7 @@ libc_src() {
 # (cosmopolitan change 0021): third_party/tz/zoneinfo.mk embeds them, and zoneinfo.inc yoinks
 # them into every program that uses localtime().
 tz_zoneinfo() {
+  local c
   src tzcode tzdata
   rm -rf "$B/tz"
   mkdir -p "$B/tz/out"
@@ -540,6 +533,7 @@ tz_zoneinfo() {
 # install it into <dest>/$ARCH-linux-cosmo/lib/<mode>. The toolchain's fixupobj has the
 # x86-64 IFUNC relocation fix for lld (cosmopolitan change 0025).
 libc_mode() {
+  local m f x
   m=$ARCH${3:+-$3}
   f="libc/crt/crt.o libc/crt/crtfastmath.o third_party/libcxx/libcxx.a"
   if [ $ARCH = x86_64 ]; then
@@ -571,6 +565,7 @@ libc_mode() {
 # build directories stay <name>'s: the paths that a build compiles its sources at are the same in
 # every variant.
 tool() {
+  local n libc_key tool_flags
   T=$(basename "$0" .sh)
   D=$B/deps-$T
   USES="$USES seed-$ARCH"
@@ -623,6 +618,7 @@ llvm_sources() (
 SEED_TOOLS="bin/cmake bin/ninja bin/make bin/python posix/bin/sed posix/bin/grep posix/bin/gawk
   posix/bin/patch posix/bin/diff posix/bin/find posix/bin/xargs posix/bin/xz posix/bin/gzip"
 seed_tools() {
+  local st_t
   [ "${DOGFOOD:-1}" = 1 ] || return 0
   rm -rf "$B/seed-tools"
   mkdir -p "$B/seed-tools"

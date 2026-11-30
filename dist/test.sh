@@ -10,11 +10,12 @@ archive=$(cd "$(dirname "$1")" && pwd)/${1##*/}
 W=$(mktemp -d "${TEST_TMPDIR:-/tmp}/cosmocc-test.XXXXXX")
 trap 'chmod -R u+w "$W" 2>/dev/null; rm -rf "$W"' EXIT
 mkdir -p "$W/home" "$W/tmp" "$W/work"
-failures=0
+FAILURES=0
 
 ok() { printf 'ok   %s\n' "$*"; }
-fail() { printf 'FAIL %s\n' "$*"; failures=$((failures + 1)); }
+fail() { printf 'FAIL %s\n' "$*"; FAILURES=$((FAILURES + 1)); }
 check() {  # check <description> <command...>
+  local d
   d=$1
   shift
   if "$@" >"$W/out" 2>&1; then ok "$d"; else fail "$d"; sed 's/^/     /' "$W/out" | tail -20; fi
@@ -289,5 +290,5 @@ check "two activated shells at the same time" \
   sh -c "[ \"\$(cat '$W/work/1/status' '$W/work/2/status')\" = '0
 0' ]"
 
-echo "$failures failures"
-[ "$failures" = 0 ]
+echo "$FAILURES failures"
+[ "$FAILURES" = 0 ]

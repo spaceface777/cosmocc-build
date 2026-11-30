@@ -8,9 +8,9 @@ set -u
 bundle=$(cd "$1" && pwd)
 cd "$2" || exit
 export WINEDEBUG=${WINEDEBUG:--all}
-fails=0
+FAILS=0
 ok() { echo "ok   $*"; }
-bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+bad() { echo "FAIL $*"; FAILS=$((FAILS + 1)); }
 for mode in link copy; do
   d="$PWD/inst-$mode/My Tools"
   rm -rf "inst-$mode"
@@ -89,4 +89,4 @@ case $out in
   *"	HEAD"*) ok "git ls-remote over https" ;;
   *) bad "git ls-remote over https: $(printf "%s\n" "$out" | tail -3 | tr -d '\r')" ;;
 esac
-echo "$fails failures"
+echo "$FAILS failures"

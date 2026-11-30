@@ -31,13 +31,14 @@ cd "$1"
 W=$PWD
 CMAKE=$2 NINJA=$3 CC=$4 AR=$5
 T=$W/.tmp
-fails=0
+FAILS=0
 
 ok() { echo "ok: $*"; }
-fail() { echo "FAIL: $*"; fails=$((fails + 1)); }
+fail() { echo "FAIL: $*"; FAILS=$((FAILS + 1)); }
 
 # count <file> <grep args...>: N=the number of matching lines
 count() {
+  local f
   f=$1
   shift
   grep -c "$@" "$f" >"$T" || true
@@ -46,6 +47,7 @@ count() {
 
 # win <dir>: WIN=the Windows spelling (D:/x) of a directory in the C library's spelling
 win() {
+  local d
   case $1 in
     /[A-Za-z]|/[A-Za-z]/*) d=${1#/}; WIN="${d%%/*}:/${d#?/}" ;;
     *) WIN="${SYSTEMDRIVE:-C:}$1" ;;
@@ -54,6 +56,7 @@ win() {
 
 # backslash <path>: BS=<path> with backslashes
 backslash() {
+  local r
   BS= r=$1
   while :; do
     case $r in
@@ -90,6 +93,7 @@ EOF
 # build <name> <source spelling> <cmake args...>: configure and build into $W/<name> from
 # the current directory, with the untyped, FILEPATH and PATH values in <source spelling>
 build() {
+  local n s log
   n=$1 s=$2
   shift 2
   log=$W/$n.log
@@ -115,6 +119,7 @@ build() {
 
 # check <name> <source dir>: the build tree spells every path the C library's way
 check() {
+  local b f
   b=$W/$1
   # a drive letter that does not end a word ("http://" has none)
   if grep -arlE '(^|[^A-Za-z0-9_])[A-Za-z]:[/\\]' "$b" >"$T"; then
@@ -169,8 +174,8 @@ case $os in
       fail "linux: script mode converted D:/x:"
       cat "$T"
     fi
-    echo "$fails failure(s)"
-    exit $((fails != 0))
+    echo "$FAILS failure(s)"
+    exit $((FAILS != 0))
     ;;
 esac
 S=$W/src
@@ -255,14 +260,14 @@ cd "$W"
   -DSYSDRIVE="${SYSTEMDRIVE:-C:}" -DUNC="${UNC:-}" -P "$WW/paths.cmake" >"$W/paths.log" 2>&1 || true
 cat "$W/paths.log"
 count "$W/paths.log" '^FAIL'
-fails=$((fails + N))
+FAILS=$((FAILS + N))
 count "$W/paths.log" '^ok'
 [ "$N" -gt 0 ] || fail "paths.cmake did not run, see $W/paths.log"
 
 if [ -n "${SCRIPT_ONLY:-}" ]; then
   echo "skip: configure and build (SCRIPT_ONLY)"
-  echo "$fails failure(s)"
-  exit $((fails != 0))
+  echo "$FAILS failure(s)"
+  exit $((FAILS != 0))
 fi
 
 build fwd "$WS" -S "$WS" -B "$WW/fwd" && check fwd "$S"
@@ -286,5 +291,5 @@ else
   echo "skip: a build on a UNC path (set UNC and UNC_BUILD; Wine cannot start a process there)"
 fi
 
-echo "$fails failure(s)"
-exit $((fails != 0))
+echo "$FAILS failure(s)"
+exit $((FAILS != 0))

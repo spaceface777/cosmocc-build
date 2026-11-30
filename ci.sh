@@ -69,6 +69,7 @@ PACKAGES="full-amd64 full-arm64 full-fat gcc-amd64 gcc-arm64 gcc-fat clang-amd64
 # pkg_archive <flavor>-<variant>: its archive, as package.sh names it: cosmocc[-<flavor>][-<arch>]
 # .tar.xz, the full flavor without a name of its own, the fat variant without an architecture
 pkg_archive() {
+  local pa_f
   pa_f=-${1%-*}
   [ "$pa_f" != -full ] || pa_f=
   case ${1##*-} in
@@ -123,6 +124,7 @@ reg_token() {  # a registry token for this job: pull, and push where the job may
 }
 
 has() {  # has <tag>: is it stored?
+  local has_c
   has_c=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I \
     -H "Authorization: Bearer $(reg_token)" \
     -H "Accept: application/vnd.oci.image.manifest.v1+json" "$REG/v2/$IMG/manifests/$1")
@@ -134,6 +136,7 @@ has() {  # has <tag>: is it stored?
 }
 
 blob() {  # blob <token> <file>: upload <file> as a blob, unless it's there; prints its digest
+  local blob_d blob_c blob_loc
   blob_d=sha256:$(sha256sum "$2" | cut -d' ' -f1)
   blob_c=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I -H "Authorization: Bearer $1" \
     "$REG/v2/$IMG/blobs/$blob_d")
@@ -152,6 +155,7 @@ blob() {  # blob <token> <file>: upload <file> as a blob, unless it's there; pri
 }
 
 put() {  # put <tag> <file> <key>: store <file> as <tag>, the artifact of <key>
+  local put_t put_e put_d
   put_t=$(reg_token)
   printf '{}' >"$O/empty.json"
   put_e=$(blob "$put_t" "$O/empty.json")
@@ -174,6 +178,7 @@ manifest() {  # manifest <token> <tag>: its manifest, into $O/manifest.json
 }
 
 get() {  # get <tag> <file>: fetch the stored <tag> into <file>
+  local get_t get_d
   get_t=$(reg_token)
   manifest "$get_t" "$1"
   get_d=$(jq -r '.layers[0].digest' "$O/manifest.json")
@@ -207,6 +212,7 @@ versions() {
 }
 
 drop() {  # drop <tag>: delete it (the package version that has it)
+  local id
   for id in $(versions | awk -v t="$1" '$3 == t {print $1}'); do
     api -o /dev/null -X DELETE "$GH/users/$OWNER/packages/container/$CACHE_PKG/versions/$id"
   done
@@ -216,6 +222,7 @@ drop() {  # drop <tag>: delete it (the package version that has it)
 # jobname <output>: the name of <output>'s job, as GitHub shows it (each runner's tools are one
 # group of a stage's jobs, tool-amd64: [<tool>], ...)
 jobname() {
+  local a
   case $1 in
     x86_64/*) a=amd64 ;;
     aarch64/*) a=arm64 ;;
@@ -243,6 +250,7 @@ runner() {  # runner <output>: the GitHub-hosted runner that runs <output>'s job
 }
 
 needs() {  # needs <tool>: the other tools whose outputs <tool>'s job builds with: llvm, its
+  local n
   # compiler (but llvm's own, and GCC's, which the seed's clang compiles), and its NEEDS
   case $1 in llvm | gcc-* | deps) ;; *) echo llvm ;; esac
   for n in $(sed -n 's/^NEEDS="\(.*\)".*/\1/p' "$ROOT/tools/$1.sh"); do
@@ -264,6 +272,7 @@ forced() {  # forced <step>: is <step> in $FORCE?
 }
 
 inputs() {  # inputs pkg/<flavor>-<amd64|arm64|fat>: the outputs that the package is made from
+  local a t
   for a in x86_64 aarch64; do
     echo $a/libc  # a native package's other target's runtime, too
     case $1:$a in
@@ -283,6 +292,7 @@ inputs() {  # inputs pkg/<flavor>-<amd64|arm64|fat>: the outputs that the packag
 # package.sh, dist/, tests/ and the keys of its inputs. The release key is a hash of the three
 # package keys.
 keys() {
+  local a p t v
   PLAN=$O/plan
   # each target's GCC profile, which both architectures' GCC jobs for it use
   for a in x86_64 aarch64; do
@@ -322,6 +332,7 @@ keys() {
 # another (resolve; $RESOLVED, which the plan gives every job, lists them as <output>=<key>:<how>).
 # The key it stands for goes to .wanted, which prune keeps too.
 settle() {
+  local r
   case " ${RESOLVED:-} " in
     *" $1="*)
       r=${RESOLVED#*"$1="}
@@ -336,6 +347,7 @@ settle() {
 # resolve <output>: in the plan, when <output> (llvm or the profile) isn't stored, take the stored
 # one that only its weak inputs differ from, if a vouch or a branch says so (see the top)
 resolve() {
+  local k n v alt
   if stored "$1" || [ -n "${NO_VOUCH:-}" ]; then
     return 0
   fi
@@ -385,6 +397,7 @@ take() {  # take <output> <key> <how>: <output> is fetched by <key> (resolve)
 # latest <output> <hard>: the newest stored key of <output> whose hard part is <hard>, or the
 # key that a vouch stored under such a key names
 latest() {
+  local n p t v
   n=$(echo "$1" | tr / -)
   p=$(ctag "$n" "$2")-
   versions | awk -v p="$p" 'index($3, p) == 1 {print $3}' | while read -r t; do
@@ -415,6 +428,7 @@ stored() {  # stored <output>: is <output> in the build cache?
 }
 
 fetch() {  # fetch <output>...: replace o/<output> with its stored copy
+  local x
   for x; do
     log "fetch $x"
     rm -rf "${O:?}/$x"
@@ -462,6 +476,7 @@ warm_branch() {  # the branch whose own warm caches a job uses: none on the defa
 }
 
 warm_get() {  # warm_get <output>: its job's last warm caches into $O/warm, and use them
+  local t
   t=$(warm_tag "$1" "$(warm_branch)")
   # a branch's first run starts with the default branch's
   has "$t" || t=$(warm_tag "$1")
@@ -484,6 +499,7 @@ warm_get() {  # warm_get <output>: its job's last warm caches into $O/warm, and 
 }
 
 warm_put() {  # warm_put <output>: save the warm caches that its job used, if any
+  local start c t
   [ -d "$O/warm" ] || return 0
   # only what this job used: ccache sets the modification time of the entries that it hits
   # or stores, and lld the access time of its ThinLTO objects (warm_get set both to 1970)
@@ -529,6 +545,7 @@ planned() {  # planned <output>: is <output>'s job planned?
 # stage <template> <output>: the workflow's job that builds <output> with <template>: its stage,
 # and for an architecture's output, the architecture (each has its own jobs, ci.yml)
 stage() {
+  local g
   case $1:$2 in
     .tool:*/tools/llvm) g=llvm ;;
     .tool:*/tools/gcc-*) g=gcc ;;  # after the libc, beside the LLVM chain
@@ -550,6 +567,7 @@ STAGES="libc gccinstr gcctrain gcc deps boot instr train profile llvm tools chec
 # emit <output> <template> <output>...: add <output>'s job to its stage. The outputs after
 # <template> are the ones it needs, which come from the stages before its own (ci.yml)
 emit() {
+  local x t
   x=$1 t=$2
   jq -cn --arg o "$x" --arg n "$(jobname "$x")" --arg r "$(runner "$x")" \
     --arg p "$([ "$t" = .publish ] && echo 1)" '{output: $o, name: $n, runner: $r, publish: $p}' \
@@ -564,6 +582,9 @@ want() {  # want <output> <template> <output>...: emit <output>'s job unless <ou
 }
 
 plan() {
+  local f checks a boot missing p t c all v g
+  # the scripts' functions keep their variables to themselves (tests/lint-sh.py)
+  python3 -I "$ROOT/tests/lint-sh.py" || { echo "ci.sh: declare these variables local" >&2; exit 1; }
   if [ -n "${VOUCH:-}" ] && [ -z "${VOUCH_MESSAGE:-}" ]; then
     echo "ci.sh: VOUCH needs VOUCH_MESSAGE, why the reused build still fits, which the release" \
       "notes show: git push -o ci.variable=\"VOUCH=$VOUCH\" -o ci.variable=\"VOUCH_MESSAGE=...\"" >&2
@@ -686,6 +707,7 @@ plan() {
 # visibility: the build cache must be public: GitHub stores private packages only up to a small
 # quota, and the installers' users need nothing of it, but its size would bill
 visibility() {
+  local v
   v=$(api "$GH/users/$OWNER/packages/container/$CACHE_PKG" 2>/dev/null | jq -r .visibility) || v=
   case $v in
     public|'') ;;
@@ -705,6 +727,7 @@ boot() {
 
 # build <arch>/libc | <arch>/tools/<tool> | <arch>/pgo/profile, for this runner's architecture
 build() {
+  local t p
   keys
   case $1 in
     */tools/llvm-boot|*/pgo/profile) ;;  # Debian's clang, and no compiles
@@ -766,6 +789,7 @@ build() {
 # its own build (its own key, not one that resolve took): the reference that pgo_verdict checks
 # later builds against. With a profile that resolve took, check it (a build warning for a vouch)
 pgo_record() {
+  local m k r verdict ok u
   m=$B/llvm-pgo-mismatches
   [ -f "$m" ] || return 0
   k=$(cat "$O/plan/$ARCH/tools/llvm/.key")
@@ -831,6 +855,7 @@ release_version() {
 }
 
 package() {  # package pkg/<flavor>-<amd64|arm64|fat>
+  local v f
   keys  # first: its variables are the caller's (it sets v, a, t and the plan's RESOLVED)
   v=${1#pkg/}
   fetch $(inputs "$1")
@@ -865,6 +890,7 @@ mark() {  # mark <tag>: record that release <tag> has the current packages' file
 }
 
 release() {
+  local d r v latest id up f x
   keys
   fetch $(for v in $PACKAGES; do echo pkg/$v; done)
   d=$O/publish
@@ -961,6 +987,7 @@ version() {  # version <source>: the version in its sources.txt URL
 # Generate the release text and BUILD_INFO. Keep machine-readable data in the
 # hidden comment from notes_data. Use eight hex digits for displayed hashes.
 notes() {
+  local title cosmo
   title=$(printf '%s' "${COMMIT_TITLE:-}" | sed 's/[][\\]/\\&/g')
   cosmo=$(grep '^cosmopolitan ' "$ROOT/sources.txt" | sed 's|.*/archive/\([0-9a-f]*\)\..*|\1|')
   cat <<EOF
@@ -989,6 +1016,7 @@ short() {  # short <hash>: its first 8 hex digits, as the release notes show has
 # for it, when and why, and for a profile whether the llvm build showed it fits (pgo_verdict). A
 # branch's lag has no vouch; branches don't publish, but their packages' BUILD_INFO says so.
 vouch_notes() {
+  local r o k how w why
   [ -n "${RESOLVED:-}" ] || return 0
   printf '\n---\n\nVouches in this release:\n'
   for r in $RESOLVED; do
@@ -1015,6 +1043,7 @@ vouch_notes() {
 }
 
 check_notes() {  # check_notes: the checks that this release waited for (CHECKS)
+  local c
   [ -n "${CHECKS:-}" ] || return 0
   printf '\n---\n\nChecks in this release:\n\n'
   for c in $CHECKS; do
@@ -1029,6 +1058,7 @@ check_notes() {  # check_notes: the checks that this release waited for (CHECKS)
 # ci.sh prune keeps the build cache keys that a kept release names, and tools/llvm.sh
 # (seed_sources) reads the seed's LLVM sources hash from its "| LLVM | ...sources `<hash>`" line
 notes_data() {
+  local a x
   echo
   echo "<!-- For tools, not people (ci.sh notes_data):"
   echo "| LLVM | sources \`$(llvm_sources)\`"
@@ -1041,6 +1071,7 @@ notes_data() {
 }
 
 pages() {  # pages <url>: every page of a GitHub list, as a stream of JSON arrays
+  local p
   p=1
   while :; do
     api "$1&page=$p" >"$O/page.json"
@@ -1053,6 +1084,7 @@ pages() {  # pages <url>: every page of a GitHub list, as a stream of JSON array
 # seed_release: the release that sources.txt's seed-<arch> lines pin (the tool jobs' compiler);
 # both name the same one
 seed_release() {
+  local r
   r=$(sed -n 's|^seed-[a-z0-9_]* .*/releases/download/\([^/]*\)/.*|\1|p' "$ROOT/sources.txt" |
     sort -u)
   if [ -z "$r" ] || [ "$(echo "$r" | wc -l)" -ne 1 ]; then
@@ -1066,6 +1098,7 @@ seed_release() {
 # that the current keys use, that a kept release's notes name, that a kept release's contents
 # are (release-content.<tag>), or that is younger than $CACHE_DAYS days.
 prune() {
+  local seed t id cutoff created k
   keys
   seed=$(seed_release)
   # the current keys, and those that a vouch stands for (.wanted), but not the instrumented
@@ -1123,6 +1156,7 @@ prune() {
 PGO_TOOL_JOBS=4  # workload 1's tool jobs, split round robin (in $TOOLS' longest-first order)
 
 pgo_tools() {  # pgo_tools <n>: the tool jobs of the workload-1 job tools-<n>
+  local i t
   i=0
   for t in $(sh "$ROOT/pgo.sh" list tools); do
     [ $((i % PGO_TOOL_JOBS + 1)) -ne "$1" ] || echo "$t"
@@ -1146,6 +1180,7 @@ parts() (
 # train <arch>/pgo/<part>: its counts are an artifact for the profile job, and stored for a later
 # pipeline's, should this one's fail before it
 train() {
+  local p
   keys
   # no warm caches: a ccache or ThinLTO cache hit would skip the instrumented compiler's run,
   # and the profile would lose its counts
@@ -1165,6 +1200,7 @@ train() {
 # check <arch>/check/<repro|selfcheck>: build llvm again, with the LLVM that built it (repro) or
 # with itself (selfcheck), and compare every file with the stored output's. Nothing is stored
 check() {
+  local c d
   keys
   c=${1##*/}
   fetch "$ARCH/libc" "$ARCH/pgo/profile" "$ARCH/tools/llvm" $(boot)

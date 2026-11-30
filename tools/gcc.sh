@@ -41,8 +41,9 @@ fi
 # object (lld runs their LTO), its main renamed <tool>_main and every other symbol made local, so
 # that no two tools' names clash; the libraries (bfd, opcodes, ...) and the builtin LTO plugin
 # come once, and patches/binutils/multicall.c chooses the tool by its name. About 13 MiB for what
-# was 50 MiB for each target. (lib.sh's build_binutils is unused since.)
+# was 50 MiB for each target.
 build_binutils_mc() {
+  local bu w x id d objs a bt n
   configure_ binutils "$SRC/binutils" $COMMON --prefix="$1" --target=x86_64-linux-cosmo \
     --enable-targets=x86_64-linux-cosmo,aarch64-linux-cosmo --enable-deterministic-archives \
     --enable-plugins --disable-gdb --disable-gdbserver --disable-sim --disable-gprof \
@@ -120,6 +121,7 @@ build_binutils_mc() {
 # is renamed gcc_toplev_main, which multicall.c's main calls. The job fails if the ten names
 # change (a new GCC): multicall.c lists them.
 build_gcc_mc() {
+  local mc_p mc_t g w fe shared shared_objs pids p sizes o ren keep n type size sec m x l d
   mc_p=$1 mc_t=$2  # (set -- below)
   g=$B/gcc-$2/gcc
   w=$B/gcc-$2-mc
@@ -230,6 +232,7 @@ build_gcc_mc() {
 }
 
 build() {
+  local gcc_c gcc_cxx gcc_ld bu_pgo p t tc x profile_cc
   # -O2, after the tool flags' -Os, as for LLVM: a compiler's speed matters more than its size.
   # (GCC's configure would use -O2 itself, but takes CFLAGS and CXXFLAGS in its place)
   gcc_c=$CFLAGS gcc_cxx=$CXXFLAGS gcc_ld=$LDFLAGS

@@ -111,6 +111,7 @@ tracing() (
 
 # is_pe <file>: does an MZ header point to a PE header (an x86_64 slice)?
 is_pe() {
+  local pe
   [ "$(head -c2 "$1")" = MZ ] || return 1
   pe=$(od -An -tu4 -j60 -N4 "$1" | tr -d ' ')
   [ -n "$pe" ] && [ "$(od -An -c -j"$pe" -N4 "$1" | tr -d ' ')" = 'PE\0\0' ]
@@ -129,6 +130,7 @@ check_pe() (
 
 # driver_test <toolchain>: tests/driver.sh, from a toolchain path with a space in it
 driver_test() {
+  local spaced
   log "per-architecture driver test ($ARCH)"
   spaced="${1%/*}/cosmocc driver test"
   rm -rf "$spaced"
@@ -276,6 +278,7 @@ fi
 # merge <arch> <tree>: <arch>'s libc and tool outputs, those of the flavor (LLVM for clang, the
 # GCC jobs for gcc), into <tree>
 merge() {
+  local t
   mkdir -p "$2"
   for t in "$O/$1/libc" "$O/$1"/tools/*; do
     case $flavor:${t##*/} in
@@ -356,6 +359,7 @@ with z:
 
 # fat_or_copy <file>: apelink both slices of an executable, copy anything else
 fat_or_copy() {
+  local x a name
   x=$O/x86_64/merged/$1
   a=$O/aarch64/merged/$1
   mkdir -p "$OUT/${1%/*}"
@@ -377,6 +381,7 @@ fat_or_copy() {
 }
 
 package_fat() {
+  local a d f
   rm -rf "$SYMTABS"
   for a in x86_64 aarch64; do
     rm -rf "$O/$a/merged"
@@ -409,6 +414,7 @@ package_fat() {
 }
 
 package_native() {
+  local target f
   merge "$ARCH" "$OUT"
   # clang builds for both targets. Add the opposite target's link inputs.
   target=$other-linux-cosmo

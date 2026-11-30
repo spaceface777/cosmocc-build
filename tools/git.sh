@@ -7,6 +7,7 @@ USES="git curl cacert"
 NEEDS="deps"
 
 build() {
+  local f
   deps_use
   dep_cacert
 
