@@ -106,6 +106,129 @@ build_binutils_mc() {
   echo "built into ld, ar and nm" >"$1/lib/bfd-plugins/liblto_plugin.so"
 }
 
+# build_gcc_mc <prefix> <target>: GCC's compilers proper, cc1, cc1plus, lto1 and lto-dump, as one
+# program, libexec/gcc/<target>/<version>/cc1, with the other names (lto-dump's bin/<target>-lto-dump)
+# as links to it: about 67 MiB for what were four of 55 to 63, each with all of the backend.
+# GCC's make links none of them (GCC_FRONTEND_LINKER, patches/gcc 0009, a stub): this is the only
+# link of the backend. The program goes in GCC's build directory too, where the self-tests run it
+# and libgcc's configure uses it. As build_binutils_mc makes binutils one program: each front
+# end's own objects (GCC's own lists of them, which a makefile that includes GCC's prints) are
+# linked with ld -r into one object, and the shared code (BACKEND,
+# the libraries, the objects that every front end links) comes once. The shared code takes ten
+# names from a front end, which patches/gcc/multicall.c binds to the chosen one's (by the name
+# that the program runs as); every other front-end name is made local. GCC's main, in main.o,
+# is renamed gcc_toplev_main, which multicall.c's main calls. The job fails if the ten names
+# change (a new GCC): multicall.c lists them.
+build_gcc_mc() {
+  mc_p=$1 mc_t=$2  # (set -- below)
+  g=$B/gcc-$2/gcc
+  w=$B/gcc-$2-mc
+  rm -rf "$w"
+  mkdir -p "$w"
+  printf '%s\n' 'include Makefile' 'mc-lists:' \
+    '	@echo "cc1 $(C_OBJS) cc1-checksum.o"' \
+    '	@echo "cc1plus $(CXX_OBJS) cc1plus-checksum.o"' \
+    '	@echo "lto1 $(LTO_OBJS)"' \
+    '	@echo "lto_dump $(LTO_DUMP_OBJS)"' \
+    '	@echo "shared $(BACKEND) $(CODYLIB) $(BACKENDLIBS) $(LIBS)"' \
+    '	@echo "link $(LINKER) $(ALL_LINKERFLAGS) $(LDFLAGS)"' >"$w/lists.mk"  # (LLINKER: the stub)
+  (cd "$g" && make -s -f "$w/lists.mk" mc-lists) >"$w/lists"
+  mc_list() { sed -n "s/^$1 //p" "$w/lists" | tr ' ' '\n' | sed '/^$/d'; }
+  for fe in cc1 cc1plus lto1 lto_dump; do
+    mc_list $fe | LC_ALL=C sort -u >"$w/$fe.list"
+  done
+  LC_ALL=C comm -12 "$w/cc1.list" "$w/cc1plus.list" | LC_ALL=C comm -12 - "$w/lto1.list" |
+    LC_ALL=C comm -12 - "$w/lto_dump.list" >"$w/common"
+  shared="$(mc_list shared | grep -vx main.o | tr '\n' ' ') $(tr '\n' ' ' <"$w/common")"
+  shared_objs=$(printf '%s\n' $shared | grep -E '[.][oa]$')
+
+  # the names that the shared code takes from elsewhere
+  (cd "$g" && "$SEED/bin/llvm-nm" -u --no-sort $shared_objs) |
+    awk 'NF >= 2 && ($(NF-1) == "U" || $(NF-1) == "w" || $(NF-1) == "v") { print $NF }' |
+    LC_ALL=C sort -u >"$w/undef"
+  (cd "$g" && "$SEED/bin/llvm-nm" -g --defined-only --no-sort $shared_objs) |
+    awk 'NF == 3 { print $3 }' | LC_ALL=C sort -u >"$w/def"
+  LC_ALL=C comm -23 "$w/undef" "$w/def" >"$w/wanted"
+  # multicall.c's (MC_DATA, MC_FUNCS)
+  printf '%s\n' lang_hooks gt_ggc_rtab gt_ggc_deletable_rtab gt_pch_scalar_rtab \
+    _Z7convertP9tree_nodeS0_ _Z15gt_clear_cachesv _Z24gt_ggc_mx_lang_tree_nodePv \
+    _Z24gt_pch_nx_lang_tree_nodePv _Z27gt_ggc_mx_language_functionPv \
+    _Z27gt_pch_nx_language_functionPv | LC_ALL=C sort >"$w/expected"
+
+  # each front end's LTO, all at once (lto1's and lto-dump's have few modules)
+  pids=
+  for fe in cc1 cc1plus lto1 lto_dump; do
+    (cd "$g" && "$SEED/bin/ld.lld" -r -o "$w/$fe.o" $(LC_ALL=C comm -23 "$w/$fe.list" "$w/common")) &
+    pids="$pids $!"
+  done
+  for p in $pids; do
+    wait "$p"
+  done
+  sizes=
+  for fe in cc1 cc1plus lto1 lto_dump; do
+    o=$w/$fe.o
+    [ -s "$o" ] || { echo "gcc.sh: no $o" >&2; exit 1; }
+    "$SEED/bin/llvm-nm" -g --defined-only -S "$o" | awk 'NF == 4 { print $4, $3, $2 }' |
+      LC_ALL=C sort -k1,1 >"$w/$fe.syms"
+    LC_ALL=C join "$w/$fe.syms" "$w/wanted" >"$w/$fe.iface"
+    if ! cut -d' ' -f1 "$w/$fe.iface" | cmp -s - "$w/expected"; then
+      echo "gcc.sh: $fe's names for the shared code are not multicall.c's:" >&2
+      cut -d' ' -f1 "$w/$fe.iface" | diff "$w/expected" - >&2 || :
+      exit 1
+    fi
+    "$SEED/bin/llvm-readelf" -SW "$o" |
+      sed -n 's/^ *\[ *\([0-9][0-9]*\)\] *\([^ ]*\).*/\1 \2/p' >"$w/$fe.secs"
+    "$SEED/bin/llvm-readelf" -sW "$o" | awk 'NF >= 8 { print $8, $7, $2 }' >"$w/$fe.where"
+    ren= keep=
+    while read -r n type size; do
+      keep="$keep --keep-global-symbol=${fe}_$n"
+      case $type in
+        T|t) ren="$ren --redefine-sym $n=${fe}_$n" ;;
+        *)
+          # data: the definition weak, under the name too (multicall.c's copy is the strong one)
+          set -- $(awk -v n="$n" '$1 == n && $2 ~ /^[0-9]+$/ { print $2, $3 }' "$w/$fe.where")
+          sec=$(awk -v i="$1" '$1 == i { print $2 }' "$w/$fe.secs")
+          [ "$(awk -v s="$sec" '$2 == s' "$w/$fe.secs" | wc -l)" -eq 1 ] || {
+            echo "gcc.sh: $fe's $n is in $sec, which is no one section" >&2
+            exit 1
+          }
+          ren="$ren --weaken-symbol=$n --add-symbol=${fe}_$n=$sec:0x$2,global,object"
+          keep="$keep --keep-global-symbol=$n"
+          sizes="$sizes -DMC_SIZE_${fe}_$n=$((0x$size))"
+          ;;
+      esac
+    done <"$w/$fe.iface"
+    "$SEED/bin/llvm-objcopy" $ren "$o"
+    "$SEED/bin/llvm-objcopy" $keep "$o"
+  done
+  for n in lang_hooks gt_ggc_rtab gt_ggc_deletable_rtab gt_pch_scalar_rtab; do
+    m=0
+    for fe in cc1 cc1plus lto1 lto_dump; do
+      x=$(awk -v n="$n" '$1 == n { print $3 }' "$w/$fe.iface")
+      [ $((0x$x)) -le "$m" ] || m=$((0x$x))
+    done
+    sizes="$sizes -DMC_SIZE_$n=$m"
+  done
+  "$SEED/bin/ld.lld" -r -o "$w/main.o" "$g/main.o"
+  "$SEED/bin/llvm-objcopy" --redefine-sym main=gcc_toplev_main "$w/main.o"
+  $CC $CFLAGS $sizes -c -o "$w/multicall.o" "$ROOT/patches/gcc/multicall.c"
+  (cd "$g" && $(sed -n 's/^link //p' "$w/lists") -o "$w/cc1" "$w/multicall.o" "$w/main.o" \
+    "$w/cc1.o" "$w/cc1plus.o" "$w/lto1.o" "$w/lto_dump.o" $shared)
+  [ "$(head -c2 "$w/cc1")" != '#!' ] || { echo "gcc.sh: the multicall link wrote a stub" >&2; exit 1; }
+
+  l=libexec/gcc/$mc_t/$(cat "$SRC/gcc/gcc/BASE-VER")
+  for d in "$g" "$mc_p/$l"; do
+    rm -f "$d/cc1" "$d/cc1plus" "$d/lto1"
+    cp "$w/cc1" "$d/cc1"
+    ln -s cc1 "$d/cc1plus"
+    ln -s cc1 "$d/lto1"
+  done
+  rm -f "$g/lto-dump" "$mc_p/bin/$mc_t-lto-dump"
+  ln -s cc1 "$g/lto-dump"
+  ln -s "../$l/cc1" "$mc_p/bin/$mc_t-lto-dump"
+  (cd "$g" && make selftest-c selftest-c++ selftest-lto)  # (0009 left them to this)
+}
+
 build() {
   # -O2, after the tool flags' -Os, as for LLVM: a compiler's speed matters more than its size.
   # (GCC's configure would use -O2 itself, but takes CFLAGS and CXXFLAGS in its place)
@@ -126,8 +249,28 @@ build() {
   t=${T#gcc-}-linux-cosmo
   build_binutils_mc "$P"
   export CFLAGS="$gcc_c -O2 $GCC_PGO" CXXFLAGS="$gcc_cxx -O2 $GCC_PGO" LDFLAGS="$gcc_ld $GCC_PGO"
+  # the front ends: one program (build_gcc_mc), so GCC's make only writes stubs for them
+  # (patches/gcc 0009), which fail if run (a stub's file is new, as make may write it again).
+  # The variable is the environment's, for every make below: the top-level make passes on no
+  # command-line variable, and makes all of gcc again before libgcc (build_libgcov). The
+  # instrumented compiler, which only trains, stays separate programs.
+  if [ -z "${GCC_PGO_GENERATE:-}" ]; then
+    cat >"$B/gcc-frontend-stub.sh" <<'STUB'
+#!/bin/sh
+# GCC's link of a front end (GCC_FRONTEND_LINKER): only its file, as tools/gcc.sh links them
+while [ $# -gt 0 ]; do
+  [ "$1" != -o ] || o=$2
+  shift
+done
+rm -f "$o"
+printf '#!/bin/sh\necho "%s: not linked (tools/gcc.sh, build_gcc_mc)" >&2\nexit 1\n' "${o##*/}" >"$o"
+chmod +x "$o"
+STUB
+    export GCC_FRONTEND_LINKER="sh $B/gcc-frontend-stub.sh"
+  fi
   build_gcc "$P" "$t"
   [ -x "$P/bin/$t-gcc" ] || { echo "gcc.sh: no $t-gcc in $P/bin" >&2; exit 1; }
+  [ -n "${GCC_PGO_GENERATE:-}" ] || build_gcc_mc "$P" "$t"
   export CFLAGS="$gcc_c" CXXFLAGS="$gcc_cxx" LDFLAGS="$gcc_ld"  # libgcov: GCC's own, no PGO
 
   # GCC's profiling runtime (-fprofile-generate), compiled by this GCC with this pipeline's libc

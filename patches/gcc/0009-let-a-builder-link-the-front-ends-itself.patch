@@ -1,0 +1,29 @@
+Subject: Let a builder link the front ends itself
+
+GCC links each front end (cc1, cc1plus, lto1) with all of the backend.
+A builder that links them otherwise, as one program, does that link
+again, so the front ends' own links, each a full LTO link of the
+backend, which link serialization runs one after another, are wasted
+time. GCC_FRONTEND_LINKER, from the environment, takes LLINKER's place
+for them: tools/gcc.sh gives a stub that only writes their files. As
+the self-tests run the front ends, they are left out of the build then,
+for the builder to run (s-selftest-<language>) once it has put the
+front ends in place.
+
+--- a/gcc/Makefile.in
++++ b/gcc/Makefile.in
+@@ -2324,6 +2324,14 @@
+ # s-selftest-<LANG>.  Otherwise, they should define it as empty.
+ 
+ SELFTEST_TARGETS = @selftest_languages@
++# GCC_FRONTEND_LINKER (from the environment): links the front ends (cc1, cc1plus, lto1, ...) in
++# LLINKER's place, for a builder that links them itself, as one program say, with a stub that
++# only writes their files. The self-tests, which run the front ends, are then the builder's to
++# run (s-selftest-<language>) once it has put them in place.
++ifneq ($(GCC_FRONTEND_LINKER),)
++LLINKER = $(GCC_FRONTEND_LINKER)
++SELFTEST_TARGETS =
++endif
+ selftest: $(SELFTEST_TARGETS)
+ 
+ # Recompile all the language-independent object files.

@@ -117,6 +117,17 @@ the latest two releases.
 
 ## Packaging and loaders
 
+GCC's programs are multicall programs, as BSD's crunchgen makes them (`tools/gcc.sh`). The
+name that a program runs as selects the tool:
+- `bin/cosmo-binutils` holds binutils for both targets: about 13 MiB, against 50 MiB for
+  each target as separate programs. The name or the `<target>/bin` directory selects the
+  target. `patches/binutils/multicall.c` dispatches.
+- `libexec/gcc/<target>/<version>/cc1` holds `cc1`, `cc1plus`, `lto1` and `lto-dump`: about
+  67 MiB, against 235 MiB. The backend links once, and GCC's make links no front end
+  (`patches/gcc/0009`). `patches/gcc/multicall.c` binds the ten names that the backend takes
+  from a front end. If a new GCC changes those names, the job fails. Update the lists in
+  `multicall.c` and `build_gcc_mc`.
+
 The release stores program zip assets without DEFLATE so xz can compress the whole archive
 together. The default runtime libraries keep uncompressed debug information.
 Executables retain symbols for backtraces and tracing. `-mdbg` uses the default libraries
