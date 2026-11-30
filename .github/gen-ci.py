@@ -57,14 +57,19 @@ CHAIN = [('libc', None, 'build', 300), ('boot', 'libc', 'build', 300),
          ('instr', 'boot', 'build', 300), ('train', 'instr', 'train', 300),
          ('profile', 'train', 'build', 300), ('llvm', 'profile', 'build', 360),
          ('tools', 'llvm', 'build', 300), ('check', 'llvm', 'check', 360),
-         ('gcc', 'libc', 'build', 300),  # GCC: the seed's clang compiles it, beside LLVM
+         # GCC: the seed's clang compiles it, beside LLVM, with the profiles that each target's
+         # own architecture trains (pgo-gcc.sh)
+         ('gccinstr', 'libc', 'build', 300), ('gcctrain', 'gccinstr', 'build', 300),
+         ('gcc', 'gcctrain', 'build', 300),
          ('deps', 'libc', 'build', 120)]  # the tools' shared libraries: the same
 ARCHS = ['amd64', 'arm64']
 # the stages whose jobs keep warm caches (ci.sh warm-put): their compiles' ccache and ThinLTO cache.
 # Not the training's, whose every compile and link must run the instrumented compiler
-WARM = ('libc', 'gcc', 'deps', 'instr', 'llvm', 'tools')
+WARM = ('libc', 'gccinstr', 'gcc', 'deps', 'instr', 'llvm', 'tools')
 # the stages that also need others than the one before them in CHAIN: the deps job's libraries
 EXTRA_NEEDS = {'tools': ['deps']}
+# and the other architecture's: its GCC profile, for its target
+CROSS_NEEDS = {'gcc': ['gcctrain']}
 OTHER = {'amd64': 'arm64', 'arm64': 'amd64'}
 
 jobs = []  # (id, needs, command, timeout, extra env lines)
@@ -77,6 +82,7 @@ for a in ARCHS:
         if s == 'train':
             env.append('SUITE_AUTH: ${{ secrets.SUITE_AUTH }}')
         needs = ([f'{after}_{a}'] if after else []) + [f'{n}_{a}' for n in EXTRA_NEEDS.get(s, [])]
+        needs += [f'{n}_{OTHER[a]}' for n in CROSS_NEEDS.get(s, [])]
         jobs.append((f'{s}_{a}', needs, cmd, t, env))
 # each runner's packages: its tools and GCCs (gcc_<arch>, beside the LLVM chain), and the other's
 # libc; the fat ones, everything. A matrix of the flavors (full, gcc, clang), one runner each

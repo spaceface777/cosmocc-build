@@ -70,6 +70,12 @@ Use the same LLVM source path for training and the optimized build. Train each a
 separately. CI stores the training parts and merges them with `llvm-profdata`.
 Bump `PROFILE_REV` in `pgo.sh` to retrain with the same inputs.
 
+GCC also has an IR profile from the seed's Clang. `pgo-gcc.sh` trains the GCC for each target
+on that target's own architecture: the instrumented GCC builds C and C++ projects through the
+GCC driver, so configure scripts can run their test programs. Both architectures' builds of
+that GCC use the profile. Its key covers GCC's sources and recipe, the workload, the driver,
+and the seed, but not `lib.sh`. Bump `PROFILE_REV` in `pgo-gcc.sh` to retrain it.
+
 ## CI and releases
 
 CI runs on GitHub's hosted runners: `.github/workflows/ci.yml` runs `ci.sh` through
