@@ -2,20 +2,29 @@
 # Install the cosmocc bundle for this user (Linux with glibc, or macOS):
 #
 #   curl -fsSL <release>/install.sh | sh
+#   curl -fsSL <release>/install.sh | COSMOCC_FLAVOR=clang sh
 #   curl -fsSL <release>/install.sh | sh -s -- --dir DIR --version VERSION
 #   sh install.sh --archive cosmocc.tar.xz
+#
+# It installs the native archive for this machine's CPU, cosmocc[-FLAVOR]-amd64.tar.xz or
+# -arm64.tar.xz: the tools for this CPU, and the libraries for both compiler targets. (On a Mac
+# with Apple silicon, arm64's, also from a shell that runs under Rosetta.)
 #
 # Options:
 #   --dir DIR          where to install (default: ~/.local/share/cosmocc)
 #   --version VERSION  a release such as 2026.11.16-39 (default: the latest)
 #   --flavor FLAVOR    full (the default: GCC, which cosmocc runs, and clang, with -mclang), gcc
-#                      or clang
-#   --archive FILE     install this cosmocc.tar.xz instead of downloading one
+#                      or clang; or set COSMOCC_FLAVOR
+#   --fat              the fat archive, cosmocc[-FLAVOR].tar.xz, with the tools for both CPUs
+#                      (for an installation that machines of either CPU share); or set
+#                      COSMOCC_FAT=1
+#   --archive FILE     install this archive instead of downloading one
 #   --bsdtar FILE      unpack with this bsdtar (the release's asset) instead of the system's
 #                      tar, which needs xz 5.4 or later for the archive
 #   --no-home-loader   do not install the APE loader as ~/.ape-<version>
 #   --force            replace files at alias locations that the installer did not make
-# Environment, all optional: COSMOCC_URL (where releases' assets are, by version),
+# A variable before curl reaches curl, not sh: set COSMOCC_FLAVOR and COSMOCC_FAT for sh, after
+# the pipe. Environment, all optional: COSMOCC_URL (where releases' assets are, by version),
 # COSMOCC_API (the repository's GitHub API), and COSMOCC_TOKEN (a GitHub token, sent as a
 # bearer token, for a private mirror). By default it downloads anonymously from the public
 # repository.
@@ -27,7 +36,7 @@ set -eu
 api=${COSMOCC_API:-https://api.github.com/repos/spaceface777/cosmocc-build}
 url=${COSMOCC_URL:-https://github.com/spaceface777/cosmocc-build/releases/download}
 dir=${HOME:?}/.local/share/cosmocc
-version='' archive='' bsdtar='' opts='' flavor=full
+version='' archive='' bsdtar='' opts='' flavor=${COSMOCC_FLAVOR:-full} fat=${COSMOCC_FAT:-0}
 
 die() {
   echo "install.sh: $*" >&2
@@ -39,6 +48,7 @@ while [ $# -gt 0 ]; do
     --dir) dir=${2:?--dir needs a directory}; shift ;;
     --version) version=${2:?--version needs a version}; shift ;;
     --flavor) flavor=${2:?--flavor needs full, gcc or clang}; shift ;;
+    --fat) fat=1 ;;
     --archive) archive=${2:?--archive needs a file}; shift ;;
     --bsdtar) bsdtar=${2:?--bsdtar needs a file}; shift ;;
     --no-home-loader|--force) opts="$opts $1" ;;
@@ -47,9 +57,14 @@ while [ $# -gt 0 ]; do
   shift
 done
 case $flavor in
-  full) name=cosmocc.tar.xz ;;
-  gcc|clang) name=cosmocc-$flavor.tar.xz ;;
-  *) die "--flavor: full, gcc or clang, not $flavor" ;;
+  full) name=cosmocc ;;
+  gcc|clang) name=cosmocc-$flavor ;;
+  *) die "--flavor or COSMOCC_FLAVOR: full, gcc or clang, not $flavor" ;;
+esac
+case $fat in
+  0|'') ;;
+  1) fat=1 ;;
+  *) die "COSMOCC_FAT: 1 or 0, not $fat" ;;
 esac
 
 # Supported hosts: Linux with glibc, and macOS. musl's execvp() does not retry a file that the
@@ -73,6 +88,16 @@ case $os in
     ;;
   MINGW*|MSYS*|CYGWIN*) die "on Windows, run install.ps1 in PowerShell" ;;
   *) die "unsupported system: $os" ;;
+esac
+# the CPU's archive: under Rosetta, uname -m says x86_64 on Apple silicon too
+cpu=$arch
+if [ "$os" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
+  cpu=aarch64
+fi
+case $fat:$cpu in
+  1:*) name=$name.tar.xz ;;
+  *:x86_64) name=$name-amd64.tar.xz ;;
+  *:aarch64) name=$name-arm64.tar.xz ;;
 esac
 
 fetch() {  # fetch <url> <file>
@@ -106,7 +131,7 @@ if [ -z "$archive" ]; then
     [ -n "$version" ] || die "cannot find the latest release"
   fi
   archive=$new/$name
-  echo "Downloading cosmocc $version ($flavor)"
+  echo "Downloading cosmocc $version: $name"
   fetch "$url/$version/$name" "$archive"
 fi
 

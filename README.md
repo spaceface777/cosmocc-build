@@ -39,6 +39,18 @@ On Windows, install into `%LOCALAPPDATA%\cosmocc` from PowerShell:
 irm https://github.com/spaceface777/cosmocc-build/releases/latest/download/install.ps1 | iex
 ```
 
+The installers download the native archive for the machine's CPU. On Windows, this is always
+the amd64 archive, which Windows on ARM runs as x64 programs. To choose a flavor, or the fat
+archive for an installation that machines of both CPUs share, set the variables for the
+shell that runs the installer, after the pipe:
+
+```sh
+curl -fsSL .../install.sh | COSMOCC_FLAVOR=clang sh    # cosmocc-clang-<cpu>.tar.xz
+curl -fsSL .../install.sh | COSMOCC_FAT=1 sh           # cosmocc.tar.xz
+```
+
+On Windows, set `$env:COSMOCC_FLAVOR` and `$env:COSMOCC_FAT` before you run `install.ps1`.
+
 | Shell | Activate | Deactivate |
 |---|---|---|
 | bash, zsh, ksh93 | `. DIR/activate` | `cosmocc_deactivate` |
@@ -73,8 +85,8 @@ file selects the bundle's default compiler for the host's architecture and names
 Other CMake versions can use it with `--toolchain`. To build for the host instead, set `CC`
 and `CXX`, or pass `-DCMAKE_TOOLCHAIN_FILE=`.
 
-The Unix installer accepts `--dir`, `--version`, `--flavor` (`full`, `gcc` or `clang`), and
-`--archive`. On Windows, set `$env:COSMOCC_FLAVOR` before you run `install.ps1`. If the system's tar
+The Unix installer also accepts `--dir`, `--version`, `--flavor` (`full`, `gcc` or `clang`),
+`--fat`, and `--archive`. If the system's tar
 cannot unpack the release, the installer can download the release's `bsdtar`.
 For an offline install, supply it with `--bsdtar FILE`.
 

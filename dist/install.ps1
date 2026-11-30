@@ -2,12 +2,17 @@
 #
 #   irm <release>/install.ps1 | iex
 #
+# It installs the native archive, cosmocc[-FLAVOR]-amd64.tar.xz: the x86-64 tools, and the
+# libraries for both compiler targets. Windows on ARM runs them too, as x64 programs: the arm64
+# native archives have no Windows support yet.
+#
 # irm | iex passes no arguments. Set these variables first to change the defaults:
 #   $env:COSMOCC_DIR      where to install (default: %LOCALAPPDATA%\cosmocc)
 #   $env:COSMOCC_VERSION  a release such as 2026.11.16-39 (default: the latest)
 #   $env:COSMOCC_FLAVOR   full (the default: GCC, which cosmocc runs, and clang, with -mclang),
 #                         gcc or clang
-#   $env:COSMOCC_ARCHIVE  install this cosmocc.tar.xz instead of downloading one
+#   $env:COSMOCC_FAT      1: the fat archive, cosmocc[-FLAVOR].tar.xz, with the tools for both CPUs
+#   $env:COSMOCC_ARCHIVE  install this archive instead of downloading one
 #   $env:COSMOCC_BSDTAR   use this bsdtar.exe instead of downloading the release's
 #   $env:COSMOCC_FORCE    1: replace files at alias locations that the installer did not make
 #   $env:COSMOCC_URL, $env:COSMOCC_API, $env:COSMOCC_TOKEN (optional, as for install.sh;
@@ -32,11 +37,14 @@ if ($env:COSMOCC_TOKEN) { $headers['Authorization'] = "Bearer $env:COSMOCC_TOKEN
 $force = $env:COSMOCC_FORCE -eq '1'
 $flavor = if ($env:COSMOCC_FLAVOR) { $env:COSMOCC_FLAVOR } else { 'full' }
 $name = switch ($flavor) {
-    'full' { 'cosmocc.tar.xz' }
-    'gcc' { 'cosmocc-gcc.tar.xz' }
-    'clang' { 'cosmocc-clang.tar.xz' }
+    'full' { 'cosmocc' }
+    'gcc' { 'cosmocc-gcc' }
+    'clang' { 'cosmocc-clang' }
     default { Fail "COSMOCC_FLAVOR: full, gcc or clang, not $flavor" }
 }
+if ($env:COSMOCC_FAT -eq '1') { $name = "$name.tar.xz" }
+elseif (-not $env:COSMOCC_FAT -or $env:COSMOCC_FAT -eq '0') { $name = "$name-amd64.tar.xz" }
+else { Fail "COSMOCC_FAT: 1 or 0, not $env:COSMOCC_FAT" }
 
 function Fetch($from, $to) {
     Invoke-WebRequest -UseBasicParsing -Headers $headers -Uri $from -OutFile $to
@@ -59,7 +67,7 @@ try {
             $version = (Invoke-RestMethod -Headers $headers -Uri "$api/releases/latest").tag_name
         }
         $archive = Join-Path $new $name
-        Write-Host "Downloading cosmocc $version ($flavor)"
+        Write-Host "Downloading cosmocc ${version}: $name"
         Fetch "$url/$version/$name" $archive
     }
 
