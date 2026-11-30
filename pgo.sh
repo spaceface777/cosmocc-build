@@ -34,7 +34,7 @@ PROFILE_REV=1
 
 # The training suite: the workload that weights the profile, so part of what the profile means
 SUITE_URL=https://gitlab.tue.nl/20223853/quercus-train-suite.git
-SUITE_COMMIT=abbbccdeadddebbeecbf6b26b9dd0a8975bc9c8a
+SUITE_COMMIT=cdaafebfebcedeadfdcb909cdc2f826f13128294
 SUITE_PARTS="sim simlto world simnolto pico picolto pgo"
 # The tool jobs of workload 1: all but llvm, which is too slow instrumented to build whole
 PGO_TOOLS="cmake git python coreutils bsdtar ccache findutils bash diffutils grep sed patch gzip
