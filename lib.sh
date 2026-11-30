@@ -28,6 +28,11 @@ case $ARCH in
   x86_64) TOOLFLAGS="-Os -fpatchable-function-entry=18,16 $GZFLAGS" ;;
   *) TOOLFLAGS="-Os -fpatchable-function-entry=7,6 $GZFLAGS" ;;
 esac
+# The tools whose speed shows, built with -O2 after -Os: compression and hashing (xz, gzip, bsdtar,
+# git, ccache), regular expressions (grep, sed, gawk), an interpreter (python) and the build
+# tools' parsing (ninja, cmake, make). The others wait on system calls and other processes more
+# than on themselves, and stay small. (llvm.sh and gcc.sh optimize their compilers themselves.)
+SPEED_TOOLS="xz gzip bsdtar git ccache grep sed gawk python ninja cmake make"
 
 # make -s: CI logs are capped at 4 MB, so show warnings, errors and progress, not every command
 export LC_ALL=C SOURCE_DATE_EPOCH=0 MAKEINFO=true
@@ -543,11 +548,13 @@ tool() {
   fi
 
   toolchain "$SEED"
+  tool_flags=$TOOLFLAGS
+  case " $SPEED_TOOLS " in *" $T "*) tool_flags="$tool_flags -O2" ;; esac
   # cosmo's errno, signal, poll, ... constants are variables, so C++'s brace initializers narrow
   # them (`pollfd pfd = { fd, POLLIN | POLLPRI, 0 }`, int to int16_t): GCC warns, clang refuses
-  export CFLAGS="$TOOLFLAGS $LTO" CXXFLAGS="$TOOLFLAGS $LTO -Wno-c++11-narrowing"
+  export CFLAGS="$tool_flags $LTO" CXXFLAGS="$tool_flags $LTO -Wno-c++11-narrowing"
   # lld's ThinLTO cache would keep up to 75% of the free disk: cap it
-  export LDFLAGS="$TOOLFLAGS $LTO -L$D/lib${WARM:+ -Wl,--thinlto-cache-dir=$WARM/thinlto \
+  export LDFLAGS="$tool_flags $LTO -L$D/lib${WARM:+ -Wl,--thinlto-cache-dir=$WARM/thinlto \
 -Wl,--thinlto-cache-policy=cache_size_bytes=3g}"
   export CPPFLAGS="-I$D/include" PKG_CONFIG_PATH="$D/lib/pkgconfig" PKG_CONFIG_LIBDIR="$D/lib/pkgconfig"
 
