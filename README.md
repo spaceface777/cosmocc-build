@@ -1,6 +1,7 @@
 # cosmocc-build
 
-Builds a Cosmopolitan toolchain with Clang, lld, libc++, and the Cosmopolitan C library.
+Builds a Cosmopolitan toolchain with GCC and binutils, Clang and lld, libc++, and the
+Cosmopolitan C library.
 The release includes CMake, Ninja, Make, Git, Python with West, and a POSIX userland.
 See [sources.txt](sources.txt) for the exact source versions and checksums.
 
@@ -12,9 +13,17 @@ See [sources.txt](sources.txt) for the exact source versions and checksums.
 
 On Windows, the toolchain and the programs it builds need Windows 10 version 1803 or later.
 
+Each release has three flavors, each as a fat archive and two native archives:
+
+| Flavor | Compilers | Fat | Native |
+|---|---|---|---|
+| full | GCC (the default) and Clang | `cosmocc.tar.xz` | `cosmocc-amd64.tar.xz`, `cosmocc-arm64.tar.xz` |
+| gcc | GCC | `cosmocc-gcc.tar.xz` | `cosmocc-gcc-amd64.tar.xz`, `cosmocc-gcc-arm64.tar.xz` |
+| clang | Clang | `cosmocc-clang.tar.xz` | `cosmocc-clang-amd64.tar.xz`, `cosmocc-clang-arm64.tar.xz` |
+
 The fat archive contains executables for both architectures. Each native archive contains
-the tools for one architecture and the libraries for both compiler targets. The toolchain
-also provides C runtimes for the Raspberry Pi Pico and Pico 2.
+the tools for one architecture and the libraries for both compiler targets. The full and clang
+flavors also provide C runtimes for the Raspberry Pi Pico and Pico 2.
 
 ## Install and use
 
@@ -50,17 +59,22 @@ cosmocc -o hello.com hello.c
 
 `cosmocc` and `cosmoc++` link fat Actually Portable Executables (APEs). For one
 architecture, use `x86_64-unknown-cosmo-cc` or `aarch64-unknown-cosmo-cc`. Use the
-corresponding `-c++` command for C++. On Windows, use the `.exe` alias for a
+corresponding `-c++` command for C++. These commands use GCC where the flavor has it. Pass
+`-mclang` to use Clang instead, or run `x86_64-unknown-cosmo-clang` and
+`aarch64-unknown-cosmo-clang` (`-clang++` for C++). In the clang flavor, every command uses
+Clang. On Windows, use the `.exe` alias for a
 per-architecture compiler, or run the fat driver from the bundle's `sh`.
 On Unix, use `#!/usr/bin/env COMMAND` to invoke an APE from a script's shebang.
 
 The bundle's CMake builds APEs by default. For a new build directory that names no toolchain
 file, compiler (`CC`, `CXX`) or target system, it uses `share/cosmocc/toolchain.cmake`. That
-file selects the bundle's clang for the host's architecture and names executables `*.exe`.
+file selects the bundle's default compiler for the host's architecture and names executables
+`*.exe`.
 Other CMake versions can use it with `--toolchain`. To build for the host instead, set `CC`
 and `CXX`, or pass `-DCMAKE_TOOLCHAIN_FILE=`.
 
-The Unix installer accepts `--dir`, `--version`, and `--archive`. If the system's tar
+The Unix installer accepts `--dir`, `--version`, `--flavor` (`full`, `gcc` or `clang`), and
+`--archive`. On Windows, set `$env:COSMOCC_FLAVOR` before you run `install.ps1`. If the system's tar
 cannot unpack the release, the installer can download the release's `bsdtar`.
 For an offline install, supply it with `--bsdtar FILE`.
 
@@ -74,17 +88,19 @@ Run these commands from the repository root:
 ./libc.sh
 ./pgo.sh train
 ./tools/NAME.sh
-./package.sh --native
+./package.sh --flavor full --native
 ```
 
 `libc.sh` builds the runtime and APE tools with GCC from cosmocc 4.0.2. `pgo.sh train`
 trains the native LLVM profile and builds LLVM with the pinned seed release's Clang.
-Repeat the tool step for each recipe in `tools/` except `llvm.sh`. Run `./tools/llvm.sh`
+Repeat the tool step for each recipe in `tools/` except `llvm.sh`, including `gcc-x86_64.sh`
+and `gcc-aarch64.sh`, which build GCC for each target. Run `./tools/llvm.sh`
 to rebuild LLVM from an existing profile.
 
 The scripts use `o/` by default. Set `O` for a different output directory and `J` for
 parallelism. A native package needs its host's tools and both architectures' libc outputs.
-Run `./package.sh` with both complete builds to create `cosmocc.tar.xz`.
+Run `./package.sh` with both complete builds to create `cosmocc.tar.xz`. `--flavor gcc` or
+`--flavor clang` creates the flavor with one compiler.
 
 ## Repository layout
 

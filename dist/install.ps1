@@ -5,6 +5,8 @@
 # irm | iex passes no arguments. Set these variables first to change the defaults:
 #   $env:COSMOCC_DIR      where to install (default: %LOCALAPPDATA%\cosmocc)
 #   $env:COSMOCC_VERSION  a release such as 2026.11.16-39 (default: the latest)
+#   $env:COSMOCC_FLAVOR   full (the default: GCC, which cosmocc runs, and clang, with -mclang),
+#                         gcc or clang
 #   $env:COSMOCC_ARCHIVE  install this cosmocc.tar.xz instead of downloading one
 #   $env:COSMOCC_BSDTAR   use this bsdtar.exe instead of downloading the release's
 #   $env:COSMOCC_FORCE    1: replace files at alias locations that the installer did not make
@@ -28,6 +30,13 @@ $dir = [IO.Path]::GetFullPath($dir).TrimEnd('\')
 $headers = @{}
 if ($env:COSMOCC_TOKEN) { $headers['Authorization'] = "Bearer $env:COSMOCC_TOKEN" }
 $force = $env:COSMOCC_FORCE -eq '1'
+$flavor = if ($env:COSMOCC_FLAVOR) { $env:COSMOCC_FLAVOR } else { 'full' }
+$name = switch ($flavor) {
+    'full' { 'cosmocc.tar.xz' }
+    'gcc' { 'cosmocc-gcc.tar.xz' }
+    'clang' { 'cosmocc-clang.tar.xz' }
+    default { Fail "COSMOCC_FLAVOR: full, gcc or clang, not $flavor" }
+}
 
 function Fetch($from, $to) {
     Invoke-WebRequest -UseBasicParsing -Headers $headers -Uri $from -OutFile $to
@@ -49,9 +58,9 @@ try {
         if (-not $version) {
             $version = (Invoke-RestMethod -Headers $headers -Uri "$api/releases/latest").tag_name
         }
-        $archive = Join-Path $new 'cosmocc.tar.xz'
-        Write-Host "Downloading cosmocc $version"
-        Fetch "$url/$version/cosmocc.tar.xz" $archive
+        $archive = Join-Path $new $name
+        Write-Host "Downloading cosmocc $version ($flavor)"
+        Fetch "$url/$version/$name" $archive
     }
 
     # The release's bsdtar unpacks the archive, with its xz ARM64 filter, on every Windows.

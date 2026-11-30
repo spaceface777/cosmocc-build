@@ -473,7 +473,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   package_amd64:
-    needs: [plan, tools_amd64, check_amd64, libc_arm64]
+    needs: [plan, tools_amd64, gcc_amd64, check_amd64, libc_arm64]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.package_amd64 != '[]' }}
     strategy:
       fail-fast: false
@@ -490,7 +490,7 @@ jobs:
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
 
   package_arm64:
-    needs: [plan, tools_arm64, check_arm64, libc_amd64]
+    needs: [plan, tools_arm64, gcc_arm64, check_arm64, libc_amd64]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.package_arm64 != '[]' }}
     strategy:
       fail-fast: false
@@ -507,7 +507,7 @@ jobs:
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
 
   package_fat:
-    needs: [plan, tools_amd64, check_amd64, tools_arm64, check_arm64]
+    needs: [plan, tools_amd64, gcc_amd64, check_amd64, tools_arm64, gcc_arm64, check_arm64]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.package_fat != '[]' }}
     strategy:
       fail-fast: false

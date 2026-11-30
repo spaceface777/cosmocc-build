@@ -21,8 +21,9 @@
 #                                     boot-amd64: it builds llvm-instr and llvm instead of the seed
 #   <arch>/check/<check>              with FORCE=llvm or selfcheck, llvm built again and compared,
 #                                     in job check-amd64: [<check>]: not stored
-#   pkg/amd64, pkg/arm64, pkg/fat     package.sh --native on each runner, and package.sh, in
-#                                     jobs package-amd64, package-arm64 and package-fat
+#   pkg/<flavor>-<amd64|arm64|fat>    package.sh --flavor <flavor> [--native]: each flavor (full,
+#                                     both compilers; gcc; clang) natively on each runner, and fat,
+#                                     in jobs package-<flavor>-<variant>
 #   release                           the tag of the release that has these packages' files
 # The training jobs run only when the profile's key isn't stored, and only for the parts that
 # aren't stored: a pipeline that failed in the training trains only what it lacked.
@@ -58,8 +59,23 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 # Each runner takes 4 jobs at a time, in this order (LPT-scheduled), once its libc job is done.
 TOOLS="llvm deps gcc-x86_64 gcc-aarch64 cmake git python coreutils bsdtar ccache findutils bash
   diffutils grep sed patch gzip gawk file xz make ninja dash"
-# the tools that no package has yet: GCC and binutils, until the GCC packages
-UNPACKAGED="gcc-x86_64 gcc-aarch64 deps"
+# the tools that no package has: the libraries that other tools link
+UNPACKAGED="deps"
+# the packages, <flavor>-<variant>: full (GCC and clang), gcc and clang, each native (amd64, arm64)
+# and fat. All or none of them (plan), and the release has every one
+PACKAGES="full-amd64 full-arm64 full-fat gcc-amd64 gcc-arm64 gcc-fat clang-amd64 clang-arm64
+  clang-fat"
+
+# pkg_archive <flavor>-<variant>: its archive, as package.sh names it: cosmocc[-<flavor>][-<arch>]
+# .tar.xz, the full flavor without a name of its own, the fat variant without an architecture
+pkg_archive() {
+  pa_f=-${1%-*}
+  [ "$pa_f" != -full ] || pa_f=
+  case ${1##*-} in
+    fat) echo "cosmocc$pa_f.tar.xz" ;;
+    *) echo "cosmocc$pa_f-${1##*-}.tar.xz" ;;
+  esac
+}
 KEEP_RELEASES=2  # prune deletes older releases and their packages, except the seed release
 CACHE_DAYS=3     # prune keeps unused build-cache entries this long (branches, reverts)
 
@@ -219,7 +235,7 @@ jobname() {
 
 runner() {  # runner <output>: the GitHub-hosted runner that runs <output>'s job
   case $1 in
-    x86_64/*|pkg/amd64|pkg/fat|prune) echo ubuntu-24.04 ;;
+    x86_64/*|pkg/*-amd64|pkg/*-fat|prune) echo ubuntu-24.04 ;;
     *) echo ubuntu-24.04-arm ;;
   esac
 }
@@ -239,13 +255,15 @@ forced() {  # forced <step>: is <step> in $FORCE?
   return 1
 }
 
-inputs() {  # inputs pkg/<amd64|arm64|fat>: the outputs that the package is made from
+inputs() {  # inputs pkg/<flavor>-<amd64|arm64|fat>: the outputs that the package is made from
   for a in x86_64 aarch64; do
     echo $a/libc  # a native package's other target's runtime, too
     case $1:$a in
-      pkg/amd64:aarch64|pkg/arm64:x86_64) ;;
+      pkg/*-amd64:aarch64|pkg/*-arm64:x86_64) ;;
       *) for t in $TOOLS; do
-           case " $UNPACKAGED " in *" $t "*) ;; *) echo $a/tools/$t ;; esac
+           case " $UNPACKAGED " in *" $t "*) continue ;; esac
+           case ${1#pkg/}:$t in gcc-*:llvm|clang-*:gcc-*) continue ;; esac
+           echo $a/tools/$t
          done ;;
     esac
   done
@@ -277,7 +295,7 @@ keys() {
     done
   done
   USES=
-  for v in amd64 arm64 fat; do
+  for v in $PACKAGES; do
     mkdir -p "$PLAN/pkg/$v"
     key "$ROOT/package.sh" $(find "$ROOT/dist" "$ROOT/tests" -type f | sort) \
       $(for i in $(inputs pkg/$v); do echo "$PLAN/$i/.key"; done) >"$PLAN/pkg/$v/.key"
@@ -506,9 +524,9 @@ stage() {
     *) g=${1#.} ;;
   esac
   case $2 in
-    x86_64/*|pkg/amd64) echo "${g}_amd64" ;;
-    aarch64/*|pkg/arm64) echo "${g}_arm64" ;;
-    pkg/fat) echo "${g}_fat" ;;
+    x86_64/*|pkg/*-amd64) echo "${g}_amd64" ;;
+    aarch64/*|pkg/*-arm64) echo "${g}_arm64" ;;
+    pkg/*-fat) echo "${g}_fat" ;;
     *) echo "$g" ;;
   esac
 }
@@ -600,14 +618,14 @@ plan() {
       checks="$checks $a/check/$c"
     done
   done
-  # All three packages or none: each names the pipeline that built it in its BUILD_INFO, and a
+  # All packages or none: each names the pipeline that built it in its BUILD_INFO, and a
   # release must not mix packages of two pipelines (one that stored some and then failed).
   all=
-  for v in amd64 arm64 fat; do
+  for v in $PACKAGES; do
     stored pkg/$v || all=1
   done
   if [ -n "$all" ]; then
-    for v in amd64 arm64 fat; do
+    for v in $PACKAGES; do
       emit pkg/$v .package $(inputs pkg/$v)
     done
   fi
@@ -619,12 +637,12 @@ plan() {
       fetch release
       published "$(cat "$O/release/tag")" || unstore release
     fi
-    want release .publish pkg/amd64 pkg/arm64 pkg/fat $checks
+    want release .publish $(for v in $PACKAGES; do echo pkg/$v; done) $checks
     if [ -n "$JOBS" ]; then
       emit prune .prune release
     fi
-  elif planned pkg/fat; then
-    emit release .release pkg/fat
+  elif planned pkg/full-fat; then
+    emit release .release pkg/full-fat
   fi
   if [ -z "$JOBS" ]; then
     log "Every output is stored already."
@@ -778,7 +796,7 @@ release_version() {
   echo "${RELEASE_VERSION:?the plan sets RELEASE_VERSION}"
 }
 
-package() {  # package pkg/<amd64|arm64|fat>
+package() {  # package pkg/<flavor>-<amd64|arm64|fat>
   keys  # first: its variables are the caller's (it sets v, a, t and the plan's RESOLVED)
   v=${1#pkg/}
   fetch $(inputs "$1")
@@ -787,13 +805,13 @@ package() {  # package pkg/<amd64|arm64|fat>
   mkdir -p "$O/pkg/$v"
   { echo "# cosmocc $(release_version)"; echo; notes; } >"$O/pkg/$v/.build-info"
   export BUILD_INFO="$O/pkg/$v/.build-info"
-  if [ "$v" = fat ]; then
-    sh "$ROOT/package.sh"
-    set -- cosmocc.tar.xz bsdtar symtabs.tar.xz
-  else
-    sh "$ROOT/package.sh" --native
-    set -- "cosmocc-$v.tar.xz"
-  fi
+  # the release's bsdtar and symbol tables are the full fat package's, whose programs are every
+  # other package's too
+  case $v in
+    full-fat) sh "$ROOT/package.sh" --flavor full; set -- cosmocc.tar.xz bsdtar symtabs.tar.xz ;;
+    *-fat) sh "$ROOT/package.sh" --flavor "${v%-*}"; set -- "$(pkg_archive "$v")" ;;
+    *) sh "$ROOT/package.sh" --flavor "${v%-*}" --native; set -- "$(pkg_archive "$v")" ;;
+  esac
   mv "$O/$1.content" "$O/pkg/$v/.content"
   for f; do
     mv "$O/$f" "$O/pkg/$v/"
@@ -814,7 +832,7 @@ mark() {  # mark <tag>: record that release <tag> has the current packages' file
 
 release() {
   keys
-  fetch pkg/amd64 pkg/arm64 pkg/fat
+  fetch $(for v in $PACKAGES; do echo pkg/$v; done)
   d=$O/publish
   rm -rf "$d"
   mkdir -p "$d"
@@ -823,12 +841,13 @@ release() {
   mv "$O/SHA256SUMS" "$d/"
 
   # The packages name their release: the tag and the description come from their BUILD_INFO,
-  # the fat package's. Packages of two pipelines (stored before store replaced a stored package,
-  # or by two pipelines at once) have the same contents, by their keys, but name different ones
-  r=$O/pkg/fat/.build-info
-  for v in amd64 arm64; do
+  # the full fat package's. Packages of two pipelines (stored before store replaced a stored
+  # package, or by two pipelines at once) have the same contents, by their keys, but name
+  # different ones
+  r=$O/pkg/full-fat/.build-info
+  for v in $PACKAGES; do
     if ! cmp -s "$r" "$O/pkg/$v/.build-info"; then
-      warn "pkg/$v names another release than pkg/fat, whose name the release takes:" \
+      warn "pkg/$v names another release than pkg/full-fat, whose name the release takes:" \
         "$(head -1 "$O/pkg/$v/.build-info") and $(head -1 "$r")"
     fi
   done
@@ -838,10 +857,8 @@ release() {
   # CONTENT: what the release has, without BUILD_INFO: each archive's content hash
   # (package.sh) and the other assets' sha256. If the latest release has the same, publish
   # nothing: packages built again differ from it only in BUILD_INFO.
-  { for v in amd64 arm64 fat; do
-      a=cosmocc-$v.tar.xz
-      [ "$v" != fat ] || a=cosmocc.tar.xz
-      printf '%s  %s (without BUILD_INFO)\n' "$(cat "$O/pkg/$v/.content")" "$a"
+  { for v in $PACKAGES; do
+      printf '%s  %s (without BUILD_INFO)\n' "$(cat "$O/pkg/$v/.content")" "$(pkg_archive "$v")"
     done
     (cd "$d" && sha256sum -- symtabs.tar.xz bsdtar ape-arm64.macho install.sh install.ps1)
   } >"$O/CONTENT"
@@ -864,7 +881,7 @@ release() {
   fi
   # The comparison with the latest release trusts the hash of the tree that package.sh archived:
   # the unpacked archive must give the same.
-  if [ "$(sh "$ROOT/package.sh" --content-hash "$O")" != "$(cat "$O/pkg/fat/.content")" ]; then
+  if [ "$(sh "$ROOT/package.sh" --content-hash "$O")" != "$(cat "$O/pkg/full-fat/.content")" ]; then
     echo "ci.sh: cosmocc.tar.xz unpacks to other contents than package.sh hashed" >&2
     exit 1
   fi
@@ -889,7 +906,7 @@ release() {
       "$GH/repos/$REPO/releases" >"$O/created.json"
   fi
   up=$(jq -r '.upload_url' "$O/created.json" | sed 's/{.*//')
-  for f in cosmocc.tar.xz cosmocc-amd64.tar.xz cosmocc-arm64.tar.xz symtabs.tar.xz bsdtar \
+  for f in $(for v in $PACKAGES; do pkg_archive "$v"; done) symtabs.tar.xz bsdtar \
       ape-arm64.macho install.sh install.ps1 SHA256SUMS; do
     for x in $(jq -r --arg f "$f" '.assets[] | select(.name == $f) | .id' "$O/created.json"); do
       api -o /dev/null -X DELETE "$GH/repos/$REPO/releases/assets/$x"  # a partial upload

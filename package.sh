@@ -1,5 +1,6 @@
 #!/bin/sh
-# Package libc and tool outputs as fat APEs or native APEs (--native).
+# Package libc and tool outputs as fat APEs or native APEs (--native), with both compilers or one
+# (--flavor full, the default; gcc; clang).
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
@@ -84,10 +85,12 @@ tracing() (
   log "--strace and --ftrace ($ARCH)"
   t=$(mktemp -d)
   trap 'rm -rf "$t"' EXIT
-  for p in "bin/cmake --version" "bin/ninja --version" "bin/make --version" "bin/git --version" \
-    "bin/python --version" "bin/bash --version" "bin/clang-format --version" \
-    "bin/clang --version" "bin/apelink -h" "bin/zipobj -h" "posix/bin/sh -c :" \
-    "bin/cosmocc-env.exe check"; do
+  set -- "bin/cmake --version" "bin/ninja --version" "bin/make --version" "bin/git --version" \
+    "bin/python --version" "bin/bash --version" "bin/apelink -h" "bin/zipobj -h" \
+    "posix/bin/sh -c :" "bin/cosmocc-env.exe check"
+  [ "$flavor" = gcc ] || set -- "$@" "bin/clang-format --version" "bin/clang --version"
+  [ "$flavor" = clang ] || set -- "$@" "bin/$ARCH-linux-cosmo-gcc --version"
+  for p; do
     set -- $p
     name=$1
     shift
@@ -212,6 +215,15 @@ EOF
 }
 
 variant=fat
+flavor=full
+if [ "${1:-}" = --flavor ]; then
+  flavor=${2:-}
+  shift 2
+  case $flavor in
+    full|gcc|clang) ;;
+    *) echo "package: --flavor full, gcc or clang" >&2; exit 2 ;;
+  esac
+fi
 case "${1:-}" in
   --content-hash)
     content_hash "$(cd "$2" && pwd)"
@@ -220,6 +232,13 @@ case "${1:-}" in
   --smoke-test)
     OUT=$(cd "$2" && pwd)
     install_aliases
+    # the package's flavor, from its compilers
+    if [ -e "$OUT/bin/x86_64-linux-cosmo-gcc" ]; then
+      flavor=gcc
+      [ ! -e "$OUT/bin/clang" ] || flavor=full
+    else
+      flavor=clang
+    fi
     smoke_posix
     driver_test "$OUT"
     sh "$ROOT/tests/cosmopolitan/bundle.sh" "$OUT"
@@ -231,7 +250,8 @@ case "${1:-}" in
     ;;
   --native) variant=native ;;
   '') ;;
-  *) echo "usage: $0 [--native | --smoke-test <directory> | --content-hash <directory>]" >&2
+  *) echo "usage: $0 [--flavor full|gcc|clang] [--native | --smoke-test <directory> |" \
+       "--content-hash <directory>]" >&2
      exit 2 ;;
 esac
 
@@ -253,22 +273,39 @@ if ! cmp -s "$ROOT/dist/ape-arm64.macho" "$O/x86_64/libc/bin/ape-arm64.macho"; t
   exit 1
 fi
 
+# merge <arch> <tree>: <arch>'s libc and tool outputs, those of the flavor (LLVM for clang, the
+# GCC jobs for gcc), into <tree>
 merge() {
   mkdir -p "$2"
   for t in "$O/$1/libc" "$O/$1"/tools/*; do
+    case $flavor:${t##*/} in
+      *:deps|*:llvm-*|gcc:llvm|clang:gcc-*) continue ;;  # (llvm-*: a local O's other LLVMs)
+    esac
     cp -a "$t/." "$2/"
   done
   arch_names "$2"
 }
 
-# arch_names <tree>: the per-architecture compiler and binutils names, for clang and the llvm
-# binutils, which find their tool and target by name.
+# arch_names <tree>: the per-architecture compiler and binutils names, <arch>-unknown-cosmo-*.
+# With GCC, its compilers' (cc, c++: bundle.sh builds dist/cosmocross.c, which runs GCC) and
+# binutils (whose ar and nm have GCC's LTO plugin built in), as the compiler that the names
+# select is GCC; clang's compilers as -clang and -clang++ beside them. Without GCC, clang's
+# compilers and the llvm binutils, which find their tool and target by name.
 arch_names() (
   cd "$1"
   for a in x86_64 aarch64; do
-    for n in cc:clang c++:clang++ ar:llvm-ar ranlib:llvm-ranlib nm:llvm-nm objcopy:llvm-objcopy \
-      objdump:llvm-objdump readelf:llvm-readelf strip:llvm-strip addr2line:llvm-addr2line \
-      c++filt:llvm-cxxfilt size:llvm-size ld:ld.lld; do
+    if [ "$flavor" = clang ]; then
+      names="cc:clang c++:clang++ ar:llvm-ar ranlib:llvm-ranlib nm:llvm-nm objcopy:llvm-objcopy
+        objdump:llvm-objdump readelf:llvm-readelf strip:llvm-strip addr2line:llvm-addr2line
+        c++filt:llvm-cxxfilt size:llvm-size ld:ld.lld"
+    else
+      g=$a-linux-cosmo
+      names="ar:$g-ar ranlib:$g-ranlib nm:$g-nm objcopy:$g-objcopy objdump:$g-objdump
+        readelf:$g-readelf strip:$g-strip addr2line:$g-addr2line c++filt:$g-c++filt size:$g-size
+        ld:$g-ld.bfd gcc-ar:$g-gcc-ar gcc-nm:$g-gcc-nm gcc-ranlib:$g-gcc-ranlib"
+    fi
+    [ "$flavor" = gcc ] || names="$names clang:clang clang++:clang++"
+    for n in $names; do
       rm -f "bin/$a-unknown-cosmo-${n%%:*}"
       ln -s "${n#*:}" "bin/$a-unknown-cosmo-${n%%:*}"
     done
@@ -394,12 +431,15 @@ package_native() {
   done
 }
 
-archive=cosmocc.tar.xz
+# cosmocc[-<flavor>][-<arch>].tar.xz: the full flavor has no name of its own
+f=-$flavor
+[ "$flavor" != full ] || f=
+archive=cosmocc$f.tar.xz
 filters="--x86 --arm64"
 if [ "$variant" = native ]; then
   case "$ARCH" in
-    x86_64) archive=cosmocc-amd64.tar.xz; filters=--x86; other=aarch64 ;;
-    aarch64) archive=cosmocc-arm64.tar.xz; filters=--arm64; other=x86_64 ;;
+    x86_64) archive=cosmocc$f-amd64.tar.xz; filters=--x86; other=aarch64 ;;
+    aarch64) archive=cosmocc$f-arm64.tar.xz; filters=--arm64; other=x86_64 ;;
     *) echo "package: unsupported architecture $ARCH" >&2; exit 1 ;;
   esac
   package_native
@@ -408,14 +448,21 @@ else
 fi
 
 rm -f "$OUT/.key"
-clang_intrinsics "$OUT"
+[ "$flavor" = gcc ] || clang_intrinsics "$OUT"
+# GCC's own intrinsic headers in place of cosmo's GCC 14 ones (dist/gcc-intrinsics.py)
+if [ "$flavor" != clang ]; then
+  for a in x86_64:intel aarch64:aarch64; do
+    python3 -I "$ROOT/dist/gcc-intrinsics.py" "$OUT/include/third_party/${a#*:}" \
+      "$OUT"/lib/gcc/${a%%:*}-linux-cosmo/*/include
+  done
+fi
 python_library
 cp "$MACOS_LOADER" "$OUT/bin/ape.macho"
 chmod 755 "$OUT/bin/ape.macho"
 
 # The installer program, the activation scripts and the alias manifest. The archive holds
 # regular files only: the installer creates the aliases (dist/layout.sh).
-sh "$ROOT/dist/bundle.sh" "$OUT"
+sh "$ROOT/dist/bundle.sh" "$OUT" "$flavor"
 
 # The package's contents, without BUILD_INFO (content_hash). ci.sh release compares them with the
 # latest release's, so that packages that differ only in BUILD_INFO publish nothing.
@@ -473,27 +520,45 @@ sh "$ROOT/tests/python/bundle.sh" "$OUT"
 # Exercise LTO, PGO, and HTTPS with the packaged tools.
 log "smoke test"
 t=$(mktemp -d)
-for x in make ninja ccache cmake git bash bsdtar clang-format clang; do
+tools="make ninja ccache cmake git bash bsdtar"
+[ "$flavor" = gcc ] || tools="$tools clang-format clang"
+[ "$flavor" = clang ] || tools="$tools $ARCH-linux-cosmo-gcc"
+for x in $tools; do
   "$OUT/bin/$x" --version | head -1
 done
 printf '#include <stdio.h>\nint main(void) { puts("hello from an APE"); }\n' >"$t/hello.c"
 "$OUT/bin/cosmocc" -Os -flto -o "$t/hello" "$t/hello.c"
 is_ape "$t/hello"
 "$t/hello"
-# PGO: the fat program links both targets' profile runtimes (compiler-rt), and this runner's
-# slice writes the profile that llvm-profdata indexes for clang
-(
+# PGO with clang: the fat program links both targets' profile runtimes (compiler-rt), and this
+# runner's slice writes the profile that llvm-profdata indexes for clang
+clang=$ARCH-unknown-cosmo-cc
+[ "$flavor" != full ] || clang=$ARCH-unknown-cosmo-clang
+[ "$flavor" = gcc ] || (
   cd "$t"
-  "$OUT/bin/cosmocc" -O2 -fprofile-generate -o hello-pgo hello.c
+  m=
+  [ "$flavor" != full ] || m=-mclang
+  "$OUT/bin/cosmocc" $m -O2 -fprofile-generate -o hello-pgo hello.c
   LLVM_PROFILE_FILE=hello.profraw ./hello-pgo
   "$OUT/bin/llvm-profdata" merge -o hello.profdata hello.profraw
-  "$OUT/bin/$ARCH-unknown-cosmo-cc" -O2 -fprofile-use=hello.profdata \
+  "$OUT/bin/$clang" -O2 -fprofile-use=hello.profdata \
     -Werror=profile-instr-out-of-date -Werror=profile-instr-missing -c hello.c
   # source-based coverage, and its report (llvm-cov and llvm-profdata in one program)
-  "$OUT/bin/$ARCH-unknown-cosmo-cc" -fprofile-instr-generate -fcoverage-mapping -o hello-cov.com hello.c
+  "$OUT/bin/$clang" -fprofile-instr-generate -fcoverage-mapping -o hello-cov.com hello.c
   LLVM_PROFILE_FILE=hello-cov.profraw ./hello-cov.com
   "$OUT/bin/llvm-profdata" merge -o hello-cov.profdata hello-cov.profraw
   "$OUT/bin/llvm-cov" report -instr-profile=hello-cov.profdata hello-cov.com.dbg
+)
+# PGO with GCC: GCC's profiling runtime (libgcov, which its driver links), the counts that the
+# program writes beside its object, and a compile that uses them
+[ "$flavor" = clang ] || (
+  cd "$t"
+  gcc=$OUT/bin/$ARCH-unknown-cosmo-cc
+  "$gcc" -O2 -fprofile-generate -c -o hello-gcc.o hello.c
+  "$gcc" -O2 -fprofile-generate -o hello-gcc.com hello-gcc.o
+  ./hello-gcc.com
+  [ -s hello-gcc.gcda ]
+  "$gcc" -O2 -fprofile-use -Werror=missing-profile -c -o hello-gcc.o hello.c
 )
 "$OUT/bin/git" ls-remote https://github.com/git/git HEAD
 rm -rf "$t"
