@@ -2,31 +2,35 @@ Subject: Use the cosmocc bundle's toolchain file by default
 
 The bundle is a toolchain for Actually Portable Executables, but its CMake, without a
 toolchain file, took the host's platform and compilers: on macOS, Darwin, with flags that the
-bundle's lld refuses (-search_paths_first). When a new build directory names no toolchain file
-(-D, --toolchain or $CMAKE_TOOLCHAIN_FILE), no C or C++ compiler (-D, $CC, $CXX) and no target
+bundle's lld refuses (-search_paths_first). When nothing has named a toolchain file (-D,
+--toolchain, $CMAKE_TOOLCHAIN_FILE, nor the project before project()), a C or C++ compiler (-D,
+$CC, $CXX, nor the project) or a target system (as Zephyr does) by the time project() sets up the
 system, CMake now uses share/cosmocc/toolchain.cmake beside its own share directory, if it is
-there. The file steps aside for a project that sets CMAKE_SYSTEM_NAME before project(), as
-Zephyr does. -DCMAKE_TOOLCHAIN_FILE= selects no toolchain file.
+there. It chooses so in CMakeDetermineSystem.cmake, at project(), not before the project's
+CMakeLists runs: a project that names its own toolchain file before project() keeps it.
+-DCMAKE_TOOLCHAIN_FILE= selects no toolchain file.
 
---- a/Source/cmake.cxx
-+++ b/Source/cmake.cxx
-@@ -2645,6 +2645,19 @@
-         this->AddCacheEntry("CMAKE_TOOLCHAIN_FILE", envToolchain,
-                             "The CMake toolchain file",
-                             cmStateEnums::FILEPATH);
-+      } else if (!this->State->GetInitializedCacheValue("CMAKE_C_COMPILER") &&
-+                 !this->State->GetInitializedCacheValue("CMAKE_CXX_COMPILER") &&
-+                 !this->State->GetInitializedCacheValue("CMAKE_SYSTEM_NAME") &&
-+                 !cmSystemTools::HasEnv("CC") &&
-+                 !cmSystemTools::HasEnv("CXX")) {
-+        // the cosmocc bundle's toolchain, when nothing else is chosen
-+        std::string const bundled = cmSystemTools::CollapseFullPath(
-+          "../cosmocc/toolchain.cmake", cmSystemTools::GetCMakeRoot());
-+        if (cmSystemTools::FileExists(bundled, true)) {
-+          this->AddCacheEntry("CMAKE_TOOLCHAIN_FILE", bundled,
-+                              "The CMake toolchain file",
-+                              cmStateEnums::FILEPATH);
-+        }
-       }
-     }
-   }
+--- a/Modules/CMakeDetermineSystem.cmake
++++ b/Modules/CMakeDetermineSystem.cmake
+@@ -140,6 +140,21 @@
+   endif()
+ endif()
+ 
++# The cosmocc bundle's toolchain, share/cosmocc/toolchain.cmake beside CMake's own share
++# directory, when nothing else is chosen by project()'s first language: no toolchain file (-D,
++# --toolchain, $CMAKE_TOOLCHAIN_FILE, nor the project before project()), no compiler (-D, $CC,
++# $CXX, nor the project) and no target system (as Zephyr sets). -DCMAKE_TOOLCHAIN_FILE= selects
++# none.
++if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND NOT DEFINED CMAKE_C_COMPILER AND
++   NOT DEFINED CMAKE_CXX_COMPILER AND NOT DEFINED CMAKE_SYSTEM_NAME AND
++   NOT DEFINED ENV{CC} AND NOT DEFINED ENV{CXX})
++  get_filename_component(_cosmocc_toolchain "${CMAKE_ROOT}/../cosmocc/toolchain.cmake" ABSOLUTE)
++  if(EXISTS "${_cosmocc_toolchain}")
++    set(CMAKE_TOOLCHAIN_FILE "${_cosmocc_toolchain}" CACHE FILEPATH "The CMake toolchain file")
++  endif()
++  unset(_cosmocc_toolchain)
++endif()
++
+ # if a toolchain file is used, the user wants to cross compile.
+ # in this case read the toolchain file and keep the CMAKE_HOST_SYSTEM_*
+ # variables around so they can be used in CMakeLists.txt.
