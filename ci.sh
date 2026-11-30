@@ -226,6 +226,8 @@ jobname() {
     */libc) echo "libc-$a" ;;
     */tools/llvm-boot) echo "boot-$a" ;;
     */tools/llvm-instr) echo "instr-$a" ;;
+    */tools/gcc-*-instr) echo "gccinstr-$a" ;;
+    */pgo/gcc) echo "gcctrain-$a" ;;
     */tools/*) echo "tool-$a: [${1##*/}]" ;;
     */pgo/profile) echo "profile-$a" ;;
     */pgo/*) echo "train-$a: [${1##*/}]" ;;
@@ -246,6 +248,12 @@ needs() {  # needs <tool>: the other tools whose outputs <tool>'s job builds wit
   for n in $(sed -n 's/^NEEDS="\(.*\)".*/\1/p' "$ROOT/tools/$1.sh"); do
     [ "$n" = llvm ] || echo "$n"
   done
+}
+
+gcc_profile() {  # gcc_profile <tool>: for a GCC job, the profile of its target, which it uses
+  case $1 in
+    gcc-*) echo "${1#gcc-}/pgo/gcc" ;;
+  esac
 }
 
 forced() {  # forced <step>: is <step> in $FORCE?
@@ -276,6 +284,12 @@ inputs() {  # inputs pkg/<flavor>-<amd64|arm64|fat>: the outputs that the packag
 # package keys.
 keys() {
   PLAN=$O/plan
+  # each target's GCC profile, which both architectures' GCC jobs for it use
+  for a in x86_64 aarch64; do
+    O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/libc.sh" >/dev/null
+    O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo-gcc.sh" instr >/dev/null
+    O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo-gcc.sh" profile >/dev/null
+  done
   for a in x86_64 aarch64; do
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/libc.sh" >/dev/null
     if [ "${BUILDER:-}" = boot ]; then
@@ -531,7 +545,7 @@ stage() {
   esac
 }
 
-STAGES="libc gcc deps boot instr train profile llvm tools check"  # each architecture's, in this order
+STAGES="libc gccinstr gcctrain gcc deps boot instr train profile llvm tools check"  # each architecture's, in this order
 
 # emit <output> <template> <output>...: add <output>'s job to its stage. The outputs after
 # <template> are the ones it needs, which come from the stages before its own (ci.yml)
@@ -586,6 +600,11 @@ plan() {
   checks=
   for a in x86_64 aarch64; do
     want $a/libc .libc
+    # GCC's training on this architecture, for its target, when the profile isn't stored
+    if ! stored $a/pgo/gcc; then
+      want $a/tools/gcc-$a-instr .gccinstr $a/libc
+      emit $a/pgo/gcc .gcctrain $a/libc $a/tools/gcc-$a-instr
+    fi
     boot=
     if [ "${BUILDER:-}" = boot ]; then
       boot=$a/tools/llvm-boot
@@ -611,7 +630,8 @@ plan() {
     want $a/tools/llvm .tool $a/libc $a/pgo/profile $boot
     for t in $TOOLS; do
       [ "$t" = llvm ] ||
-        want $a/tools/$t .tool $a/libc $(for n in $(needs $t); do echo $a/tools/$n; done)
+        want $a/tools/$t .tool $a/libc $(for n in $(needs $t); do echo $a/tools/$n; done) \
+          $(gcc_profile $t)
     done
     for c in $CHECKS; do
       emit $a/check/$c .check $a/libc $a/pgo/profile $a/tools/llvm $boot
@@ -688,6 +708,7 @@ build() {
   keys
   case $1 in
     */tools/llvm-boot|*/pgo/profile) ;;  # Debian's clang, and no compiles
+    */pgo/gcc) ;;  # the training must run its every compile
     *) warm_get "$1" ;;
   esac
   case $1 in
@@ -703,6 +724,19 @@ build() {
     "$ARCH"/tools/llvm)
       fetch "$ARCH/libc" "$ARCH/pgo/profile" $(boot)
       sh "$ROOT/tools/llvm.sh"
+      ;;
+    "$ARCH/tools/gcc-$ARCH-instr")
+      fetch "$ARCH/libc"
+      sh "$ROOT/pgo-gcc.sh" instr
+      ;;
+    "$ARCH"/pgo/gcc)
+      fetch "$ARCH/libc" "$ARCH/tools/gcc-$ARCH-instr"
+      sh "$ROOT/pgo-gcc.sh" profile
+      ;;
+    "$ARCH"/tools/gcc-*)  # with its target's profile, which that architecture trained
+      t=${1##*/}
+      fetch "$ARCH/libc" "${t#gcc-}/pgo/gcc"
+      sh "$ROOT/tools/$t.sh"
       ;;
     "$ARCH"/tools/*)
       fetch "$ARCH/libc" $(for n in $(needs "${1##*/}"); do echo "$ARCH/tools/$n"; done)
@@ -1035,11 +1069,13 @@ prune() {
   keys
   seed=$(seed_release)
   # the current keys, and those that a vouch stands for (.wanted), but not the instrumented
-  # LLVM's, the bootstrap's and the training parts' (only the training, FORCE=boot and the profile
-  # job use them, soon after they're built); and every key that a kept release's notes name (its
-  # LLVM and profile, to rebuild them). As tags: ctag shortens them
+  # LLVM's and GCCs', the bootstrap's and the training parts' (only the training, FORCE=boot and
+  # the profile job use them, soon after they're built); the profiles' (LLVM's, GCC's), yes; and
+  # every key that a kept release's notes name (its LLVM and profile, to rebuild them). As tags:
+  # ctag shortens them
   find "$O/plan" \( -name .key -o -name .wanted \) ! -path '*/llvm-instr/*' \
-    ! -path '*/llvm-boot/*' \( ! -path '*/pgo/*' -o -path '*/pgo/profile/*' \) \
+    ! -path '*/gcc-*-instr/*' ! -path '*/llvm-boot/*' \
+    \( ! -path '*/pgo/*' -o -path '*/pgo/profile/*' -o -path '*/pgo/gcc/*' \) \
     -exec cat {} + >"$O/current"
   pages "$GH/repos/$REPO/releases?per_page=100" >"$O/releases.json"
   jq -r '.[].tag_name' "$O/releases.json" >"$O/tags"
