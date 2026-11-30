@@ -127,6 +127,46 @@ job() {
   echo "$K" >"$P/.key"
 }
 
+# tool_pgo <train> <build>: PGO within a tool's job, as CPython's --enable-optimizations does its
+# own: <build> (a function that configures and makes) instrumented, <train> (a function that runs
+# the instrumented build on its workload), then <build> again with the counts. The workload is
+# in the tool's script, so in its key, and runs one thread, so that the counts, and the optimized
+# build, are the same each time.
+tool_pgo() {
+  tp_dir=$B/pgo-$T
+  rm -rf "$tp_dir"
+  mkdir -p "$tp_dir"
+  tp_c=$CFLAGS tp_cxx=$CXXFLAGS tp_ld=$LDFLAGS
+  export CFLAGS="$tp_c -fprofile-generate=$tp_dir/raw" CXXFLAGS="$tp_cxx -fprofile-generate=$tp_dir/raw" \
+    LDFLAGS="$tp_ld -fprofile-generate=$tp_dir/raw"
+  "$2"
+  rm -rf "$tp_dir/raw"  # the counts of what the build ran (configure's tests, generators)
+  "$1"
+  "$SEED/bin/llvm-profdata" merge -o "$tp_dir/merged.profdata" "$tp_dir"/raw/*.profraw
+  export CFLAGS="$tp_c -fprofile-use=$tp_dir/merged.profdata" \
+    CXXFLAGS="$tp_cxx -fprofile-use=$tp_dir/merged.profdata" \
+    LDFLAGS="$tp_ld -fprofile-use=$tp_dir/merged.profdata"
+  "$2"
+}
+
+# run_built <program> <arg>...: run a program that this job built (an APE, through the seed's
+# loader)
+run_built() {
+  if is_ape "$1"; then
+    "$SEED/bin/ape-$ARCH.elf" "$@"
+  else
+    "$@"
+  fi
+}
+
+# pgo_corpus <dir>: a training corpus in <dir>: code (24 MiB of the seed's bin/llvm) and text (a
+# tar of $SRC/<the job's first USES>)
+pgo_corpus() {
+  mkdir -p "$1"
+  head -c 25165824 "$SEED/bin/llvm" >"$1/code"
+  tar -C "$SRC" -cf "$1/text" "${USES%% *}"
+}
+
 # toolchain <dir>: use <dir>'s cosmocc for $ARCH as the host compiler
 # --- warm caches ---------------------------------------------------------------------------------
 # With $WARM set (ci.sh warm: a directory that the CI restores before a job and saves after it,
