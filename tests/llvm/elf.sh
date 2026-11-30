@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-[ "$#" -eq 1 ] || { echo "usage: $0 reloc|orphans|provide|comdat" >&2; exit 2; }
+[ "$#" -eq 1 ] || { echo "usage: $0 reloc|orphans|provide|comdat|relocatable" >&2; exit 2; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -29,6 +29,24 @@ LDS
     ld.lld --fatal-warnings -T layout.ld input.o -o result.elf
     llvm-objdump -s -j .meta result.elf > contents
     grep -F '04000000 00000000' contents
+    ;;
+  relocatable)
+    # LLVM 23's lld fails a relocatable link of an AArch64 branch in a non-allocated section, as
+    # in Cosmopolitan's .yoink, which it must keep.
+    cat > input.s <<'ASM'
+.globl _start, kept
+.text
+_start:
+  ret
+kept:
+  ret
+.section .yoink,"",@progbits
+  b kept
+ASM
+    llvm-mc -triple=aarch64-linux-gnu -filetype=obj input.s -o input.o
+    ld.lld -r input.o -o result.o
+    llvm-readobj -r result.o > relocs
+    grep -F 'R_AARCH64_JUMP26 kept' relocs
     ;;
   orphans)
     # Upstream lld reports linker-created ELF symbol and string tables.

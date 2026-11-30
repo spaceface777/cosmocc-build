@@ -1,0 +1,31 @@
+Subject: Keep relocations in non-allocated sections as they are in a relocatable lld link
+
+A relocatable link (-r) runs relocateNonAlloc() on non-allocated sections,
+which asked the target to classify each relocation before it found that
+the link would keep it as it is. LLVM 23's AArch64::getRelExpr() knows only
+the few types that it needs elsewhere, and the link failed with "unknown
+relocation (282)" on the R_AARCH64_JUMP26 branches in Cosmopolitan's .yoink
+section, as LLVM 22's did not: the training suite's prelinked simulator
+core on AArch64. relocateNonAlloc() now skips a relocation that a
+relocatable link keeps as it is, without a tombstone or an implicit addend
+to write, before it classifies it. See tests/llvm/README.md (case
+relocatable).
+
+diff --git a/lld/ELF/InputSection.cpp b/lld/ELF/InputSection.cpp
+index 5e68a2b70..338cde1af 100644
+--- a/lld/ELF/InputSection.cpp
++++ b/lld/ELF/InputSection.cpp
+@@ -1078,6 +1078,13 @@ void InputSection::relocateNonAlloc(Ctx &ctx, uint8_t *buf,
+       addend += target.getImplicitAddend(bufLoc, type);
+ 
+     Symbol &sym = f->getRelocTargetSym(rel);
++    // A relocatable link keeps the relocation, and changes the content only
++    // for a tombstone or an implicit addend (below): it needn't classify the
++    // others, of whatever type. AArch64::getRelExpr() knows only a few types,
++    // not the branches in Cosmopolitan's non-allocated .yoink section.
++    if (ctx.arg.relocatable && !tombstone &&
++        (RelTy::HasAddend || sym.type != STT_SECTION))
++      continue;
+     RelExpr expr = target.getRelExpr(type, sym, bufLoc);
+     if (expr == R_NONE)
+       continue;
