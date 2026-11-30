@@ -78,9 +78,13 @@ for a in ARCHS:
             env.append('SUITE_AUTH: ${{ secrets.SUITE_AUTH }}')
         needs = ([f'{after}_{a}'] if after else []) + [f'{n}_{a}' for n in EXTRA_NEEDS.get(s, [])]
         jobs.append((f'{s}_{a}', needs, cmd, t, env))
+# each runner's packages: its tools and GCCs (gcc_<arch>, beside the LLVM chain), and the other's
+# libc; the fat ones, everything. A matrix of the flavors (full, gcc, clang), one runner each
 for a in ARCHS:
-    jobs.append((f'package_{a}', [f'tools_{a}', f'check_{a}', f'libc_{OTHER[a]}'], 'package', 120, []))
-jobs.append(('package_fat', [f'{s}_{a}' for a in ARCHS for s in ('tools', 'check')], 'package', 120, []))
+    jobs.append((f'package_{a}', [f'tools_{a}', f'gcc_{a}', f'check_{a}', f'libc_{OTHER[a]}'],
+                 'package', 120, []))
+jobs.append(('package_fat', [f'{s}_{a}' for a in ARCHS for s in ('tools', 'gcc', 'check')],
+             'package', 120, []))
 jobs.append(('release', ['package_amd64', 'package_arm64', 'package_fat'], 'release', 120,
              ['PUBLISH: ${{ matrix.publish }}']))
 jobs.append(('prune', ['release'], 'prune', 30, []))

@@ -1,7 +1,9 @@
 #!/bin/sh
-# driver.sh <toolchain>: test the per-architecture compilers (<arch>-unknown-cosmo-cc, -c++, which
-# are clang) and the fat cosmocc with spaces in the source, build and include paths. Give it a
-# toolchain whose own path has a space to test that too (package.sh does).
+# driver.sh <toolchain>: test the per-architecture compilers and the fat cosmocc with spaces in the
+# source, build and include paths. Give it a toolchain whose own path has a space to test that too
+# (package.sh does). The per-architecture compilers are GCC's (<arch>-unknown-cosmo-cc, -c++:
+# dist/cosmocross.c) and clang's (<arch>-unknown-cosmo-clang, -clang++), whichever the toolchain
+# has; in a toolchain without GCC, clang's are also -cc and -c++.
 #
 # Runs the programs it builds for the host architecture. Checks every x86_64 output with
 # pecheck: each PE section's raw data must lie inside the file.
@@ -15,7 +17,16 @@ host=$(uname -m)
 host_os=$(uname -s)
 
 t=$(mktemp -d)
-trap 'rm -rf "$t"' EXIT
+# the commands, with their messages, in a log: shown when one fails, which set -e otherwise
+# leaves without a word
+exec 3>&2 2>"$t/log"
+set -x
+trap 'rc=$?; set +x
+  if [ $rc -ne 0 ]; then
+    echo "driver.sh: failed ($rc); the last commands and their messages:" >&3
+    tail -n 40 "$t/log" >&3
+  fi
+  rm -rf "$t"' EXIT
 export LLVM_PROFILE_FILE="$t/%m-%p.profraw"
 d="$t/source dir"
 o="$t/build dir"
@@ -94,15 +105,23 @@ check() {
   fi
 }
 
+compilers=
+[ ! -e "$bin/x86_64-linux-cosmo-gcc" ] || compilers=gcc
+[ ! -e "$bin/clang" ] || compilers="$compilers clang"
+for comp in $compilers; do
+o="$t/build dir/$comp"
+mkdir -p "$o"
 for a in x86_64 aarch64; do
-  cc=$bin/$a-unknown-cosmo-cc
-  cxx=$bin/$a-unknown-cosmo-c++
+  case $comp:$compilers in
+    clang:gcc*) cc=$bin/$a-unknown-cosmo-clang cxx=$bin/$a-unknown-cosmo-clang++ ;;
+    *) cc=$bin/$a-unknown-cosmo-cc cxx=$bin/$a-unknown-cosmo-c++ ;;
+  esac
 
   # compile and link in one call
   "$cc" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
     -O2 -o "$o/one $a" "$d/main.c"
   check "$o/one $a" "$a"
-  ok "$a: compile and link in one call"
+  ok "$comp $a: compile and link in one call"
 
   # separately, with an APE output
   "$cc" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
@@ -111,35 +130,45 @@ for a in x86_64 aarch64; do
   [ -s "$o/two $a.com.dbg" ]
   [ "$(head -c6 "$o/two $a.com")" = MZqFpD ]
   check "$o/two $a.com" "$a"
-  ok "$a: compile, then link an APE"
+  ok "$comp $a: compile, then link an APE"
 
   # -pthread links quietly: threads are part of the C library
   "$cc" -pthread -o "$o/pthread $a.com" "$o/main $a.o" 2>"$o/pthread $a.err"
   [ ! -s "$o/pthread $a.err" ]
-  ok "$a: -pthread"
+  ok "$comp $a: -pthread"
 
-  # --coverage links the profile runtime, and the program writes its .gcda, which llvm-cov reads
+  # --coverage links the profile runtime, and the program writes its .gcda, which llvm-cov (or
+  # GCC's gcov) reads
   "$cc" --coverage -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
     -c -o "$o/cov $a.o" "$d/main.c"
   "$cc" --coverage -o "$o/cov $a.com" "$o/cov $a.o"
   if [ "$a" = "$host" ]; then
     check "$o/cov $a.com" "$a"
     [ -s "$o/cov $a.gcda" ]
-    (cd "$o" && "$bin/llvm-cov" gcov -o "cov $a.o" "$d/main.c" >/dev/null)
+    if [ "$comp" = gcc ]; then
+      (cd "$o" && "$bin/$a-linux-cosmo-gcov" -o "cov $a.o" "$d/main.c" >/dev/null)
+    else
+      (cd "$o" && "$bin/llvm-cov" gcov -o "cov $a.o" "$d/main.c" >/dev/null)
+    fi
   fi
-  ok "$a: --coverage"
+  ok "$comp $a: --coverage"
 
   # C++, with LTO
   "$cxx" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
     -Os -flto -o "$o/cxx $a.com" "$d/main.cc"
   check "$o/cxx $a.com" "$a"
-  ok "$a: C++ with LTO"
+  ok "$comp $a: C++ with LTO"
 
   # ThinLTO, with code generation in parallel in the linker: the TLS code and the thread pointer
-  # must survive LLVM code generation in lld.
+  # must survive LLVM code generation in lld. GCC's LTO likewise, in parallel partitions
+  # (lto-wrapper's make)
+  case $comp in
+    gcc) lto=-flto=4 ltolink="-flto=4 -flto-partition=max" ;;
+    *) lto=-flto=thin ltolink="-flto=thin -Wl,--thinlto-jobs=4" ;;
+  esac
   for n in 1 2 3; do
     printf '__attribute__((noinline)) int f%d(int x) { return x + %d; }\n' $n $n >"$d/part$n.c"
-    "$cc" -O2 -flto=thin -c -o "$o/part$n $a.o" "$d/part$n.c"
+    "$cc" -O2 $lto -c -o "$o/part$n $a.o" "$d/part$n.c"
   done
   cat >"$d/parts.c" <<'EOF'
 #include <stdio.h>
@@ -147,11 +176,11 @@ _Thread_local int t = 3;
 int f1(int), f2(int), f3(int);
 int main(int argc, char **argv) { printf("%d\n", f1(argc) + f2(argc) + f3(t - 2)); }
 EOF
-  "$cc" -O2 -flto=thin -c -o "$o/parts $a.o" "$d/parts.c"
-  "$cc" -O2 -flto=thin -Wl,--thinlto-jobs=4 -o "$o/parts $a.com" \
+  "$cc" -O2 $lto -c -o "$o/parts $a.o" "$d/parts.c"
+  "$cc" -O2 $ltolink -o "$o/parts $a.com" \
     "$o/parts $a.o" "$o/part1 $a.o" "$o/part2 $a.o" "$o/part3 $a.o"
   check "$o/parts $a.com" "$a" 9
-  ok "$a: ThinLTO link with parallel code generation, and TLS"
+  ok "$comp $a: LTO link with parallel code generation, and TLS"
 
   # section names with a space (from __FILE__, as Zephyr builds them) and other characters
   # that need quoting when LLVM emits assembly or uses its integrated assembler.
@@ -163,7 +192,7 @@ EOF
   "$bin/$a-unknown-cosmo-objdump" -h "$o/sections $a.o" >"$o/sections.txt"
   grep -qF ".x.$d/sections.c.1" "$o/sections.txt"
   grep -qF '.y. a,b;c#d"e\f' "$o/sections.txt"
-  ok "$a: section names with blanks, commas, quotes and comment characters"
+  ok "$comp $a: section names with blanks, commas, quotes and comment characters"
 
   # double quotes reach the compiler, also from sh -c with \" in its command, as ninja starts
   # one. Windows serializes arguments into a command line.
@@ -172,35 +201,64 @@ EOF
   for m in '#define X "1"' '#define Y 1' '#define Z "2"' '#define W 1'; do
     grep -qxF "$m" "$o/defines $a"
   done
-  ok "$a: arguments with double quotes"
+  ok "$comp $a: arguments with double quotes"
 
   # -c without -o writes main.o into the current directory
   (cd "$o" && "$cc" @"$d/args.rsp" -c "$d/main.c" && [ -s main.o ] && rm main.o)
-  ok "$a: -c without -o, flags with spaces in a response file"
+  ok "$comp $a: -c without -o, flags with spaces in a response file"
 
   # the response file for the whole link
   "$cc" @"$d/args.rsp" -o "$o/rsp $a.com" "$d/main.c"
   check "$o/rsp $a.com" "$a"
-  ok "$a: link through a response file"
+  ok "$comp $a: link through a response file"
 
   # a section after .data
   "$cc" -o "$o/orphan $a.com" "$d/orphan.c"
   check "$o/orphan $a.com" "$a" 2
-  ok "$a: section after .data"
+  ok "$comp $a: section after .data"
 
   # The toolchain must zero every byte of a union initialized with {0}.
   "$cc" -O2 -o "$o/unions $a.com" "$d/unions.c"
   check "$o/unions $a.com" "$a" 0
-  ok "$a: {0} zeroes whole unions"
+  ok "$comp $a: {0} zeroes whole unions"
 
+  # the compiler's own intrinsic headers: cosmo's vendored GCC 14 ones call builtins that GCC 16
+  # lacks (package.sh, dist/gcc-intrinsics.py)
+  case $a in
+    x86_64) printf '%s\n' '#include <immintrin.h>' \
+      '__attribute__((target("avx2"))) int f(int x) {' \
+      '  __m256i v = _mm256_set1_epi32(x); return _mm256_extract_epi32(_mm256_add_epi32(v, v), 0);' \
+      '}' >"$o/intrin $a.c" ;;
+    *) printf '%s\n' '#include <arm_neon.h>' \
+      'int f(int x) { int32x4_t v = vdupq_n_s32(x); return vgetq_lane_s32(vaddq_s32(v, v), 0); }' \
+      'bfloat16x4_t g(bfloat16x8_t v) { return vget_low_bf16(v); }' >"$o/intrin $a.c" ;;
+  esac
+  "$cc" -O2 -c -o "$o/intrin $a.o" "$o/intrin $a.c"
+  ok "$comp $a: intrinsics"
   # questions
-  [ "$("$cc" -dumpmachine)" = "$a-unknown-linux-cosmo" ]
-  [ "$("$cc" -dumpversion)" = "$("$bin/clang" -dumpversion)" ]
+  # (GCC's configured target, clang's normalized triple)
+  if [ "$comp" = gcc ]; then
+    [ "$("$cc" -dumpmachine)" = "$a-linux-cosmo" ]
+  else
+    [ "$("$cc" -dumpmachine)" = "$a-unknown-linux-cosmo" ]
+  fi
+  if [ "$comp" = gcc ]; then
+    [ "$("$cc" -dumpversion)" = "$("$bin/$a-linux-cosmo-gcc" -dumpversion)" ]
+  else
+    [ "$("$cc" -dumpversion)" = "$("$bin/clang" -dumpversion)" ]
+  fi
   [ -f "$("$cc" -print-file-name=libcosmo.a)" ]
   "$cc" --version >/dev/null
   "$cc" -v 2>/dev/null
-  ok "$a: -dumpmachine, -dumpversion, -print-file-name, --version, -v"
+  ok "$comp $a: -dumpmachine, -dumpversion, -print-file-name, --version, -v"
 done
+case $comp:$compilers in
+  clang:gcc*) sh "$(dirname "$0")/llvm/target.sh" "$tc" clang ;;
+  *) sh "$(dirname "$0")/llvm/target.sh" "$tc" ;;
+esac
+ok "$comp: run-time constants and the thread pointer"
+done
+o="$t/build dir"
 
 # the fat cosmocc and cosmoc++, from the same paths: objects beside .aarch64/ ones, then one APE
 "$bin/cosmocc" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
@@ -214,5 +272,13 @@ done
   -Os -o "$o/fat cxx.com" "$d/main.cc"
 [ "$("$o/fat cxx.com")" = 42 ]
 ok "fat: cosmocc objects, link and run, cosmoc++"
-
-sh "$(dirname "$0")/llvm/target.sh" "$tc"
+# the other compiler, where the toolchain has both
+case $compilers in
+  "gcc clang")
+    "$bin/cosmocc" -mclang -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" \
+      -isystem "$d/sys dir" -O2 -o "$o/fat clang.com" "$d/main.c"
+    [ "$("$o/fat clang.com")" = 42 ]
+    "$bin/x86_64-unknown-cosmo-cc" -mclang -dumpversion >"$o/v"
+    [ "$(cat "$o/v")" = "$("$bin/clang" -dumpversion)" ]
+    ok "fat: cosmocc -mclang, and -mclang for GCC's driver" ;;
+esac

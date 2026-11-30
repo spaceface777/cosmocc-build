@@ -8,6 +8,8 @@
 # Options:
 #   --dir DIR          where to install (default: ~/.local/share/cosmocc)
 #   --version VERSION  a release such as 2026.11.16-39 (default: the latest)
+#   --flavor FLAVOR    full (the default: GCC, which cosmocc runs, and clang, with -mclang), gcc
+#                      or clang
 #   --archive FILE     install this cosmocc.tar.xz instead of downloading one
 #   --bsdtar FILE      unpack with this bsdtar (the release's asset) instead of the system's
 #                      tar, which needs xz 5.4 or later for the archive
@@ -25,7 +27,7 @@ set -eu
 api=${COSMOCC_API:-https://api.github.com/repos/spaceface777/cosmocc-build}
 url=${COSMOCC_URL:-https://github.com/spaceface777/cosmocc-build/releases/download}
 dir=${HOME:?}/.local/share/cosmocc
-version='' archive='' bsdtar='' opts=''
+version='' archive='' bsdtar='' opts='' flavor=full
 
 die() {
   echo "install.sh: $*" >&2
@@ -36,6 +38,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --dir) dir=${2:?--dir needs a directory}; shift ;;
     --version) version=${2:?--version needs a version}; shift ;;
+    --flavor) flavor=${2:?--flavor needs full, gcc or clang}; shift ;;
     --archive) archive=${2:?--archive needs a file}; shift ;;
     --bsdtar) bsdtar=${2:?--bsdtar needs a file}; shift ;;
     --no-home-loader|--force) opts="$opts $1" ;;
@@ -43,6 +46,11 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+case $flavor in
+  full) name=cosmocc.tar.xz ;;
+  gcc|clang) name=cosmocc-$flavor.tar.xz ;;
+  *) die "--flavor: full, gcc or clang, not $flavor" ;;
+esac
 
 # Supported hosts: Linux with glibc, and macOS. musl's execvp() does not retry a file that the
 # kernel cannot start through sh, so a native program's #!/usr/bin/env cannot start APE files.
@@ -97,9 +105,9 @@ if [ -z "$archive" ]; then
     version=$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$new/latest.json")
     [ -n "$version" ] || die "cannot find the latest release"
   fi
-  archive=$new/cosmocc.tar.xz
-  echo "Downloading cosmocc $version"
-  fetch "$url/$version/cosmocc.tar.xz" "$archive"
+  archive=$new/$name
+  echo "Downloading cosmocc $version ($flavor)"
+  fetch "$url/$version/$name" "$archive"
 fi
 
 # The archive uses xz's ARM64 filter (xz 5.4 or later; Ubuntu 22.04 has 5.2). Older unpackers
