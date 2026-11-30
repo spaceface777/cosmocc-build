@@ -16,6 +16,9 @@ USES="llvm zlib zstd picolibc"
 #   as the output llvm-boot
 # - LLVM_CHECK=repro|selfcheck: the llvm job's build again, as the output llvm-<check>, which ci.sh
 #   compares with the stored llvm output and never stores
+# - LLVM_TRAIN=<target>...: the llvm job's recipe (without its profile), building only those
+#   targets, as PGO training (pgo.sh, with the instrumented LLVM as COMPILER): the output
+#   llvm-train, which installs nothing
 # The seed release's LLVM compiles every variant but the bootstrap ($LLVM_BUILDER in its place:
 # the bootstrap's, or for the self-check the llvm output itself; lib.sh, tool).
 PGO=
@@ -25,6 +28,9 @@ if [ -n "${LLVM_BOOT:-}" ]; then
   TOOL=llvm-boot
   COMPILER=  # the host's
   USES=llvm  # with the host's zlib and zstd
+elif [ -n "${LLVM_TRAIN:-}" ]; then
+  TOOL=llvm-train
+  KEY_FILES=$ROOT/tools/picolibc.inc
 elif [ -n "${LLVM_PGO_GENERATE:-}" ]; then
   TOOL=llvm-instr
   PGO="-fprofile-generate=$LLVM_PGO_GENERATE"
@@ -241,6 +247,10 @@ build() {
   llvm_config cmake_ "$SRC/llvm/llvm" -DLLVM_HOST_TRIPLE=$ARCH-unknown-linux-cosmo \
     -DLLVM_ENABLE_PIC=OFF
   no_crashes "$B/zlib/configure.log" "$B/llvm/CMakeFiles/CMakeConfigureLog.yaml"
+  if [ -n "${LLVM_TRAIN:-}" ]; then
+    make $LLVM_TRAIN
+    return
+  fi
   # all of the build's output in a file, and in the job's log without IR PGO's warnings, which
   # alone could pass the CI's 4 MB log cap
   rm -f "$B/llvm-build.rc"

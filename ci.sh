@@ -1076,6 +1076,7 @@ parts() (
     i=$((i + 1))
     echo "$1/pgo/tools-$i"
   done
+  echo "$1/pgo/llvm"  # part of the llvm job, for the profile (pgo.sh, LLVM_TRAIN_TARGETS)
   for p in $(sh "$ROOT/pgo.sh" list parts); do
     echo "$1/pgo/$p"
   done
@@ -1091,6 +1092,7 @@ train() {
   p=${1##*/}
   case $p in
     tools-*) sh "$ROOT/pgo.sh" tools "$p" $(pgo_tools "${p#tools-}") ;;
+    llvm) sh "$ROOT/pgo.sh" tools llvm llvm ;;
     *) sh "$ROOT/pgo.sh" suite "$p" ;;
   esac
   rm -rf "${O:?}/$1"

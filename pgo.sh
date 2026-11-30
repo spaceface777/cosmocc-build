@@ -5,14 +5,16 @@
 #   pgo.sh instr                the instrumented LLVM: $O/$ARCH/tools/llvm-instr (tools/llvm.sh
 #                               with LLVM_PGO_GENERATE)
 #   pgo.sh tools <part> <tool>...  workload 1: the instrumented LLVM builds those tool jobs from
-#                               scratch, as their compiler, linker and binutils (COMPILER)
+#                               scratch, as their compiler, linker and binutils (COMPILER);
+#                               the tool llvm: LLVM_TRAIN_TARGETS of the llvm job
 #   pgo.sh suite <part>...      workload 2: those parts of the quercus training suite (its
 #                               train.sh), with the instrumented LLVM in the seed toolchain
 #   pgo.sh profile              every part merged into the profile, the output
 #                               $O/$ARCH/pgo/profile (llvm.profdata)
 #   pgo.sh list tools|parts     the tool jobs of workload 1, or the suite parts of workload 2
 #   pgo.sh train                all of the above (workload 1: every tool job but llvm, as
-#                               the part "tools"; workload 2: every suite part),
+#                               the part "tools", and the part "llvm"; workload 2: every suite
+#                               part),
 #                               then tools/llvm.sh
 #
 # Each workload's counts become one part, $O/$ARCH/pgo/parts/<part>.profdata.xz, with the suite's
@@ -34,10 +36,14 @@ PROFILE_REV=1
 SUITE_URL=https://gitlab.tue.nl/20223853/quercus-train-suite.git
 SUITE_COMMIT=abbbccdeadddebbeecbf6b26b9dd0a8975bc9c8a
 SUITE_PARTS="sim simlto world simnolto pico picolto pgo"
-# The tool jobs of workload 1: all but llvm (too slow instrumented, and the suite covers clang's
-# C++)
+# The tool jobs of workload 1: all but llvm, which is too slow instrumented to build whole
 PGO_TOOLS="cmake git python coreutils bsdtar ccache findutils bash diffutils grep sed patch gzip
   gawk file xz make ninja dash"
+# Workload 1's part llvm: these targets of the llvm job, with its recipe (tools/llvm.sh,
+# LLVM_TRAIN), so that the profile also covers what rebuilding LLVM itself takes: LLVM's and
+# clang's C++, their precompiled headers, and with the TableGen programs that they need first,
+# ThinLTO links by lld. (About a quarter of the llvm job's compiles.)
+LLVM_TRAIN_TARGETS="LLVMSupport LLVMCore LLVMAnalysis clangAST lldELF"
 
 # The instrumented LLVM writes its counts here. The directory is in the binary (and so in its
 # key), so that only LLVM's processes write there, not, say, Python's instrumented interpreter
@@ -103,8 +109,13 @@ tools() {
     counts_clear
     # every tool is built from scratch: its output's key covers the instrumented LLVM, but not
     # this training
-    rm -f "$O/$ARCH/tools/$t/.key"
-    COMPILER=$INSTR sh "$ROOT/tools/$t.sh"
+    if [ "$t" = llvm ]; then  # LLVM_TRAIN_TARGETS, not the whole llvm job
+      rm -f "$O/$ARCH/tools/llvm-train/.key"
+      COMPILER=$INSTR LLVM_TRAIN=$LLVM_TRAIN_TARGETS sh "$ROOT/tools/llvm.sh"
+    else
+      rm -f "$O/$ARCH/tools/$t/.key"
+      COMPILER=$INSTR sh "$ROOT/tools/$t.sh"
+    fi
     for f in "$COUNTS"/*.profraw; do
       [ -f "$f" ] || { echo "pgo.sh: building $t wrote no counts to $COUNTS" >&2; exit 1; }
       mv "$f" "$raw/tools/$t-${f##*/}"
@@ -172,6 +183,7 @@ train() {
   sh "$ROOT/libc.sh"
   instr
   tools tools $PGO_TOOLS
+  tools llvm llvm
   suite $SUITE_PARTS
   profile
   sh "$ROOT/tools/llvm.sh"
