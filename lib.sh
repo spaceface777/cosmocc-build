@@ -168,7 +168,7 @@ warm_wrap() {
   for ww_cc; do
     { echo '#!/bin/sh'
       for ww_v in CCACHE_DIR CCACHE_COMPILERTYPE CCACHE_COMPILERCHECK CCACHE_MAXSIZE \
-          CCACHE_SLOPPINESS CCACHE_DEPEND; do
+          CCACHE_SLOPPINESS; do
         eval "printf \"export %s='%s'\\n\" \"\$ww_v\" \"\$$ww_v\""
       done
       printf "exec '%s' '%s' \"\$@\"\n" "$ww_ccache" "$ww_cc"
@@ -184,13 +184,12 @@ warm_wrap() {
 # #define or __TIME__ through one; and the build writes one just before the compiles that use
 # it, whose direct mode ccache would otherwise skip as the header is too new to trust its time
 # (include_file_mtime, _ctime).
-# Depend mode: where a compile writes its dependencies (-MD, as CMake's builds do), ccache takes
-# its headers from them and never runs the preprocessor, which a miss otherwise costs; the
-# preprocessor's fallback only finds a hit when the paths change, and ours don't. Compiles
-# without -MD (cosmo's, which uses mkdeps) keep the direct mode.
+# Not ccache's depend mode, though its misses cost less: clang 23's TokenKinds.def uses #embed,
+# which makes ccache give up its direct mode for every compile that includes it (most of clang),
+# and the depend mode then never finds a result. The direct mode falls back to the preprocessor.
 warm_compiler() {
   export CCACHE_DIR="$WARM/ccache" CCACHE_COMPILERTYPE=$1 CCACHE_COMPILERCHECK="string:$2"
-  export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-4G} CCACHE_DEPEND=1 \
+  export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-4G} \
     CCACHE_SLOPPINESS=time_macros,pch_defines,include_file_mtime,include_file_ctime
 }
 

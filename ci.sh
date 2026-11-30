@@ -444,6 +444,10 @@ warm_get() {  # warm_get <output>: its job's last warm caches into $O/warm, and 
   export WARM=$O/warm
   # as unused, until this job uses them (warm_put)
   find "$O/warm" -type f -exec touch -d @0 {} +
+  # ccache keeps its statistics in the cache: this job's only, from here
+  if [ -d "$O/warm/ccache" ]; then
+    CCACHE_DIR=$O/warm/ccache "$(warm_ccache)" --zero-stats >/dev/null
+  fi
   date +%s >"$O/warm.start"
 }
 
@@ -458,6 +462,9 @@ warm_put() {  # warm_put <output>: save the warm caches that its job used, if an
     CCACHE_DIR=$O/warm/ccache "$c" --evict-older-than "$(($(date +%s) - start))s" >/dev/null
   fi
   if [ -d "$O/warm/thinlto" ]; then
+    # hits: restored objects that lld read; misses: the ones that it wrote
+    log "ThinLTO cache: $(find "$O/warm/thinlto" -type f ! -newermt "@$start" -newerat "@$start" |
+      wc -l) hits, $(find "$O/warm/thinlto" -type f -newermt "@$start" | wc -l) misses"
     find "$O/warm/thinlto" -type f ! -newerat "@$start" -delete
   fi
   tar -C "$O/warm" -cf - . | zstd -T0 -3 -q >"$O/warm.tar.zst"
