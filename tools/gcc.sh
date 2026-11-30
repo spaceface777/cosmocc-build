@@ -12,6 +12,9 @@ USES="gcc gmp mpfr mpc binutils"
 COMPILER=${COMPILER-}
 
 build() {
+  # -O2, after the tool flags' -Os, as for LLVM: a compiler's speed matters more than its size.
+  # (GCC's configure would use -O2 itself, but takes CFLAGS and CXXFLAGS in its place)
+  export CFLAGS="$CFLAGS -O2" CXXFLAGS="$CXXFLAGS -O2"
   src gcc gmp mpfr mpc binutils
   for p in gmp mpfr mpc; do
     ln -sfn ../$p "$SRC/gcc/$p"
