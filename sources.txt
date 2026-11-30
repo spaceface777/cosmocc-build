@@ -4,8 +4,8 @@
 # seed: a native package of an earlier release of ours, whose LLVM builds LLVM and whose layout
 # every tool job's toolchain has (its version is the release that ci.sh prune always keeps; both
 # lines name the same release). Bump the seed when LLVM or its bootstrap libc needs to change.
-seed-x86_64  https://github.com/spaceface777/cosmocc-build/releases/download/2026.11.23-132/cosmocc-amd64.tar.xz a48ac17dd5d608f60d72a7b0408223de405f8b1099ad133b46544a95df43ec60
-seed-aarch64 https://github.com/spaceface777/cosmocc-build/releases/download/2026.11.23-132/cosmocc-arm64.tar.xz 62a08841a35eb5b5a65bcfbe53ebcfd8a700b6b46ce78836d394c726ae0b1afb
+seed-x86_64  https://github.com/spaceface777/cosmocc-build/releases/download/2026.11.29-3/cosmocc-amd64.tar.xz b86b002f5c812b7e7c9fd8fa01b0526a5243f1be37b4be5aea3f3b863bb8ac3d
+seed-aarch64 https://github.com/spaceface777/cosmocc-build/releases/download/2026.11.29-3/cosmocc-arm64.tar.xz c5cd4a860d5780075ad874c3a09170e30f5fed5b71e430cee9543ff3ce5849cc
 
 # libc: cosmocc 4.0.2's GCC builds it
 cosmocc      https://github.com/jart/cosmopolitan/releases/download/4.0.2/cosmocc-4.0.2.zip                            85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44
