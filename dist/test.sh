@@ -267,8 +267,9 @@ assert ssl.create_default_context().get_ca_certs()
 assert readline.backend == \"editline\"
 " && python -m venv venv && venv/bin/python -m pip --version | grep -q "venv"' sh "$K" "$W/work"
 # The bundle's CMake builds APEs by default (share/cosmocc/toolchain.cmake): with no toolchain
-# file, compiler or target system, and on every host, programs that it builds and runs. A project
-# that sets its own target system keeps it, as Zephyr does.
+# file, compiler or target system, and on every host, programs that it builds and runs, with the
+# bundle's libraries (find_package). A project that sets its own target system keeps it, as
+# Zephyr does.
 mkdir -p "$W/work/cm" "$W/work/own"
 cat >"$W/work/cm/CMakeLists.txt" <<'EOF'
 cmake_minimum_required(VERSION 3.20)
@@ -278,7 +279,14 @@ check_c_source_runs("int main(void) { return 0; }" RUNS)
 if(NOT RUNS)
   message(FATAL_ERROR "try_run failed")
 endif()
+# the bundle's zlib, for the target, not the host's
+find_package(ZLIB REQUIRED)
+get_filename_component(root "${CMAKE_C_COMPILER}/../.." ABSOLUTE)
+if(NOT ZLIB_LIBRARIES MATCHES "^${root}/" OR NOT ZLIB_INCLUDE_DIRS MATCHES "^${root}/")
+  message(FATAL_ERROR "not the bundle's zlib: ${ZLIB_INCLUDE_DIRS} ${ZLIB_LIBRARIES}")
+endif()
 add_executable(hello ../hello.c)
+target_link_libraries(hello ZLIB::ZLIB)
 enable_testing()
 add_test(NAME hello COMMAND hello)
 EOF

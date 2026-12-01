@@ -26,6 +26,13 @@ endif()
 # CMake finds the binary tools by the compilers' prefix.
 set(CMAKE_C_COMPILER "${cosmocc_bin}/${CMAKE_SYSTEM_PROCESSOR}-unknown-cosmo-cc")
 set(CMAKE_CXX_COMPILER "${cosmocc_bin}/${CMAKE_SYSTEM_PROCESSOR}-unknown-cosmo-c++")
+# find_package, find_library and find_path: $COSMOS first, then the bundle's libraries for the
+# target CPU (zlib, OpenSSL, ...), before the host's prefixes, whose headers are for its own C
+# library. (The platform files append the host's to these.)
+list(PREPEND CMAKE_SYSTEM_PREFIX_PATH "${cosmocc_bin}/../${CMAKE_SYSTEM_PROCESSOR}-linux-cosmo")
+if(NOT "$ENV{COSMOS}" STREQUAL "")
+  list(PREPEND CMAKE_SYSTEM_PREFIX_PATH "$ENV{COSMOS}")
+endif()
 # The platform files reset CMAKE_EXECUTABLE_SUFFIX after this file, but not these.
 set(CMAKE_EXECUTABLE_SUFFIX_C .exe)
 set(CMAKE_EXECUTABLE_SUFFIX_CXX .exe)

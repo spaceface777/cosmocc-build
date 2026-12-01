@@ -118,8 +118,10 @@ The bundle's CMake builds APEs by default. For a new build directory that names 
 file, compiler (`CC`, `CXX`) or target system, it uses `share/cosmocc/toolchain.cmake`. That
 file selects the bundle's default compiler for the host's architecture and names executables
 `*.exe`.
-Other CMake versions can use it with `--toolchain`. To build for the host instead, set `CC`
-and `CXX`, or pass `-DCMAKE_TOOLCHAIN_FILE=`.
+`find_package` and the other `find_*` commands search `$COSMOS`, then the bundle's libraries for
+the target, and then the host's directories. Other CMake versions can use it with
+`--toolchain`. To build for the host instead, set `CC` and `CXX`, or pass
+`-DCMAKE_TOOLCHAIN_FILE=`.
 
 The Unix installer also accepts `--dir`, `--version`, `--flavor` (`full`, `gcc` or `clang`),
 `--fat`, and `--archive`. If the system's tar
