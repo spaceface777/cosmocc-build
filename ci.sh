@@ -28,11 +28,12 @@
 # The training jobs run only when the profile's key isn't stored, and only for the parts that
 # aren't stored: a pipeline that failed in the training trains only what it lacked.
 #
-# The keys of llvm and of the profile are <hard>-<weak> (lib.sh, job): the libc is llvm's weak
-# input, LLVM's sources the profile's. Where one isn't stored, the plan takes the newest stored
-# one with the same hard inputs: on a branch other than the default one always (it lags), on the
-# default branch where a maintainer vouched for it (a run of the workflow by hand with the inputs
-# vouch=llvm, vouch=profile or vouch=llvm,profile, and vouch_message=<why>: the plan stores the
+# The keys of llvm, of its profile and of GCC's are <hard>-<weak> (lib.sh, job): the libc is
+# llvm's weak input, LLVM's sources the profile's, and the driver and binutils GCC's profile's
+# (pgo-gcc.sh). Where one isn't stored, the plan takes the newest stored one with the same hard
+# inputs: on a branch other than the default one always (it lags), on the default branch where a
+# maintainer vouched for it (a run of the workflow by hand with the inputs vouch=llvm, profile,
+# gcc, or a list of them such as llvm,profile, and vouch_message=<why>: the plan stores the
 # tag <output>.<key>.vouch, which later plans follow and the release notes show; delete it to
 # undo). no_vouch=1 takes neither: every input counts.
 #
@@ -300,6 +301,7 @@ keys() {
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/libc.sh" >/dev/null
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo-gcc.sh" instr >/dev/null
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo-gcc.sh" profile >/dev/null
+    settle $a/pgo/gcc
   done
   for a in x86_64 aarch64; do
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/libc.sh" >/dev/null
@@ -346,7 +348,7 @@ settle() {
   esac
 }
 
-# resolve <output>: in the plan, when <output> (llvm or the profile) isn't stored, take the stored
+# resolve <output>: in the plan, when <output> (llvm or a profile) isn't stored, take the stored
 # one that only its weak inputs differ from, if a vouch or a branch says so (see the top)
 resolve() {
   local k n v alt
@@ -1069,7 +1071,7 @@ notes_data() {
   echo "<!-- For tools, not people (ci.sh notes_data):"
   echo "| LLVM | sources \`$(llvm_sources)\`"
   for a in x86_64 aarch64; do
-    for x in tools/llvm pgo/profile; do
+    for x in tools/llvm pgo/profile pgo/gcc; do
       echo "| $a ${x#*/} | \`$(cat "$O/plan/$a/$x/.key")\`"
     done
   done
@@ -1110,7 +1112,7 @@ prune() {
   # the current keys, and those that a vouch stands for (.wanted), but not the instrumented
   # LLVM's and GCCs', the bootstrap's and the training parts' (only the training, FORCE=boot and
   # the profile job use them, soon after they're built); the profiles' (LLVM's, GCC's), yes; and
-  # every key that a kept release's notes name (its LLVM and profile, to rebuild them). As tags:
+  # every key that a kept release's notes name (its LLVM and profiles, to rebuild them). As tags:
   # ctag shortens them
   find "$O/plan" \( -name .key -o -name .wanted \) ! -path '*/llvm-instr/*' \
     ! -path '*/gcc-*-instr/*' ! -path '*/llvm-boot/*' \

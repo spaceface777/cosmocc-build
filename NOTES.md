@@ -100,7 +100,8 @@ warns otherwise.
 The PGO training clones the training suite from the university's GitLab with a read-only
 deploy token: the repository secret `SUITE_AUTH`, as `<username>:<token>`.
 
-Libc is a weak input of LLVM. LLVM's sources are a weak input of its PGO profile.
+Libc is a weak input of LLVM. LLVM's sources are a weak input of its PGO profile. The driver
+(`dist/cosmocross.c`) and binutils are weak inputs of GCC's PGO profile.
 Branch builds can reuse a previous result when only a weak input changes. On the default
 branch, the plan rebuilds in that case unless a maintainer explicitly vouches for reuse.
 
@@ -109,7 +110,7 @@ A run by hand takes these inputs, as in `gh workflow run ci.yml -r main -f vouch
 
 | Workflow input | Effect |
 |---|---|
-| `vouch=llvm`, `profile`, or `llvm,profile` | Reuse a result whose weak input changed. Supply `vouch_message` with the reason. |
+| `vouch=llvm`, `profile`, `gcc`, or a list such as `llvm,profile` | Reuse a result whose weak input changed: LLVM, its profile, or GCC's profile. Supply `vouch_message` with the reason. |
 | `no_vouch=1` | Require all inputs to match. On the default branch, also run the self-check. |
 | `force=llvm` | Rebuild LLVM with the same builder and compare. |
 | `force=selfcheck` | Build LLVM with itself and compare. The seed must have the same LLVM sources. |

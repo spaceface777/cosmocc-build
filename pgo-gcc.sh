@@ -18,14 +18,17 @@
 # so configure runs what it builds.
 #
 # The profile's key: this script (the workload), its projects' sources, GCC's sources and recipe
-# (tools/gcc.sh), the driver and the seed release, whose clang builds the instrumented GCC, but
-# not lib.sh, nor the libc's sources: as for LLVM's profile, a new cosmopolitan pin, which
-# changes the libc little, keeps the profile. To train again with nothing else changed, bump
-# PROFILE_REV.
+# (tools/gcc.sh), its intrinsic headers and the seed release, whose clang builds the instrumented
+# GCC, but not lib.sh, nor the libc's sources: as for LLVM's profile, a new cosmopolitan pin,
+# which changes the libc little, keeps the profile. Its weak input: the driver (dist/cosmocross.c)
+# and binutils, which the workload runs but which don't decide the code that GCC generates. Where
+# only they changed, a branch reuses the stored profile, and the default branch does where a
+# maintainer vouches for it (vouch=gcc; ci.sh, resolve), as for LLVM's profile. To train again
+# with nothing else changed, bump PROFILE_REV.
 set -eu
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
-USES="seed-$ARCH gcc gmp mpfr mpc binutils zlib zstd xz openssl ninja"
+USES="seed-$ARCH gcc gmp mpfr mpc zlib zstd xz openssl ninja"
 LIBC_USES="cosmocc cosmopolitan tzcode tzdata"  # the libc's sources: not in the key (above)
 PROFILE_REV=1
 
@@ -145,9 +148,8 @@ workload() {
 }
 
 profile() {
-  WEAK=
-  KEY_NOLIB=1 job "$PROFILE" "$ROOT/tools/gcc.sh" "$ROOT/dist/cosmocross.c" \
-    "$ROOT/dist/gcc-intrinsics.py"
+  WEAK=$(USES=binutils KEY_NOLIB=1 key "$ROOT/dist/cosmocross.c")
+  KEY_NOLIB=1 job "$PROFILE" "$ROOT/tools/gcc.sh" "$ROOT/dist/gcc-intrinsics.py"
 }
 
 build() {
