@@ -103,7 +103,9 @@ CACHE_PKG=cosmocc-build-cache  # use a new name if the stored format changes
 REG=https://ghcr.io
 IMG=$(echo "$OWNER/$CACHE_PKG" | tr '[:upper:]' '[:lower:]')
 
-api() {  # api [curl option...] <url>: a GitHub API request with this job's token
+# api [curl option...] <url>: a GitHub API request with this job's token. Every curl here retries
+# on any error (.github/.curlrc); a request that may well be a 404 says --no-retry-all-errors.
+api() {
   curl -fsS --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" \
     -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$@"
 }
@@ -709,7 +711,8 @@ plan() {
 # quota, and the installers' users need nothing of it, but its size would bill
 visibility() {
   local v
-  v=$(api "$GH/users/$OWNER/packages/container/$CACHE_PKG" 2>/dev/null | jq -r .visibility) || v=
+  v=$(api --no-retry-all-errors "$GH/users/$OWNER/packages/container/$CACHE_PKG" 2>/dev/null |
+    jq -r .visibility) || v=
   case $v in
     public|'') ;;
     *) warn "the build cache ghcr.io/$IMG is $v: make it public in its package settings" \
@@ -924,7 +927,8 @@ release() {
     (cd "$d" && sha256sum -- symtabs.tar.xz bsdtar ape-arm64.macho install.sh install.ps1)
   } >"$O/CONTENT"
   if [ -n "${PUBLISH:-}" ]; then
-    latest=$(api "$GH/repos/$REPO/releases/latest" 2>/dev/null | jq -r '.tag_name // empty') ||
+    latest=$(api --no-retry-all-errors "$GH/repos/$REPO/releases/latest" 2>/dev/null |
+      jq -r '.tag_name // empty') ||
       latest=
     if [ -n "$latest" ] && published "$latest" &&
       text "release-content.$latest" | cmp -s - "$O/CONTENT"; then
@@ -957,7 +961,8 @@ release() {
       make_latest: "true"}' >"$O/release.json"
   # or, if a job that failed while uploading made it (the packages name their release), the same
   # release again, without the assets that it has
-  if api "$GH/repos/$REPO/releases/tags/$V" >"$O/created.json" 2>/dev/null; then
+  if api --no-retry-all-errors "$GH/repos/$REPO/releases/tags/$V" >"$O/created.json" \
+      2>/dev/null; then
     log "release $V exists: finish it"
     id=$(jq -r .id "$O/created.json")
     api -o /dev/null -X PATCH -H "Content-Type: application/json" --data-binary @"$O/release.json" \

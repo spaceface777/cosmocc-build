@@ -24,7 +24,9 @@ done
 if [ -n "${PLAN_VARS:-}" ]; then
   echo "$PLAN_VARS" | base64 -d | grep -v '=$' >>"$env" || :
 fi
-docker run --rm -v "$PWD:/w" -w /w --env-file "$env" debian:trixie-slim sh -c '
+# CURL_HOME: .github/.curlrc, retries for every curl
+docker run --rm -v "$PWD:/w" -w /w --env-file "$env" -e CURL_HOME=/w/.github \
+  debian:trixie-slim sh -c '
   apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl \
     xz-utils bzip2 unzip patch m4 make perl cmake python3 meson ninja-build jq zstd \
     $1 >/dev/null &&
