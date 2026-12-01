@@ -1,14 +1,18 @@
-Subject: Ignore the environment and name the executable that was started on Cosmopolitan
+Subject: Ignore PYTHONHOME and name the executable that was started on Cosmopolitan
 
-Set isolated environment behavior for the bundled interpreter and name the
-executable by the path that started it: the one given to execve where Linux
-tells it (AT_EXECFN), so that a venv's bin/python link finds its venv, or
-else Cosmopolitan's executable path API. This lets Python find its embedded
-library and report the executable even when invoked through an alias.
+Ignore PYTHONHOME, which would point the bundled interpreter at another
+Python's library instead of the one in its zip, and the user's
+site-packages, which are another Python's; the other PYTHON* variables, such
+as PYTHONPATH, work. Name the executable by the path that started it: the one
+given to execve where Linux tells it (AT_EXECFN), so that a venv's bin/python
+link finds its venv, or else Cosmopolitan's executable path API. This lets
+Python find its embedded library and report the executable even when invoked
+through an alias. Test: dist/test.sh, "Python reads PYTHONPATH, not
+PYTHONHOME".
 
 --- a/Programs/python.c
 +++ b/Programs/python.c
-@@ -8,6 +8,79 @@
+@@ -8,6 +8,78 @@
  {
      return Py_Main(argc, argv);
  }
@@ -49,23 +53,22 @@ library and report the executable even when invoked through an alias.
 +    return buf;
 +}
 +
-+/* The bundled interpreter ignores the PYTHON* environment variables (-E) and the user's
-+   site-packages (-s), so that only the bundle decides what it imports. The script's directory
-+   still comes first on sys.path. sys.executable names the file that was started (executable()),
-+   because argv[0] can be a bare command name, and on Windows a native path. The pre-initialization reads the
-+   options that Py_InitializeFromConfig() would not see (-X dev, -X utf8, -I, -E), and ignores
-+   PYTHONMALLOC, PYTHONUTF8 and PYTHONDEVMODE. */
++/* The bundled interpreter ignores PYTHONHOME, which would point it at another Python's library
++   instead of its own, in its zip, and the user's site-packages (-s), which are another
++   Python's; the other PYTHON* variables, such as PYTHONPATH, work. sys.executable names the
++   file that was started (executable()), because argv[0] can be a bare command name, and on
++   Windows a native path. The pre-initialization reads the options that
++   Py_InitializeFromConfig() would not see (-X dev, -X utf8, -I, -E). */
 +int
 +main(int argc, char **argv)
 +{
++    unsetenv("PYTHONHOME");
 +    PyPreConfig preconfig;
 +    PyPreConfig_InitPythonConfig(&preconfig);
-+    preconfig.use_environment = 0;
 +    PyStatus status = Py_PreInitializeFromBytesArgs(&preconfig, argc, argv);
 +
 +    PyConfig config;
 +    PyConfig_InitPythonConfig(&config);
-+    config.use_environment = 0;
 +    config.user_site_directory = 0;
 +    if (!PyStatus_Exception(status)) {
 +        status = PyConfig_SetBytesString(&config, &config.executable, executable());

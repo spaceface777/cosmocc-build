@@ -1,7 +1,8 @@
 #!/bin/sh
-# bundle.sh <toolchain>: test the bundled Python: its identity, the pinned packages, isolation
-# from the environment, subprocess (cwd, sessions, pipes, killpg), sys.executable through an
-# alias, and the west launcher's argument boundaries, from a directory whose path has spaces.
+# bundle.sh <toolchain>: test the bundled Python: its identity, the pinned packages, PYTHONPATH,
+# isolation from PYTHONHOME and the user site, subprocess (cwd, sessions, pipes, killpg),
+# sys.executable through an alias, and the west launcher's argument boundaries, from a directory
+# whose path has spaces.
 set -eu
 
 [ $# -eq 1 ] || { echo "usage: $0 <toolchain>" >&2; exit 2; }
@@ -12,10 +13,11 @@ t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 d="$t/work dir"
 mkdir -p "$d/bin dir" "$d/user site" "$d/env path"
-# shadows the standard library, if PYTHONPATH or the user site were used
-printf 'raise SystemExit("imported the wrong json")\n' >"$d/env path/json.py"
+# PYTHONPATH's module, and one that shadows the standard library, if the user site were used
+printf 'FROM = "PYTHONPATH"\n' >"$d/env path/envmod.py"
 mkdir -p "$d/user site/.local/lib/python3.15/site-packages"
-cp "$d/env path/json.py" "$d/user site/.local/lib/python3.15/site-packages/"
+printf 'raise SystemExit("imported the wrong json")\n' \
+  >"$d/user site/.local/lib/python3.15/site-packages/json.py"
 
 ok() {
   echo "ok: $*"
@@ -26,10 +28,13 @@ import importlib, os, platform, signal, subprocess, sys, tempfile, time
 
 assert (os.name, sys.platform) == ("posix", "cosmo"), (os.name, sys.platform)
 assert platform.system() in ("Linux", "Darwin", "Windows"), platform.system()
-assert sys.flags.ignore_environment and sys.flags.no_user_site, sys.flags
+assert not sys.flags.ignore_environment and sys.flags.no_user_site, sys.flags
 assert sys.path[0] == os.path.dirname(os.path.abspath(__file__)), sys.path
-import json  # the standard library's, not PYTHONPATH's or the user site's
-print(f"ok: identity {os.name} {sys.platform} {platform.system()} {platform.machine()}, isolation")
+import json  # the standard library's, not the user site's
+import envmod  # PYTHONPATH's
+assert envmod.FROM == "PYTHONPATH"
+print(f"ok: identity {os.name} {sys.platform} {platform.system()} {platform.machine()}, "
+      f"PYTHONPATH, no PYTHONHOME or user site")
 
 for name in ["argparse", "concurrent.futures", "csv", "dataclasses", "decimal", "hashlib", "pathlib",
              "shlex", "shutil", "statistics", "tomllib", "zipfile", "zlib", "colorama",
@@ -84,12 +89,13 @@ w=$("$py" -c pass 2>&1)
 [ -z "$w" ] || { echo "$w" >&2; exit 1; }
 ok "starts without warnings"
 
-# options of the pre-initialization still work (-X dev), and its environment variables are ignored
-f=$(PYTHONDEVMODE=1 PYTHONUTF8=0 PYTHONMALLOC=malloc_debug "$py" -c 'import sys
+# options of the pre-initialization work (-X dev), and so do its environment variables
+f=$(PYTHONDEVMODE=1 PYTHONUTF8=0 "$py" -c 'import sys
 print(int(sys.flags.dev_mode), sys.flags.utf8_mode)')
-[ "$f" = "0 1" ]
+[ "$f" = "1 0" ]
+[ "$("$py" -c 'import sys; print(int(sys.flags.dev_mode), sys.flags.utf8_mode)')" = "0 1" ]
 [ "$("$py" -X dev -X utf8=0 -c 'import sys; print(int(sys.flags.dev_mode), sys.flags.utf8_mode)')" = "1 0" ]
-ok "-X dev and -X utf8; PYTHONDEVMODE, PYTHONUTF8 and PYTHONMALLOC ignored"
+ok "-X dev and -X utf8, PYTHONDEVMODE and PYTHONUTF8"
 
 # sys.executable through an alias names a program that starts this interpreter
 ln -s "$py" "$d/bin dir/python3"
