@@ -180,7 +180,8 @@ pgo_corpus() {
 # their native objects in lld's cache ($WARM/thinlto). Both are content-addressed, so neither
 # can change an output: a hit is the object that compiling again would give. ccache knows a
 # compiler by the string given (warm_compiler), not by its file's time, which a fresh job's
-# copy of the toolchain changes.
+# copy of the toolchain changes; for clang, the string covers the headers that its driver
+# includes without the command line saying so (warm_toolchain).
 
 # warm_ccache: our ccache, the seed release's, made ELF (as seed_toolchain makes its programs),
 # for the host: the libc job builds x86-64's macOS loaders with ARCH=x86_64 on AArch64 too. Its
@@ -252,8 +253,10 @@ warm_toolchain() {
   if is_ape "$1/bin/llvm"; then
     "$1/bin/assimilate" -ec "$1/bin/llvm"
   fi
-  wt_id=$(sha256sum <"$1/bin/llvm")  # (an assignment: set -e stops the job without it)
-  warm_compiler clang "${wt_id%% *}"
+  # and the headers that it includes itself (-include libc/integral/normalize.inc, which includes
+  # the rest of libc/integral): ccache sees only the command line, so it never hashes them
+  wt_id=$(cat "$1/bin/llvm" $(find "$1/include/libc/integral" -type f | sort) | sha256sum)
+  warm_compiler clang "${wt_id%% *}"  # (an assignment above: set -e stops the job without it)
   warm_wrap "$B/warm-bin" "$CC" "$CXX"
   export CC="$B/warm-bin/${CC##*/}" CXX="$B/warm-bin/${CXX##*/}"
 }
