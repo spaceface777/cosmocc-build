@@ -147,7 +147,7 @@ for a in x86_64 aarch64; do
 
   # strip leaves an APE as it is (install -s, cmake --install --strip), and objcopy refuses one:
   # they would keep only its PE file. An ELF still strips.
-  for s in "$bin/$a-linux-cosmo-strip"; do
+  for s in "$bin/$a-unknown-cosmo-strip" "$bin/llvm-strip"; do
     [ -e "$s" ] || continue
     cp "$o/two $a.com" "$o/strip $a.com"
     "$s" "$o/strip $a.com"
@@ -155,7 +155,7 @@ for a in x86_64 aarch64; do
     "$s" -o "$o/strip $a.elf" "$o/two $a.com.dbg"
     [ "$(wc -c <"$o/strip $a.elf")" -lt "$(wc -c <"$o/two $a.com.dbg")" ]
   done
-  for s in "$bin/$a-linux-cosmo-objcopy"; do
+  for s in "$bin/$a-unknown-cosmo-objcopy" "$bin/llvm-objcopy"; do
     [ -e "$s" ] || continue
     if "$s" "$o/two $a.com" "$o/objcopy $a.com" 2>"$o/objcopy $a.err"; then exit 1; fi
     grep -q "Actually Portable Executable" "$o/objcopy $a.err"

@@ -29,6 +29,7 @@ Each case passed after rebuilding the affected tool with only its patch on that 
 | 0012 | lld reports its internal symbol and string tables as orphans. |
 | 0013 | `symbol not found: second` |
 | 0017 | Not yet run on its own. LLVM 23.1.6's lld, in CI run 46333504681, failed the training suite's AArch64 prelink with `unknown relocation (282) against symbol cosmo_demangle`; LLVM 22.1.8's linked it. |
+| 0018 | Run "strip and objcopy leave an APE as it is" in [driver.sh](../driver.sh) with `llvm-strip` and `llvm-objcopy`. Before the patch, `llvm-strip` wrote the PE file alone (on x86-64 Linux, it crashed). |
 
 Build the ELF linker and objcopy in a clean llvm-project checkout:
 

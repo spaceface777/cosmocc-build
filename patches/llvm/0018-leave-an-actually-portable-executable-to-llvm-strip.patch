@@ -1,0 +1,60 @@
+Subject: Leave an Actually Portable Executable to llvm-strip, and refuse it to llvm-objcopy
+
+An Actually Portable Executable (Cosmopolitan's) is also a PE file, and
+llvm-strip and llvm-objcopy read it as one: what they wrote was that PE file
+alone, which ran only on Windows (on x86-64 Linux, llvm-strip crashed). An APE
+has no debug information to strip: that is in the ELF beside it, NAME.dbg. So
+llvm-strip leaves one as it is, as install -s and cmake --install --strip
+expect, and llvm-objcopy, or llvm-strip with -o, refuses one and names the ELF.
+Test: tests/driver.sh, "strip and objcopy leave an APE as it is".
+
+diff --git a/llvm/tools/llvm-objcopy/llvm-objcopy.cpp b/llvm/tools/llvm-objcopy/llvm-objcopy.cpp
+index 482249f67..a2d3c56e6 100644
+--- a/llvm/tools/llvm-objcopy/llvm-objcopy.cpp
++++ b/llvm/tools/llvm-objcopy/llvm-objcopy.cpp
+@@ -148,6 +148,20 @@ static StringRef toFileFormatName(FileFormat Fmt) {
+   }
+ }
+ 
++// An Actually Portable Executable (Cosmopolitan's) is also a PE file, which is
++// all that a copy would keep: the program would run only on Windows. Its debug
++// information is in the ELF beside it, NAME.dbg, and its symbols in its zip.
++static bool isActuallyPortable(StringRef Path) {
++  if (Path == "-")
++    return false;
++  ErrorOr<std::unique_ptr<MemoryBuffer>> Buf =
++      MemoryBuffer::getFileSlice(Path, 6, 0);
++  if (!Buf)
++    return false;
++  StringRef Magic = (*Buf)->getBuffer();
++  return Magic == "MZqFpD" || Magic == "jartsr" || Magic == "APEDBG";
++}
++
+ /// The function executeObjcopy does the higher level dispatch based on the type
+ /// of input (raw binary, archive or single object file) and takes care of the
+ /// format-agnostic modifications, i.e. preserving dates.
+@@ -273,8 +287,24 @@ int llvm_objcopy_main(int argc, char **argv, const llvm::ToolContext &) {
+     return 1;
+   }
+ 
++  // strip leaves an Actually Portable Executable as it is, since it has
++  // nothing to strip; a copy of one is an error
++  bool IsStrip = sys::path::stem(ToolName).ends_with_insensitive("strip") &&
++                 !sys::path::stem(ToolName).contains_insensitive("bitcode");
+   int ret = 0;
+   for (ConfigManager &ConfigMgr : DriverConfig->CopyConfigs) {
++    const CommonConfig &Common = ConfigMgr.Common;
++    if (isActuallyPortable(Common.InputFilename)) {
++      if (IsStrip && Common.OutputFilename == Common.InputFilename)
++        continue;
++      WithColor::error(errs(), ToolName)
++          << "'" << Common.InputFilename
++          << "': an Actually Portable Executable, of which this would keep "
++             "only the PE file; use "
++          << Common.InputFilename << ".dbg, its ELF\n";
++      ret = 1;
++      continue;
++    }
+     assert(!ConfigMgr.Common.ErrorCallback);
+     ConfigMgr.Common.ErrorCallback = reportWarning;
+     if (Error E = executeObjcopy(ConfigMgr)) {
