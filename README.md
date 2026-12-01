@@ -25,10 +25,10 @@ Each release has three flavors, each as a fat archive and two native archives:
 | gcc | GCC | `cosmocc-gcc.tar.xz` | `cosmocc-gcc-amd64.tar.xz`, `cosmocc-gcc-arm64.tar.xz` |
 | clang | Clang | `cosmocc-clang.tar.xz` | `cosmocc-clang-amd64.tar.xz`, `cosmocc-clang-arm64.tar.xz` |
 
-The fat archive contains executables for both architectures, and the libraries for both. Each
-native archive contains the tools for one architecture, the C library for both compiler targets,
-and the other libraries (zlib, OpenSSL, ...) for its own architecture only. The full and clang
-flavors also provide C runtimes for the Raspberry Pi Pico and Pico 2.
+The fat archive contains executables for both architectures. Each native archive contains the
+tools for one architecture. Both contain the libraries (the C library, zlib, OpenSSL, ...) for
+both compiler targets. The full and clang flavors also provide C runtimes for the Raspberry Pi
+Pico and Pico 2.
 
 ## Install and use
 

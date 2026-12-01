@@ -173,6 +173,14 @@ for a in x86_64 aarch64; do
   if grep -qwE '_start|main|exit' "$o/r $a.txt"; then exit 1; fi
   ok "$comp $a: -r links the objects alone"
 
+  # the bundle's libraries, for each target, in a native package too: by name, and pkg-config's
+  printf '#include <curl/curl.h>\n#include <stdio.h>\n#include <zlib.h>\n%s\n' \
+    'int main(void) { printf("%d\n", 40 + !!zlibVersion() + !!curl_version()); }' >"$o/libs $a.c"
+  "$cc" -o "$o/libs $a.com" "$o/libs $a.c" -lcurl -lssl -lcrypto -lzstd -lz
+  check "$o/libs $a.com" "$a"
+  "$bin/$a-unknown-cosmo-pkg-config" --exists zlib libcurl openssl sqlite3 libffi
+  ok "$comp $a: the bundle's libraries"
+
   # -pthread links quietly: threads are part of the C library
   "$cc" -pthread -o "$o/pthread $a.com" "$o/main $a.o" 2>"$o/pthread $a.err"
   [ ! -s "$o/pthread $a.err" ]

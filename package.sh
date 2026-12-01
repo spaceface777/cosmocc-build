@@ -284,10 +284,10 @@ merge() {
   arch_names "$2"
 }
 
-# merge_deps <arch> <deps output> <tree>: the deps job's libraries, for programs to link (the
-# drivers search <arch>-linux-cosmo/lib and include, pkgconf its lib/pkgconfig), with headers of
-# their own architecture (ffitarget.h, OpenSSL's configuration.h), and .pc files that find their
-# prefix from where they are; and the curl program
+# merge_deps <arch> <deps output> <tree> [libraries]: the deps job's libraries, for programs to
+# link (the drivers search <arch>-linux-cosmo/lib and include, pkgconf its lib/pkgconfig), with
+# headers of their own architecture (ffitarget.h, OpenSSL's configuration.h), and .pc files that
+# find their prefix from where they are; and the curl program, unless only the libraries
 merge_deps() {
   local d f p
   d=$3/$1-linux-cosmo
@@ -303,7 +303,7 @@ merge_deps() {
       exit 1
     fi
   done
-  cp -a "$2/bin/curl" "$3/bin/"
+  [ "${4:-}" = libraries ] || cp -a "$2/bin/curl" "$3/bin/"
 }
 
 # arch_names <tree>: the per-architecture compiler and binutils names, <arch>-unknown-cosmo-*.
@@ -435,10 +435,12 @@ package_fat() {
 package_native() {
   local target f
   merge "$ARCH" "$OUT"
-  # clang builds for both targets. Add the opposite target's link inputs.
+  # The compilers build for both targets. Add the opposite target's link inputs: its C library,
+  # and the libraries that the fat package has too (zlib, OpenSSL, ...).
   target=$other-linux-cosmo
   mkdir -p "$OUT/$target/lib"
   cp -a "$O/$other/libc/$target/lib/." "$OUT/$target/lib/"
+  merge_deps "$other" "$O/$other/tools/deps" "$OUT" libraries
   cp -a "$O/$other/libc/bin/ape-$other.elf" "$OUT/bin/"
 
   find "$OUT" -type f | sort | while read -r f; do

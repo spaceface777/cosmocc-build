@@ -276,9 +276,9 @@ forced() {  # forced <step>: is <step> in $FORCE?
 inputs() {  # inputs pkg/<flavor>-<amd64|arm64|fat>: the outputs that the package is made from
   local a t
   for a in x86_64 aarch64; do
-    echo $a/libc  # a native package's other target's runtime, too
+    echo $a/libc  # a native package's other target's runtime and libraries, too
     case $1:$a in
-      pkg/*-amd64:aarch64|pkg/*-arm64:x86_64) ;;
+      pkg/*-amd64:aarch64|pkg/*-arm64:x86_64) echo $a/tools/deps ;;
       *) for t in $TOOLS; do
            case ${1#pkg/}:$t in gcc-*:llvm|clang-*:gcc-*) continue ;; esac
            echo $a/tools/$t
