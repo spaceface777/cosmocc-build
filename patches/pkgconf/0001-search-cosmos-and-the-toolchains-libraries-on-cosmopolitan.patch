@@ -1,0 +1,73 @@
+Subject: Search $COSMOS and the toolchain's libraries for .pc files on Cosmopolitan
+
+pkgconf's default search path is a directory fixed when it's built, or on
+Windows, one relative to the program. On Cosmopolitan, it's $COSMOS/lib/
+pkgconfig when $COSMOS is set, as cosmocc's drivers look for headers and
+libraries in $COSMOS, then the libraries that the toolchain comes with,
+beside its own: <bin>/../<arch>-linux-cosmo/lib/pkgconfig. The architecture
+is the one in the program's name (x86_64-unknown-cosmo-pkg-config), or
+else the one it runs on, as for the plain cc. Never the host's .pc files,
+whose libraries a Cosmopolitan program can't link. PKG_CONFIG_LIBDIR and
+PKG_CONFIG_PATH work as before.
+
+--- a/libpkgconf/personality.c
++++ b/libpkgconf/personality.c
+@@ -19,6 +19,11 @@
+ #include <libpkgconf/stdinc.h>
+ #include <libpkgconf/libpkgconf.h>
+ 
++#ifdef __COSMOPOLITAN__
++#include <string.h>
++#include <sys/utsname.h>
++#endif
++
+ /*
+  * !doc
+  *
+@@ -86,7 +91,46 @@
+ 			pkgconf_path_add(paths[i], dirlist, true);
+ 		free(paths);
+ 		paths = NULL;
++	}
++#elif defined(__COSMOPOLITAN__)
++	/* $COSMOS, where cosmocc's drivers look for headers and libraries
++	 * when it's set, then the libraries that the toolchain comes with,
++	 * beside its own: <bin>/../<arch>-linux-cosmo/lib/pkgconfig, for the
++	 * architecture in the program's name (x86_64-unknown-cosmo-pkg-config)
++	 * or else the one it runs on, as for cc. Never the host's .pc files,
++	 * whose libraries a Cosmopolitan program can't link. */
++	extern char *program_invocation_short_name;
++	char *GetProgramExecutableName(void);
++	const char *cosmos = getenv("COSMOS");
++	const char *name = program_invocation_short_name;
++	const char *arch;
++	char *exe = strdup(GetProgramExecutableName());
++	char *p;
++	struct utsname u;
++	pkgconf_buffer_t pathbuf = PKGCONF_BUFFER_INITIALIZER;
++
++	if (cosmos != NULL && *cosmos != '\0')
++	{
++		pkgconf_buffer_append_fmt(&pathbuf, "%s/lib/pkgconfig", cosmos);
++		pkgconf_path_add(pkgconf_buffer_str(&pathbuf), dirlist, true);
++		pkgconf_buffer_rewind(&pathbuf);
+ 	}
++
++	if (name != NULL && !strncmp(name, "x86_64-", 7))
++		arch = "x86_64";
++	else if (name != NULL && !strncmp(name, "aarch64-", 8))
++		arch = "aarch64";
++	else
++		arch = uname(&u) == 0 ? u.machine : "x86_64";
++
++	if (exe != NULL && (p = strrchr(exe, '/')) != NULL)
++	{
++		*p = '\0';
++		pkgconf_buffer_append_fmt(&pathbuf, "%s/../%s-linux-cosmo/lib/pkgconfig", exe, arch);
++		pkgconf_path_add(pkgconf_buffer_str(&pathbuf), dirlist, true);
++	}
++	free(exe);
++	pkgconf_buffer_finalize(&pathbuf);
+ #else
+ 	pkgconf_path_split(PKG_DEFAULT_PATH, dirlist, false);
+ #endif

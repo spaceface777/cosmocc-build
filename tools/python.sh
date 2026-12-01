@@ -1,6 +1,9 @@
 #!/bin/sh
-# CPython for the simulator's workflow: a static interpreter, its pure-Python standard library,
-# and the pinned packages that west build -b native_sim imports (patches/python/)
+# CPython for the simulator's workflow: a static interpreter, with the standard library's
+# extension modules built in (the deps job's OpenSSL, bzip2, SQLite, libffi, ncurses and
+# libedit; libmpdec, CPython's own), its pure-Python standard library with ensurepip, so that a
+# venv gets pip, and the pinned packages that west build -b native_sim imports (patches/python/).
+# Without: tkinter (Tcl/Tk, X11), dbm.gnu (gdbm), _uuid (libuuid: uuid falls back to Python).
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
@@ -8,8 +11,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PACKAGES="py-attrs py-colorama py-docopt py-jsonschema py-jsonschema-specifications py-packaging
   py-pyelftools py-pykwalify py-python-dateutil py-pyyaml py-referencing py-ruamel.yaml
   py-typing-extensions py-west"
-USES="python $(echo $PACKAGES)"
-NEEDS="deps"
+USES="python cacert $(echo $PACKAGES)"
+NEEDS="deps pkgconf"
 
 PYV=3.15
 
@@ -25,18 +28,24 @@ wheel() {
 build() {
   local n
   deps_use
+  dep_cacert  # Mozilla's CA bundle, /zip/usr/share/ssl/cert.pem, OpenSSL's default for ssl
 
   # Link extensions statically and find the library in /zip. Run CPython's
   # PGO task and require a test summary. NOTES.md lists the three allowed failures.
+  # Find the libraries with our pkgconf, statically: libedit's ncursesw is in its
+  # Requires.private.
   src python
   PROFILE_TASK="-m test --pgo --timeout=\$(TESTTIMEOUT) 2>&1 | tee pgo-task.log; \
 grep -q '^Total tests:' pgo-task.log && \
 test \$\$(grep -E '^(FAIL|ERROR): ' pgo-task.log | sort -u | wc -l) -le 3" \
-  LLVM_PROFDATA="$SEED/bin/llvm-profdata" MACHDEP=cosmo OPT=-DNDEBUG MODULE_BUILDTYPE=static \
+  PKG_CONFIG="$O/$ARCH/tools/pkgconf/bin/pkgconf --static --define-prefix" \
+    LIBS="$D/cacert.o" LLVM_PROFDATA="$SEED/bin/llvm-profdata" MACHDEP=cosmo OPT=-DNDEBUG \
+    MODULE_BUILDTYPE=static \
     py_cv_module_xxlimited=n/a py_cv_module_xxlimited_35=n/a \
     configure_ python "$SRC/python" --prefix=/zip --disable-shared \
     --enable-optimizations \
     --without-ensurepip --disable-test-modules --without-static-libpython \
+    --with-openssl="$D" --with-openssl-rpath=no --without-system-libmpdec --with-readline=editline \
     --with-tzpath=/zip/usr/share/zoneinfo
   make
   rm -rf "$B/python-root"
@@ -49,7 +58,7 @@ test \$\$(grep -E '^(FAIL|ERROR): ' pgo-task.log | sort -u | wc -l) -le 3" \
   $CC $CFLAGS $LDFLAGS -o "$P/bin/west" "$ROOT/patches/python/launcher.c"
   cp -R "$B/python-root/zip/lib/python$PYV" "$P/lib/"
   L=$P/lib/python$PYV
-  rm -rf "$L"/config-* "$L"/test "$L"/idlelib "$L"/tkinter "$L"/turtledemo "$L"/ensurepip \
+  rm -rf "$L"/config-* "$L"/test "$L"/idlelib "$L"/tkinter "$L"/turtledemo \
     "$L"/lib2to3 "$L"/pydoc_data "$L"/turtle.py
   find "$L" -name tests -type d -prune -exec rm -rf {} +
   mkdir -p "$L/lib-dynload"  # getpath's exec_prefix landmark

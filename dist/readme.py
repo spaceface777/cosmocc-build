@@ -42,10 +42,15 @@ generic = {
 # The fat driver is fatcosmocc (and fatcosmoc++) here: the generic names come first.
 edit('Once your toolchain has been extracted, you can compile hello world:',
      f'In this bundle, start with {generic}: they build\n'
-     'for the CPU that they run on, and `-o NAME.com` (or `NAME.exe`) makes an\n'
-     'Actually Portable Executable. The fat driver, which builds for both CPUs\n'
+     'for the CPU that they run on, and link Actually Portable Executables\n'
+     '(`-o NAME.elf` for an ELF). The fat driver, which builds for both CPUs\n'
      'at once, is `fatcosmocc` (and `fatcosmoc++`) in this bundle; this README\n'
      'calls it that too.\n\n'
+     'The bundle also has libraries to link with `-lNAME`, for both CPUs: zlib,\n'
+     'zstd, liblzma, bzip2, OpenSSL, libcurl, PCRE2, SQLite, libffi, ncurses and\n'
+     'libedit. `pkg-config --static --cflags --libs NAME` lists what each needs\n'
+     '(`x86_64-unknown-cosmo-pkg-config` and `aarch64-unknown-cosmo-pkg-config`\n'
+     'for a given CPU), and never reads the host\'s `.pc` files.\n\n'
      'Once your toolchain has been extracted, you can compile hello world:')
 for old, new in [('`cosmocc`', '`fatcosmocc`'), ('bin/cosmocc -o', 'bin/fatcosmocc -o'),
                  ('`cosmocc -', '`fatcosmocc -'), ('"cosmocc ', '"fatcosmocc '),

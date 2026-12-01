@@ -58,9 +58,7 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 
 # Each runner takes 4 jobs at a time, in this order (LPT-scheduled), once its libc job is done.
 TOOLS="llvm deps gcc-x86_64 gcc-aarch64 cmake git python coreutils bsdtar ccache findutils bash
-  diffutils grep sed patch gzip gawk file xz make ninja dash"
-# the tools that no package has: the libraries that other tools link
-UNPACKAGED="deps"
+  diffutils grep sed patch gzip gawk file xz make ninja dash pkgconf"
 # the packages, <flavor>-<variant>: full (GCC and clang), gcc and clang, each native (amd64, arm64)
 # and fat. All or none of them (plan), and the release has every one
 PACKAGES="full-amd64 full-arm64 full-fat gcc-amd64 gcc-arm64 gcc-fat clang-amd64 clang-arm64
@@ -77,8 +75,8 @@ pkg_archive() {
     *) echo "cosmocc$pa_f-${1##*-}.tar.xz" ;;
   esac
 }
-KEEP_RELEASES=2  # prune deletes older releases and their packages, except the seed release
-CACHE_DAYS=3     # prune keeps unused build-cache entries this long (branches, reverts)
+KEEP_RELEASES=999999  # prune deletes older releases and their packages, except the seed release - TODO REMOVE absolutely no need to purge old releases published on github
+CACHE_DAYS=7     # prune keeps unused build-cache entries this long (branches, reverts)
 
 # The plan's variables, which every job gets (plan, run.sh), are for this script alone: keep
 # them out of the builds' environment. make exports a variable from its environment, so a
@@ -279,7 +277,6 @@ inputs() {  # inputs pkg/<flavor>-<amd64|arm64|fat>: the outputs that the packag
     case $1:$a in
       pkg/*-amd64:aarch64|pkg/*-arm64:x86_64) ;;
       *) for t in $TOOLS; do
-           case " $UNPACKAGED " in *" $t "*) continue ;; esac
            case ${1#pkg/}:$t in gcc-*:llvm|clang-*:gcc-*) continue ;; esac
            echo $a/tools/$t
          done ;;

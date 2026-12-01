@@ -1,23 +1,16 @@
 #!/bin/sh
-# git, with https support through the deps job's static zlib and OpenSSL, and curl, and grep -P
+# git, with https support through the deps job's static zlib, OpenSSL and libcurl, and grep -P
 # through its PCRE2
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
-USES="git curl cacert"
+USES="git cacert"
 NEEDS="deps"
 
 build() {
   local f
   deps_use
   dep_cacert
-
-  # Use the embedded CA file. Disable curl's threaded resolver for Windows.
-  autotools curl --prefix="$D" --disable-shared --with-openssl="$D" --with-zlib="$D" \
-    --disable-threaded-resolver \
-    --without-ca-bundle --without-ca-path --with-ca-fallback --without-libpsl --without-brotli \
-    --without-zstd --without-libssh2 --without-nghttp2 --without-libidn2 --disable-ldap \
-    --disable-docs --disable-manual
 
   # git builds in-tree, configured by make variables. Things cosmo lacks: REG_STARTEND,
   # sync_file_range, inotify (fsmonitor). RUNTIME_PREFIX makes it relocatable. MULTICALL

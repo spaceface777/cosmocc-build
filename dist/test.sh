@@ -214,8 +214,37 @@ check "relocated installation activates" clean bash -c '
 mv "$W/Moved Tools" "$W/tools"
 K="$W/tools/cosmocc"
 check "build with the activated bundle" clean bash -c '
-  cd "$2" && . "$1/activate" && cc -o hello.com hello.c && ./hello.com &&
-  fatcosmocc -o hello hello.c && ./hello' sh "$K" "$W/work"
+  cd "$2" && . "$1/activate" && cc -o hello hello.c && ./hello && [ -s hello.dbg ] &&
+  [ "$(head -c6 hello)" = MZqFpD ] && cc -o hello.elf hello.c &&
+  [ "$(head -c4 hello.elf)" = "$(printf "\177ELF")" ] &&
+  fatcosmocc -o hello-fat hello.c && ./hello-fat' sh "$K" "$W/work"
+# The bundled libraries: by name alone, and through pkg-config, which never reads the host's
+# .pc files; curl. Python's extension modules: ctypes with a callback (libffi's closures),
+# sqlite3, ssl with its CA certificates, readline (libedit); and a venv, which gets pip.
+cat >"$W/work/libs.c" <<'EOF'
+#include <curl/curl.h>
+#include <stdio.h>
+#include <zlib.h>
+int main(void) {
+  printf("%s %s\n", zlibVersion(), curl_version());
+  return 0;
+}
+EOF
+check "the bundled libraries link, through pkg-config too" clean bash -c '
+  cd "$2" && . "$1/activate" && cc -o libz libs.c -lcurl -lssl -lcrypto -lzstd -lz &&
+  ./libz | grep -q OpenSSL && pkg-config --exists libcurl libedit sqlite3 bzip2 ncursesw &&
+  cc -o libpc libs.c $(pkg-config --static --cflags --libs libcurl zlib) && ./libpc &&
+  ! pkg-config --variable pc_path pkg-config | grep -q /usr/ &&
+  curl --version | grep -q "OpenSSL.*zstd"' sh "$K" "$W/work"
+check "Python's extension modules and a venv with pip" clean bash -c '
+  cd "$2" && . "$1/activate" && python -c "
+import ctypes, sqlite3, ssl, readline, bz2, curses, decimal
+f = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int)(lambda x: x * 2)
+assert f(21) == 42
+assert sqlite3.connect(\":memory:\").execute(\"select sqrt(16)\").fetchone() == (4.0,)
+assert ssl.create_default_context().get_ca_certs()
+assert readline.backend == \"editline\"
+" && python -m venv venv && venv/bin/python -m pip --version | grep -q "venv"' sh "$K" "$W/work"
 # The bundle's CMake builds APEs by default (share/cosmocc/toolchain.cmake): with no toolchain
 # file, compiler or target system, and on every host, programs that it builds and runs. A project
 # that sets its own target system keeps it, as Zephyr does.
@@ -292,7 +321,7 @@ for n in 1 2; do
   mkdir -p "$W/work/$n"
   cp "$W/work/hello.c" "$W/work/$n/"
   (cd "$W/work/$n" && clean bash -c '. "$1/activate"; for i in 1 2 3; do
-     cc -O -o hello.com hello.c && ./hello.com || exit; done' sh "$K" >"$W/work/$n/log" 2>&1
+     cc -O -o hello hello.c && ./hello || exit; done' sh "$K" >"$W/work/$n/log" 2>&1
    echo $? >"$W/work/$n/status") &
 done
 wait

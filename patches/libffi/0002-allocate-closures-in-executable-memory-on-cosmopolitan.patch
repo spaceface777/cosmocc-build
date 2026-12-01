@@ -1,0 +1,114 @@
+Subject: Allocate closures in executable memory on Cosmopolitan
+
+libffi knows no executable allocator for Cosmopolitan, so ffi_closure_alloc
+fell back to malloc, whose memory isn't executable: a call through a closure
+crashed, and so did importing ctypes, which makes one. Map each closure
+readable, writable and executable instead, which every system that
+Cosmopolitan runs on allows but OpenBSD. Apple Silicon allows it with
+MAP_JIT, and for writes only between __jit_begin() and __jit_end(), which
+ffi_closure_alloc and AArch64's ffi_prep_closure_loc call around theirs.
+libffi's dlmalloc isn't used: it writes its chunk headers in that memory.
+
+--- a/src/aarch64/ffi.c	2026-12-01 03:02:09
++++ b/src/aarch64/ffi.c	2026-12-01 03:02:09
+@@ -955,6 +955,11 @@
+ extern void ffi_closure_SYSV_V_alt (void) FFI_HIDDEN;
+ #endif
+ 
++#ifdef __COSMOPOLITAN__
++void __jit_begin (void);
++void __jit_end (void);
++#endif
++
+ ffi_status
+ ffi_prep_closure_loc (ffi_closure *closure,
+                       ffi_cif* cif,
+@@ -965,6 +970,11 @@
+   if (cif->abi != FFI_SYSV && cif->abi != FFI_WIN64)
+     return FFI_BAD_ABI;
+ 
++#ifdef __COSMOPOLITAN__
++  /* the closure is MAP_JIT memory on Apple Silicon: closures.c */
++  __jit_begin ();
++#endif
++
+   void (*start)(void);
+ 
+   if (cif->flags & AARCH64_FLAG_ARG_V)
+@@ -1027,6 +1037,9 @@
+   closure->fun = fun;
+   closure->user_data = user_data;
+ 
++#ifdef __COSMOPOLITAN__
++  __jit_end ();
++#endif
+   return FFI_OK;
+ }
+ 
+--- a/src/closures.c	2026-12-01 03:02:09
++++ b/src/closures.c	2026-12-01 03:02:09
+@@ -42,7 +42,63 @@
+ #include <sys/param.h>
+ #endif
+ 
+-#if __NetBSD_Version__ - 0 >= 799007200
++#if defined(__COSMOPOLITAN__)
++# if FFI_CLOSURES
++/* Cosmopolitan: one mapping per closure, readable, writable and executable,
++   on every system that allows it. Apple Silicon allows it with MAP_JIT (zero
++   elsewhere), and per thread, between __jit_begin() and __jit_end(), which
++   ffi_prep_closure_loc calls around its writes. dlmalloc would write its
++   chunk headers in that memory outside of them. */
++#include <string.h>
++#include <sys/mman.h>
++
++void __jit_begin (void);
++void __jit_end (void);
++
++#define FFI_CLOSURE_HEADER 16  /* the mapping's size, keeping the alignment */
++
++void *
++ffi_closure_alloc (size_t size, void **code)
++{
++  size_t len = size + FFI_CLOSURE_HEADER;
++  char *p;
++
++  if (!code)
++    return NULL;
++  p = mmap (NULL, len, PROT_READ | PROT_WRITE | PROT_EXEC,
++            MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
++  if (p == MAP_FAILED)
++    return NULL;
++  __jit_begin ();
++  memcpy (p, &len, sizeof (len));
++  __jit_end ();
++  *code = p + FFI_CLOSURE_HEADER;
++  return p + FFI_CLOSURE_HEADER;
++}
++
++void
++ffi_closure_free (void *ptr)
++{
++  char *p = (char *) ptr - FFI_CLOSURE_HEADER;
++  size_t len;
++
++  memcpy (&len, p, sizeof (len));
++  munmap (p, len);
++}
++
++void *
++ffi_data_to_code_pointer (void *data)
++{
++  return data;
++}
++
++int
++ffi_tramp_is_present (__attribute__((unused)) void *ptr)
++{
++  return 0;
++}
++# endif /* FFI_CLOSURES */
++#elif __NetBSD_Version__ - 0 >= 799007200
+ /* NetBSD with PROT_MPROTECT */
+ #include <sys/mman.h>
+ 

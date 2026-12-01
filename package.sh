@@ -282,11 +282,34 @@ merge() {
   mkdir -p "$2"
   for t in "$O/$1/libc" "$O/$1"/tools/*; do
     case $flavor:${t##*/} in
-      *:deps|*:llvm-*|gcc:llvm|clang:gcc-*) continue ;;  # (llvm-*: a local O's other LLVMs)
+      *:deps) merge_deps "$1" "$t" "$2"; continue ;;
+      *:llvm-*|gcc:llvm|clang:gcc-*) continue ;;  # (llvm-*: a local O's other LLVMs)
     esac
     cp -a "$t/." "$2/"
   done
   arch_names "$2"
+}
+
+# merge_deps <arch> <deps output> <tree>: the deps job's libraries, for programs to link (the
+# drivers search <arch>-linux-cosmo/lib and include, pkgconf its lib/pkgconfig), with headers of
+# their own architecture (ffitarget.h, OpenSSL's configuration.h), and .pc files that find their
+# prefix from where they are; and the curl program
+merge_deps() {
+  local d f p
+  d=$3/$1-linux-cosmo
+  mkdir -p "$d/lib/pkgconfig" "$d/include" "$3/bin"
+  cp -a "$2"/lib/*.a "$d/lib/"
+  cp -a "$2/include/." "$d/include/"
+  for f in "$2"/lib/pkgconfig/*.pc; do
+    p=$(sed -n 's/^prefix=//p' "$f")
+    # and without the build's other directories (curl's -L of the job's own libraries)
+    sed -e "s|$p|\${pcfiledir}/../..|g" -e 's| -[LI]/[^ ]*||g' "$f" >"$d/lib/pkgconfig/${f##*/}"
+    if grep -q "$p" "$d/lib/pkgconfig/${f##*/}"; then
+      echo "package: ${f##*/} still names $p" >&2
+      exit 1
+    fi
+  done
+  cp -a "$2/bin/curl" "$3/bin/"
 }
 
 # arch_names <tree>: the per-architecture compiler and binutils names, <arch>-unknown-cosmo-*.

@@ -2,7 +2,9 @@
 
 Builds a Cosmopolitan toolchain with GCC and binutils, Clang and lld, libc++, and the
 Cosmopolitan C library.
-The release includes CMake, Ninja, Make, Git, Python with West, and a POSIX userland.
+The release includes CMake, Ninja, Make, Git, curl, pkg-config, Python with West, a POSIX
+userland, and libraries to link: zlib, zstd, liblzma, bzip2, OpenSSL, libcurl, PCRE2, SQLite,
+libffi, ncurses and libedit.
 See [sources.txt](sources.txt) for the exact source versions and checksums.
 
 | Host | x86-64 | AArch64 |
@@ -71,19 +73,32 @@ run on. The clang package has `cc`, `c++`, `clang`, `clang++` and the llvm tools
 On Unix, compile and run an example:
 
 ```sh
-cc -o hello.com hello.c
-./hello.com
+cc -o hello hello.c
+./hello
 ```
 
-An output named `*.com` or `*.exe` is an Actually Portable Executable (APE) for the CPU that
-built it. Any other name is an ELF. To build for a given architecture, use
-`x86_64-unknown-cosmo-cc` or `aarch64-unknown-cosmo-cc`, and the matching `-c++` command for
-C++. These commands, and `cc`, use GCC where the flavor has it. Pass `-mclang` to use Clang
-instead, or run `x86_64-unknown-cosmo-clang` and `aarch64-unknown-cosmo-clang` (`-clang++` for
-C++). In the clang flavor, every command uses Clang. `fatcosmocc` and `fatcosmoc++` (upstream's
-`cosmocc`) link fat APEs, with both architectures' programs. On Windows, use the `.exe` aliases,
-or run `fatcosmocc` from the bundle's `sh`.
+The generic compilers link Actually Portable Executables (APEs) for the CPU that they run on,
+with `NAME.dbg` beside each, the ELF with its debug information. Name the output `*.elf` for an
+ELF instead. On Windows, which starts only programs with an extension, a name without one gets
+`.exe`, as with MinGW's GCC: `cc -o hello hello.c` writes `hello.exe`, which `hello` runs. To
+build for a given architecture, use `x86_64-unknown-cosmo-cc` or `aarch64-unknown-cosmo-cc`, and
+the matching `-c++` command for C++. They make an APE only for an output named `*.com` or
+`*.exe`, and an ELF otherwise, as build systems expect of a cross compiler. These commands, and
+`cc`, use GCC where the flavor has it. Pass `-mclang` to use Clang instead, or run
+`x86_64-unknown-cosmo-clang` and `aarch64-unknown-cosmo-clang` (`-clang++` for C++). In the
+clang flavor, every command uses Clang. `fatcosmocc` and `fatcosmoc++` (upstream's `cosmocc`)
+link fat APEs, with both architectures' programs. On Windows, use the `.exe` aliases, or run
+`fatcosmocc` from the bundle's `sh`.
 On Unix, use `#!/usr/bin/env COMMAND` to invoke an APE from a script's shebang.
+
+The compilers find the bundle's libraries without flags: link one with `-lNAME`, such as `cc -o
+get get.c -lcurl -lssl -lcrypto -lzstd -lz`. `pkg-config` lists what each needs, for the CPU
+that it runs on, and `x86_64-unknown-cosmo-pkg-config` and `aarch64-unknown-cosmo-pkg-config`
+for a given architecture: `cc -o get get.c $(pkg-config --static --cflags --libs libcurl)`. It
+never reads the host's `.pc` files. With `COSMOS` set, the compilers also search
+`$COSMOS/include` and `$COSMOS/lib`, and `pkg-config` searches `$COSMOS/lib/pkgconfig` first:
+install other libraries there, with `--prefix=$COSMOS`. The bundled `curl` and Python verify
+HTTPS with Mozilla's CA certificates, which they carry.
 
 The bundle's CMake builds APEs by default. For a new build directory that names no toolchain
 file, compiler (`CC`, `CXX`) or target system, it uses `share/cosmocc/toolchain.cmake`. That

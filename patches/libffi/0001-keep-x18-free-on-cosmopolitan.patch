@@ -1,0 +1,21 @@
+Subject: Keep x18 free on Cosmopolitan
+
+Go closures pass their static chain in x18 on AArch64, and every ffi_call
+writes it then, zero without one. Cosmopolitan reserves x18 for the
+system, as iOS, Windows and Android do (it's Windows' TEB, and macOS
+clears it): ctypes' calls would break the program there. Leave Go
+closures out, as for those systems.
+
+--- a/src/aarch64/ffitarget.h
++++ b/src/aarch64/ffitarget.h
+@@ -83,8 +83,8 @@
+ 
+ #if defined (__APPLE__)
+ #define FFI_EXTRA_CIF_FIELDS unsigned aarch64_nfixedargs
+-#elif !defined(_WIN32) && !defined(__ANDROID__)
+-/* iOS, Windows and Android reserve x18 for the system.  Disable Go closures until
++#elif !defined(_WIN32) && !defined(__ANDROID__) && !defined(__COSMOPOLITAN__)
++/* iOS, Windows, Android and Cosmopolitan reserve x18 for the system.  Disable Go closures until
+    a new static chain is chosen.  */
+ #define FFI_GO_CLOSURES 1
+ #endif
