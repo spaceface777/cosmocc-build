@@ -32,7 +32,7 @@ program() {
   done
   out=$1
   shift 2
-  "$T/bin/apelink" -0 "$@" -o "$out"
+  "$T/bin/apelink" -0 -o "$out" "$@"  # options first: they end at the first input
 }
 
 # GCC's per-architecture drivers, <arch>-unknown-cosmo-cc and -c++ (dist/cosmocross.c), built by
