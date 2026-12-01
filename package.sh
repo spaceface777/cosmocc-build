@@ -39,7 +39,7 @@ smoke_posix() (
     "$root/bin/$2-unknown-cosmo-cc" -o single.exe hello.c
     [ -s single.exe.dbg ]
     ./single.exe
-    "$root/posix/bin/sh" "$root/bin/cosmocc" -o hello.exe hello.c
+    "$root/posix/bin/sh" "$root/bin/fatcosmocc" -o hello.exe hello.c
     [ -s hello.exe.com.dbg ]
     [ -s hello.exe.aarch64.elf ]
     ./hello.exe
@@ -48,7 +48,7 @@ smoke_posix() (
     printf "__attribute__((section(\"mysec\"), used)) int tab[1] = {1};\n" >orphan.c
     printf "int main(void) { return tab[0] - 1; }\n" >>orphan.c
     "$root/bin/x86_64-unknown-cosmo-cc" -o orphan-x86_64.exe orphan.c
-    "$root/posix/bin/sh" "$root/bin/cosmocc" -o orphan.exe orphan.c
+    "$root/posix/bin/sh" "$root/bin/fatcosmocc" -o orphan.exe orphan.c
     ./orphan.exe
     "$root/bin/pecheck" hello.exe orphan-x86_64.exe orphan.exe
   ' smoke "$OUT" "$ARCH"
@@ -468,6 +468,7 @@ if [ "$flavor" != clang ]; then
   : >"$OUT/lib/gcc/libgomp.spec"
 fi
 python_library
+python3 -I "$ROOT/dist/readme.py" "$OUT/README.md" "$flavor" "$ROOT/sources.txt"
 cp "$MACOS_LOADER" "$OUT/bin/ape.macho"
 chmod 755 "$OUT/bin/ape.macho"
 
@@ -512,7 +513,7 @@ for x in $tools; do
   "$OUT/bin/$x" --version | head -1
 done
 printf '#include <stdio.h>\nint main(void) { puts("hello from an APE"); }\n' >"$t/hello.c"
-"$OUT/bin/cosmocc" -Os -flto -o "$t/hello" "$t/hello.c"
+"$OUT/bin/fatcosmocc" -Os -flto -o "$t/hello" "$t/hello.c"
 is_ape "$t/hello"
 "$t/hello"
 # PGO with clang: the fat program links both targets' profile runtimes (compiler-rt), and this
@@ -523,7 +524,7 @@ clang=$ARCH-unknown-cosmo-cc
   cd "$t"
   m=
   [ "$flavor" != full ] || m=-mclang
-  "$OUT/bin/cosmocc" $m -O2 -fprofile-generate -o hello-pgo hello.c
+  "$OUT/bin/fatcosmocc" $m -O2 -fprofile-generate -o hello-pgo hello.c
   LLVM_PROFILE_FILE=hello.profraw ./hello-pgo
   "$OUT/bin/llvm-profdata" merge -o hello.profdata hello.profraw
   "$OUT/bin/$clang" -O2 -fprofile-use=hello.profdata \

@@ -214,7 +214,8 @@ check "relocated installation activates" clean bash -c '
 mv "$W/Moved Tools" "$W/tools"
 K="$W/tools/cosmocc"
 check "build with the activated bundle" clean bash -c '
-  cd "$2" && . "$1/activate" && cosmocc -o hello hello.c && ./hello' sh "$K" "$W/work"
+  cd "$2" && . "$1/activate" && cc -o hello.com hello.c && ./hello.com &&
+  fatcosmocc -o hello hello.c && ./hello' sh "$K" "$W/work"
 # The bundle's CMake builds APEs by default (share/cosmocc/toolchain.cmake): with no toolchain
 # file, compiler or target system, and on every host, programs that it builds and runs. A project
 # that sets its own target system keeps it, as Zephyr does.
@@ -241,7 +242,7 @@ check "a project's own target system wins" clean bash -c '
   cd "$2/own" && . "$1/activate" && cmake -S . -B build | grep -q "system: Generic"' sh "$K" "$W/work"
 # A program rebuilt in place must run even while the original file handle is open.
 [ -n "$macos" ] && check "a program rebuilt in place while open still runs" clean bash -c '
-  cd "$2" && . "$1/activate" && sed s/hello/HELLO/ hello.c >hello2.c && cosmocc -o hello2 hello2.c &&
+  cd "$2" && . "$1/activate" && sed s/hello/HELLO/ hello.c >hello2.c && fatcosmocc -o hello2 hello2.c &&
   cp hello inplace && ./inplace && exec 3<inplace && cat hello2 >inplace && ./inplace' sh "$K" "$W/work"
 # macOS: one universal loader for every CPU. A program with a fresh TMPDIR and HOME, and no ape
 # on PATH, installs it itself, natively and under Rosetta, and then a program runs natively. A
@@ -255,7 +256,7 @@ if [ -n "$macos" ]; then
   printf '#include <stdio.h>\n#include <sys/utsname.h>\nint main(void) {\n  struct utsname u;\n  return uname(&u) || puts(u.machine) < 0;\n}\n' \
     >"$W/work/machine.c"
   check "build programs that sleep and that print the CPU" clean bash -c '
-    cd "$2" && . "$1/activate" && cosmocc -o sleeper sleeper.c && cosmocc -o machine machine.c &&
+    cd "$2" && . "$1/activate" && fatcosmocc -o sleeper sleeper.c && fatcosmocc -o machine machine.c &&
     x86_64-unknown-cosmo-cc -o machine-x86.com machine.c' sh "$K" "$W/work"
   mkdir "$W/fresh"
   u='file "$2/.ape-1.12" | grep -q "universal binary with 2 architectures"'
@@ -291,7 +292,7 @@ for n in 1 2; do
   mkdir -p "$W/work/$n"
   cp "$W/work/hello.c" "$W/work/$n/"
   (cd "$W/work/$n" && clean bash -c '. "$1/activate"; for i in 1 2 3; do
-     cosmocc -O -o hello hello.c && ./hello || exit; done' sh "$K" >"$W/work/$n/log" 2>&1
+     cc -O -o hello.com hello.c && ./hello.com || exit; done' sh "$K" >"$W/work/$n/log" 2>&1
    echo $? >"$W/work/$n/status") &
 done
 wait

@@ -1,5 +1,6 @@
 // <arch>-unknown-cosmo-cc, <arch>-unknown-cosmo-c++: the per-architecture
-// compiler drivers for GCC, as upstream's cosmocross script was, in C so
+// compiler drivers for GCC (also as cc, c++, gcc and g++, for the CPU that
+// they run on), as upstream's cosmocross script was, in C so
 // that no shell runs between make and the compiler, on Windows too. They
 // run <arch>-linux-cosmo-gcc and -g++ with Cosmopolitan's flags, headers,
 // startup files and libraries (bin/../include, bin/../<arch>-linux-cosmo/lib
@@ -80,9 +81,22 @@ int main(int argc, char *argv[]) {
   argv = (char **)all.p;
   char *name = CommandName(argv0);
   char *dash = strchr(name, '-');
-  if (!dash)
-    Fatal("run this as <arch>-unknown-cosmo-cc or -c++");
-  const char *arch = StrNDup(name, dash - name);
+  const char *arch;
+  if (dash) {
+    arch = StrNDup(name, dash - name);
+  } else if (!strcmp(name, "cc") || !strcmp(name, "c++") ||
+             !strcmp(name, "gcc") || !strcmp(name, "g++")) {
+    // the generic names: for the CPU that this runs on, as with a native
+    // compiler (a fat installation serves either)
+#ifdef __aarch64__
+    arch = "aarch64";
+#else
+    arch = "x86_64";
+#endif
+  } else {
+    Fatal("run this as <arch>-unknown-cosmo-cc or -c++, or as cc, c++, gcc "
+          "or g++");
+  }
   bool x86 = !strcmp(arch, "x86_64");
   if (!x86 && strcmp(arch, "aarch64"))
     Fatal("unsupported architecture");

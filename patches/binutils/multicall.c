@@ -1,7 +1,8 @@
 // multicall.c: the main of the packages' binutils, one program for both targets (tools/gcc.sh,
 // build_binutils_mc): the tool by the name that it runs as (<target>-<tool>, <tool>,
 // <target>/bin/<tool>, with or without .exe), and its target, which chooses the assembler (one
-// for each) and ld's defaults, by that name or that directory. Each tool's own main is
+// for each) and ld's defaults, by that name or that directory, else the CPU that it runs on
+// (the generic names, as, ld, ar..., as with native binutils). Each tool's own main is
 // <tool>_main, renamed as crunchgen does.
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,11 +41,18 @@ int main(int argc, char **argv) {
   size_t n = strlen(base);
   if (n > 4 && !strcasecmp(base + n - 4, ".exe"))
     n -= 4;
-  // the target: the name's prefix, else the <target>/bin directory's
+  // the target: the name's prefix, else the <target>/bin directory's, else this CPU
   int aarch64 = !strncmp(base, "aarch64-", 8);
-  if (strncmp(base, "x86_64-", 7) && !aarch64)
-    aarch64 = !!strstr(path, "aarch64-linux-cosmo/bin/") ||
-              !!strstr(path, "aarch64-linux-cosmo\\bin\\");
+  if (strncmp(base, "x86_64-", 7) && !aarch64) {
+    if (strstr(path, "aarch64-linux-cosmo/bin/") || strstr(path, "aarch64-linux-cosmo\\bin\\"))
+      aarch64 = 1;
+    else if (!strstr(path, "x86_64-linux-cosmo/bin/") && !strstr(path, "x86_64-linux-cosmo\\bin\\"))
+#ifdef __aarch64__
+      aarch64 = 1;
+#else
+      aarch64 = 0;
+#endif
+  }
   for (size_t i = 0; i < sizeof(kTools) / sizeof(*kTools); ++i) {
     if (!Names(base, n, kTools[i].name))
       continue;

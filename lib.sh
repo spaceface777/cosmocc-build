@@ -313,8 +313,9 @@ seed_toolchain() {
   cp -a "$LIBC/$ARCH-linux-cosmo/." "$1/$ARCH-linux-cosmo/"
   # and its programs (cosmo's tools, the APE loader), but not upstream's wrapper scripts and their
   # links (cosmocc, cosmocross, <arch>-unknown-cosmo-cc -> cosmocross, ...), which run GCC: the
-  # release's compiler names are its installer's aliases to clang, and its cosmocc is the fat
-  # driver. package.sh's merge keeps them the same way, as the tool jobs' files win there.
+  # release's compiler names are its installer's aliases to clang, and its cosmocc (fatcosmocc
+  # in later releases) is the fat driver. package.sh's merge keeps them the same way, as the tool
+  # jobs' files win there.
   for f in "$LIBC"/bin/*; do
     if [ ! -L "$f" ] && [ "$(head -c2 "$f")" != '#!' ]; then
       cp -f "$f" "$1/bin/"

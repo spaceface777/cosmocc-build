@@ -1,4 +1,4 @@
-// cosmocc, cosmoc++: the fat cosmocc compiler driver, for GCC and clang.
+// fatcosmocc, fatcosmoc++: the fat compiler driver (upstream's cosmocc), for GCC and clang.
 //
 // It builds each input for x86-64 and for arm64 with the per-architecture
 // compilers, then links both slices with apelink to produce one Actually
@@ -121,7 +121,7 @@ static int RunBoth(char **argv, const struct List *x86, const struct List *arm,
 }
 
 int main(int argc, char *argv[]) {
-  const char *argv0 = argc > 0 && argv[0] ? argv[0] : "cosmocc";
+  const char *argv0 = argc > 0 && argv[0] ? argv[0] : "fatcosmocc";
   prog = BaseName(argv0);
   bin = FindBin(argv0);
 
@@ -151,7 +151,7 @@ int main(int argc, char *argv[]) {
   if (gcc && !has_gcc)
     Fatal("-mgcc: this toolchain has no GCC");
 
-  // cosmoc++ and unknown-unknown-cosmo-c++ build C++
+  // fatcosmoc++ builds C++
   bool cplusplus = !!strstr(CommandName(argv0), "++");
   const char *suffix = gcc || !has_gcc ? (cplusplus ? "c++" : "cc")
                                        : (cplusplus ? "clang++" : "clang");

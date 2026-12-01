@@ -1,4 +1,4 @@
-// driver.inc: what the compiler drivers fatcosmocc.c (cosmocc, cosmoc++) and
+// driver.inc: what the compiler drivers fatcosmocc.c (fatcosmocc, fatcosmoc++) and
 // cosmocross.c (<arch>-unknown-cosmo-cc and -c++ with GCC) share: finding
 // their own directory and its programs, $BUILDLOG, starting programs with
 // posix_spawn(), response files, and the command line's classification.
@@ -21,7 +21,7 @@ struct List {
 static const char *prog;    // basename of argv[0], for messages
 static char *bin;           // the directory of this program
 
-static void Fatal(const char *msg) {
+__attribute__((__noreturn__)) static void Fatal(const char *msg) {
   fprintf(stderr, "%s: fatal error: %s\ncompilation terminated.\n", prog,
           msg);
   exit(1);

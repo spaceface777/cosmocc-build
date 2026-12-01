@@ -13,7 +13,7 @@
 # Options:
 #   --dir DIR          where to install (default: ~/.local/share/cosmocc)
 #   --version VERSION  a release such as 2026.11.16-39 (default: the latest)
-#   --flavor FLAVOR    full (the default: GCC, which cosmocc runs, and clang, with -mclang), gcc
+#   --flavor FLAVOR    full (the default: GCC, which cc runs, and clang, with -mclang), gcc
 #                      or clang; or set COSMOCC_FLAVOR
 #   --fat              the fat archive, cosmocc[-FLAVOR].tar.xz, with the tools for both CPUs
 #                      (for an installation that machines of either CPU share); or set

@@ -136,8 +136,15 @@ name that a program runs as selects the tool:
 
 The release stores program zip assets without DEFLATE so xz can compress the whole archive
 together. The default runtime libraries keep uncompressed debug information.
-Executables retain symbols for backtraces and tracing. `-mdbg` uses the default libraries
-and prints a warning.
+Executables retain symbols for backtraces and tracing. The bundle has no debug build of the
+C library: `-mdbg` fails at once, saying so, in both drivers, as does AddressSanitizer, whose
+runtime Cosmopolitan removed. `dist/readme.py` takes `-mdbg` out of the README that the
+drivers print for `--help`, and names the bundle's compilers' versions.
+
+The generic names (`cc`, `gcc`, `ar`, `as`, `ld`, `tar`, ...) are links that `dist/bundle.sh`
+adds. A fat installation serves both CPUs, so no link can name an architecture. Instead,
+`dist/cosmocross.c`, the binutils multicall (`patches/binutils/multicall.c`) and clang each
+take the running CPU when their name has no architecture.
 
 The archive carries an alias manifest. Installation creates aliases and selects a native
 APE loader. The version in Cosmopolitan's `ape/ape.h` must agree with the installer.

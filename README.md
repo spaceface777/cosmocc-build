@@ -63,20 +63,26 @@ On Windows, set `$env:COSMOCC_FLAVOR` and `$env:COSMOCC_FAT` before you run `ins
 Replace `DIR` with the installation directory. Activation puts the bundle first on `PATH`.
 Pass `--path=replace` to use only the bundle's command directories.
 
+The bundle has the usual generic names: `cc`, `c++`, `gcc` and `g++`, `clang` and `clang++`,
+`ar`, `nm`, `as`, `ld` and the other binutils, and `tar` (`bsdtar`). After activation, they take
+the place of the host's. Start with these. The compilers and binutils work for the CPU that they
+run on. The clang package has `cc`, `c++`, `clang`, `clang++` and the llvm tools under these names.
+
 On Unix, compile and run an example:
 
 ```sh
-cosmocc -o hello.com hello.c
+cc -o hello.com hello.c
 ./hello.com
 ```
 
-`cosmocc` and `cosmoc++` link fat Actually Portable Executables (APEs). For one
-architecture, use `x86_64-unknown-cosmo-cc` or `aarch64-unknown-cosmo-cc`. Use the
-corresponding `-c++` command for C++. These commands use GCC where the flavor has it. Pass
-`-mclang` to use Clang instead, or run `x86_64-unknown-cosmo-clang` and
-`aarch64-unknown-cosmo-clang` (`-clang++` for C++). In the clang flavor, every command uses
-Clang. On Windows, use the `.exe` alias for a
-per-architecture compiler, or run the fat driver from the bundle's `sh`.
+An output named `*.com` or `*.exe` is an Actually Portable Executable (APE) for the CPU that
+built it. Any other name is an ELF. To build for a given architecture, use
+`x86_64-unknown-cosmo-cc` or `aarch64-unknown-cosmo-cc`, and the matching `-c++` command for
+C++. These commands, and `cc`, use GCC where the flavor has it. Pass `-mclang` to use Clang
+instead, or run `x86_64-unknown-cosmo-clang` and `aarch64-unknown-cosmo-clang` (`-clang++` for
+C++). In the clang flavor, every command uses Clang. `fatcosmocc` and `fatcosmoc++` (upstream's
+`cosmocc`) link fat APEs, with both architectures' programs. On Windows, use the `.exe` aliases,
+or run `fatcosmocc` from the bundle's `sh`.
 On Unix, use `#!/usr/bin/env COMMAND` to invoke an APE from a script's shebang.
 
 The bundle's CMake builds APEs by default. For a new build directory that names no toolchain

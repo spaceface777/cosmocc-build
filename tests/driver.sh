@@ -306,25 +306,26 @@ ok "$comp: run-time constants and the thread pointer"
 done
 o="$t/build dir"
 
-# the fat cosmocc and cosmoc++, from the same paths: objects beside .aarch64/ ones, then one APE
-"$bin/cosmocc" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
+# the fat driver, fatcosmocc and fatcosmoc++, from the same paths: objects beside .aarch64/ ones,
+# then one APE
+"$bin/fatcosmocc" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
   -MD -MF "$o/fat main.d" -c -o "$o/fat main.o" "$d/main.c"
 [ -s "$o/.aarch64/fat main.o" ] && [ -s "$o/.aarch64/fat main.d" ]
-"$bin/cosmocc" -o "$o/fat.com" "$o/fat main.o"
+"$bin/fatcosmocc" -o "$o/fat.com" "$o/fat main.o"
 [ -s "$o/fat.com.dbg" ] && [ -s "$o/fat.aarch64.elf" ]
 "$bin/pecheck" "$o/fat.com"
 [ "$("$o/fat.com")" = 42 ]
-"$bin/cosmoc++" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
+"$bin/fatcosmoc++" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
   -Os -o "$o/fat cxx.com" "$d/main.cc"
 [ "$("$o/fat cxx.com")" = 42 ]
-ok "fat: cosmocc objects, link and run, cosmoc++"
+ok "fat: fatcosmocc objects, link and run, fatcosmoc++"
 # the other compiler, where the toolchain has both
 case $compilers in
   "gcc clang")
-    "$bin/cosmocc" -mclang -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" \
+    "$bin/fatcosmocc" -mclang -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" \
       -isystem "$d/sys dir" -O2 -o "$o/fat clang.com" "$d/main.c"
     [ "$("$o/fat clang.com")" = 42 ]
     "$bin/x86_64-unknown-cosmo-cc" -mclang -dumpversion >"$o/v"
     [ "$(cat "$o/v")" = "$("$bin/clang" -dumpversion)" ]
-    ok "fat: cosmocc -mclang, and -mclang for GCC's driver" ;;
+    ok "fat: fatcosmocc -mclang, and -mclang for GCC's driver" ;;
 esac
