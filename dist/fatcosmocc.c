@@ -10,7 +10,9 @@
 // .aarch64/<name> beside x86-64's, -L<dir> is <dir>/.aarch64 for arm64, a link
 // to foo also leaves foo.com.dbg and foo.aarch64.elf, and -Xx86_64<flags> and
 // -Xaarch64<flags> are for one architecture. Everything else, such as the
-// library modes, is the per-architecture compiler's. Every argument stays one
+// library modes, is the per-architecture compiler's. Beyond the script: the
+// libraries and linker flags (-l, -Wl, -Xlinker) keep their places among the
+// inputs, as a link needs. Every argument stays one
 // array element, so paths with spaces work, and children start with
 // posix_spawn(), without a shell. bundle.sh builds it.
 
@@ -159,10 +161,12 @@ int main(int argc, char *argv[]) {
   const char *armcc = Tool(Cat("aarch64-unknown-cosmo-", suffix));
 
   // flags for both architectures, the inputs, and what the command asks
+  // (inputs: the files, and the link flags whose places among them matter)
   struct List common = {0}, x86only = {0}, armonly = {0}, inputs = {0};
   const char *output = 0, *depfile = 0, *vector = "linux+mac+windows";
   bool compile = false, preprocess = false, relocatable = false;
   bool strip = false, check_pe = true;
+  size_t files = 0;
   for (size_t i = 0; i < args.n; ++i) {
     const char *a = args.p[i];
     if (TakesValue(a) && i + 1 < args.n) {
@@ -171,6 +175,9 @@ int main(int argc, char *argv[]) {
         output = v;
       } else if (!strcmp(a, "-MF")) {
         depfile = v;
+      } else if (!strcmp(a, "-l") || !strcmp(a, "-Xlinker")) {
+        Add(&inputs, a);
+        Add(&inputs, v);
       } else {
         Add(&common, a);
         Add(&common, v);
@@ -178,6 +185,11 @@ int main(int argc, char *argv[]) {
       continue;
     }
     if ((a[0] != '-' || !a[1])) {  // an input, or - for stdin
+      Add(&inputs, a);
+      ++files;
+      continue;
+    }
+    if (StartsWith(a, "-l") || StartsWith(a, "-Wl,")) {
       Add(&inputs, a);
       continue;
     }
@@ -215,7 +227,7 @@ int main(int argc, char *argv[]) {
   Add(&common, "-D__FATCOSMOCC__");
 
   // a query or preprocessing: the x86-64 compiler's answer
-  if (preprocess || !inputs.n) {
+  if (preprocess || !files) {
     struct List cmd = {0};
     Add(&cmd, x86cc);
     AddList(&cmd, &common);
@@ -253,40 +265,49 @@ int main(int argc, char *argv[]) {
 
   // objects: each source alone without -o, as the compilers name them
   if (compile) {
-    if (!output && inputs.n > 1) {
-      int rc = 0;
-      for (size_t i = 0; i < inputs.n && !rc; ++i) {
-        if (!IsSourceName(inputs.p[i]))
-          continue;
-        struct List a = {0}, b = {0};
-        AddList(&a, &x86);
-        AddList(&b, &arm);
-        char *obj = ObjectName(inputs.p[i]);
-        Add(&a, "-o"), Add(&a, obj), Add(&a, inputs.p[i]);
-        Add(&b, "-o"), Add(&b, Mangle(obj)), Add(&b, inputs.p[i]);
-        if (depfile)
-          Fatal("-MF with several inputs and no -o");
-        rc = RunBoth(argv, &a, &b, "build object");
+    if (!output && files > 1 && depfile)
+      Fatal("-MF with several inputs and no -o");
+    int rc = 0;
+    for (size_t i = 0; i < inputs.n && !rc; ++i) {
+      const char *in = inputs.p[i];
+      if (in[0] == '-' && in[1]) {  // a link flag, which a compile ignores
+        i += !strcmp(in, "-l") || !strcmp(in, "-Xlinker");
+        continue;
       }
-      Exit(rc);
+      if (!output && files > 1 && !IsSourceName(in))
+        continue;
+      struct List a = {0}, b = {0};
+      AddList(&a, &x86);
+      AddList(&b, &arm);
+      const char *obj = output ? output : ObjectName(in);
+      Add(&a, "-o"), Add(&a, obj);
+      Add(&b, "-o"), Add(&b, Mangle(obj));
+      if (depfile) {
+        Add(&a, "-MF"), Add(&a, depfile);
+        Add(&b, "-MF"), Add(&b, Mangle(depfile));
+      }
+      if (output || files == 1)
+        AddList(&a, &inputs), AddList(&b, &inputs);
+      else
+        Add(&a, in), Add(&b, in);
+      rc = RunBoth(argv, &a, &b, "build object");
+      if (output || files == 1)
+        break;
     }
-    const char *obj = output ? output : ObjectName(inputs.p[0]);
-    Add(&x86, "-o"), Add(&x86, obj);
-    Add(&arm, "-o"), Add(&arm, Mangle(obj));
-    if (depfile) {
-      Add(&x86, "-MF"), Add(&x86, depfile);
-      Add(&arm, "-MF"), Add(&arm, Mangle(depfile));
-    }
-    AddList(&x86, &inputs);
-    AddList(&arm, &inputs);
-    Exit(RunBoth(argv, &x86, &arm, "build object"));
+    Exit(rc);
   }
 
   // a link: arm64 links arm64's objects and archives
   for (size_t i = 0; i < inputs.n; ++i) {
     const char *in = inputs.p[i];
     Add(&x86, in);
-    if (IsLinkInput(in)) {
+    if (in[0] == '-' && in[1]) {  // a link flag, and its value
+      Add(&arm, in);
+      if ((!strcmp(in, "-l") || !strcmp(in, "-Xlinker")) && i + 1 < inputs.n) {
+        Add(&x86, inputs.p[++i]);
+        Add(&arm, inputs.p[i]);
+      }
+    } else if (IsLinkInput(in)) {
       char *m = Mangle(in);
       struct stat st;
       if (stat(m, &st)) {
