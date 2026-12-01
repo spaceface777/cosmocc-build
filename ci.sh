@@ -57,8 +57,8 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
 # Each runner takes 4 jobs at a time, in this order (LPT-scheduled), once its libc job is done.
-# A tool comes after the tools it NEEDS: keys computes their keys in this order.
-TOOLS="llvm deps pkgconf gcc-x86_64 gcc-aarch64 cmake git python coreutils bsdtar ccache findutils
+# A tool comes after the tools it NEEDS, as keys computes their keys in this order (llvm's first).
+TOOLS="pkgconf deps llvm gcc-x86_64 gcc-aarch64 cmake git python coreutils bsdtar ccache findutils
   bash diffutils grep sed patch gzip gawk file xz make ninja dash"
 # the packages, <flavor>-<variant>: full (GCC and clang), gcc and clang, each native (amd64, arm64)
 # and fat. All or none of them (plan), and the release has every one
@@ -312,9 +312,10 @@ keys() {
       echo "parts-$(cat "$PLAN/$a/pgo/profile/.key")" >"$PLAN/$p/.key"
     done
     settle $a/pgo/profile
-    for t in $TOOLS; do  # llvm first
-      O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/tools/$t.sh" >/dev/null
-      [ "$t" != llvm ] || settle $a/tools/llvm
+    O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/tools/llvm.sh" >/dev/null  # the other tools use its key
+    settle $a/tools/llvm
+    for t in $TOOLS; do
+      [ "$t" = llvm ] || O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/tools/$t.sh" >/dev/null
     done
   done
   USES=
