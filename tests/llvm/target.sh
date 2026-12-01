@@ -35,7 +35,7 @@ for arch in x86_64 aarch64; do
   "$cc" -O2 -S "$work/tls.c" -o "$work/tls.s"
   case $arch in
     x86_64) grep -Eq 'callq?[[:space:]]+__get_tls_' "$work/tls.s" ;;
-    # in the object: GCC reads tpidr_el0, which fixupobj rewrites to x28 (clang reads x28)
+    # in the object, as both compilers emit it (patches/gcc 0010, patches/llvm 0004)
     aarch64)
       "$cc" -O2 -c "$work/tls.c" -o "$work/tls.o"
       "$bin/$arch-unknown-cosmo-objdump" -d "$work/tls.o" | grep -Eq 'mov[[:space:]]+x0, x28' ;;

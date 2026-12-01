@@ -80,6 +80,19 @@ __attribute__((noinline)) int init(void) {
 }
 int main(void) { dirty(); int n = init(); printf("%d\n", n); return n != 0; }
 EOF
+# A zip asset (zipobj), which the program reads from its own /zip: the drivers finish the zip
+# after linking (zipcopy -f), for the program, zipcopy and apelink.
+printf '42\n' >"$d/asset.txt"
+cat >"$d/zipped.c" <<'EOF'
+#include <stdio.h>
+int main(void) {
+  char b[8] = {0};
+  FILE *f = fopen("/zip/asset.txt", "r");
+  if (!f || !fgets(b, sizeof(b), f)) return 1;
+  fputs(b, stdout);
+  return 0;
+}
+EOF
 cat >"$d/args.rsp" <<EOF
 -include '$d/inc dir/pre.h'
 "-imacros" "$d/inc dir/mac.h"
@@ -283,6 +296,14 @@ EOF
   "$cc" -O2 -o "$o/tls $a.com" "$o/tls $a.c"
   check "$o/tls $a.com" "$a"
   ok "$comp $a: TLS and nested functions, as the compiler emits them"
+
+  # zip assets: the program finds its own, as an APE and as an ELF
+  (cd "$d" && "$bin/zipobj" -a "$a" -o "$o/asset $a.zip.o" asset.txt)
+  "$cc" -O2 -o "$o/zipped $a.com" "$d/zipped.c" "$o/asset $a.zip.o"
+  check "$o/zipped $a.com" "$a"
+  "$cc" -O2 -o "$o/zipped $a.elf" "$d/zipped.c" "$o/asset $a.zip.o"
+  [ "$a" != "$host" ] || [ "$host_os" != Linux ] || [ "$("$o/zipped $a.elf")" = 42 ]
+  ok "$comp $a: zip assets, in an APE and an ELF"
 
   if [ "$comp" = gcc ]; then
     # -x none: by the file names, and C++ by the command's name

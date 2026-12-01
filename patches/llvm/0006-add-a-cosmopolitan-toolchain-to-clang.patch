@@ -10,9 +10,11 @@ cosmocross; nor again for what -save-temps wrote), the library modes (-mtiny, -m
 warning; -mdbg, whose library the bundle never has, and AddressSanitizer, whose runtime
 Cosmopolitan removed, fail at once, saying so) and -mcosmo, --ftrace patch areas (-mftrace,
 -mno-ftrace), frame records, no red zone and indirect TLS references outside the Linux-only
-modes, signed char, -fportcosmo by default, no PIC, no ifunc (no loader applies IRELATIVE),
-and a link with ld.lld and the bundle's linker script, followed by fixupobj, and for -o
-foo.com, or for any program when it runs by a generic name (cc, c++, clang, clang++: no
+modes, signed char, -fportcosmo by default, no PIC, no ifunc (the libc applies IRELATIVE
+relocations on x86-64 only, cosmopolitan change 0115), and a link with ld.lld and the
+bundle's linker script, followed by zipcopy -f, which finishes the program's zip assets
+(cosmopolitan change 0117, in place of fixupobj, as the compilers get the rest right), and
+for -o foo.com, or for any program when it runs by a generic name (cc, c++, clang, clang++: no
 target in the name nor --target) unless it is named *.elf or *.dbg, an APE beside its .dbg
 (on Windows, NAME.exe for a NAME without an extension, as MinGW's GCC does): objcopy and
 zipcopy on x86-64, apelink with the APE loaders on arm64 (as the fat driver, fatcosmocc,
@@ -219,10 +221,10 @@ index 08c06951c..5fd918b71 100644
                     options::OPT_momit_leaf_frame_pointer, DefaultLeafFP);
 diff --git a/clang/lib/Driver/ToolChains/Cosmo.cpp b/clang/lib/Driver/ToolChains/Cosmo.cpp
 new file mode 100644
-index 000000000..cf20ba630
+index 000000000..a01053ad1
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -0,0 +1,438 @@
+@@ -0,0 +1,439 @@
 +//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -511,7 +513,7 @@ index 000000000..cf20ba630
 +  Args.ClaimAllArgs(options::OPT_w);
 +  Args.ClaimAllArgs(options::OPT_static);
 +  Args.ClaimAllArgs(options::OPT_rdynamic);
-+  // -s strips after fixupobj, which needs the symbol table
++  // -s strips the program last (an APE's .dbg keeps its symbols)
 +  Args.ClaimAllArgs(options::OPT_s);
 +  // threads are part of the C library
 +  Args.ClaimAllArgs(options::OPT_pthread);
@@ -627,15 +629,16 @@ index 000000000..cf20ba630
 +  if (Relocatable)
 +    return;
 +
-+  // What only the whole executable has: the APE header's flags, the zip's
-+  // central directory, no IRELATIVE relocations
++  // What only the whole executable has: its zip assets' offsets and end
++  // record (zipobj's records, zip.S's unfinished end), which zipcopy -f
++  // finishes for zip readers, its own zip file system, zipcopy and apelink
 +  auto Run = [&](const char *Program, ArgStringList Arguments) {
 +    C.addCommand(std::make_unique<Command>(
 +        JA, *this, ResponseFileSupport::None(),
 +        Args.MakeArgString(TC.GetProgramPath(Program)), Arguments, Inputs,
 +        Output));
 +  };
-+  Run("fixupobj", {LinkOut});
++  Run("zipcopy", {"-f", LinkOut});
 +
 +  if (Ape && X86) {
 +    // the x86-64 APE is the ELF's image, followed by its zip; zipcopy pads a
@@ -663,7 +666,7 @@ index 000000000..cf20ba630
 +}
 diff --git a/clang/lib/Driver/ToolChains/Cosmo.h b/clang/lib/Driver/ToolChains/Cosmo.h
 new file mode 100644
-index 000000000..b489aa201
+index 000000000..44fabe7bc
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.h
 @@ -0,0 +1,113 @@
@@ -677,7 +680,7 @@ index 000000000..b489aa201
 +//
 +// <arch>-unknown-linux-cosmo: static executables of Cosmopolitan Libc, which
 +// run on Linux, macOS, Windows and the BSDs. The toolchain is a cosmocc
-+// directory: bin/ (clang, ld.lld, fixupobj, zipcopy, ...), include/ (the C
++// directory: bin/ (clang, ld.lld, zipcopy, apelink, ...), include/ (the C
 +// library's and libc++'s headers) and <arch>-linux-cosmo/lib/[<mode>/] (the
 +// libraries, crt.o, the APE objects and the linker scripts).
 +//
@@ -695,10 +698,10 @@ index 000000000..b489aa201
 +namespace tools {
 +namespace cosmo {
 +
-+/// Links with lld and the C library's linker script, then runs fixupobj on the
-+/// executable. An output named *.com or *.exe is an Actually Portable
-+/// Executable (in the Linux-only modes, an arm64 ELF that keeps its zip), with
-+/// the ELF beside it as *.com.dbg, as cosmocc makes them.
++/// Links with lld and the C library's linker script, then finishes the zip
++/// assets of the executable (zipcopy -f). An output named *.com or *.exe is an
++/// Actually Portable Executable (in the Linux-only modes, an arm64 ELF that
++/// keeps its zip), with the ELF beside it as *.com.dbg, as cosmocc makes them.
 +class LLVM_LIBRARY_VISIBILITY Linker final : public Tool {
 +public:
 +  Linker(const ToolChain &TC) : Tool("cosmo::Linker", "ld.lld", TC) {}

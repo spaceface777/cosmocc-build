@@ -4,15 +4,17 @@
 // that no shell runs between make and the compiler, on Windows too. They
 // run <arch>-linux-cosmo-gcc and -g++ with Cosmopolitan's flags, headers,
 // startup files and libraries (bin/../include, bin/../<arch>-linux-cosmo/lib
-// and its library modes), and fixupobj on every object and program; a program named *.com or *.exe,
+// and its library modes), and zipcopy -f on every program, which finishes its
+// zip assets (GCC itself gets the thread pointer and the rest right, patches/gcc
+// 0003 and 0010); a program named *.com or *.exe,
 // or any program that cc, c++, gcc or g++ link, unless it's named *.elf or *.dbg, is an APE,
 // beside NAME.dbg, the ELF with its debug information. -mclang runs the clang
 // of the same name instead (<arch>-unknown-cosmo-clang and -clang++), with
 // the rest of the command line; -mgcc changes nothing. As clang's driver
 // does (llvm patch 0006), an arm64 *.com or *.exe is an APE, of the ELF and
 // the loaders, except in the Linux-only modes. See tests/driver.sh.
-// Beyond the script: --version and -dumpversion are GCC's own, compiles
-// without -o and programs written to a.out get fixupobj too, and queries
+// Beyond the script: --version and -dumpversion are GCC's own, programs
+// written to a.out get zipcopy -f too, and queries
 // without inputs (-print-*, -dump*, -v) go to GCC.
 
 #include <errno.h>
@@ -38,9 +40,12 @@ static void Must(char **argv, const struct List *cmd) {
     Exit(rc);
 }
 
-static void Fixup(char **argv, const char *file) {
+// a linked program's zip assets, if it has any (zipobj): their offsets and
+// the end record that zip readers, its own zip file system and apelink need
+static void FinishZip(char **argv, const char *file) {
   struct List cmd = {0};
-  Add(&cmd, Tool("fixupobj"));
+  Add(&cmd, Tool("zipcopy"));
+  Add(&cmd, "-f");
   Add(&cmd, file);
   Must(argv, &cmd);
 }
@@ -350,21 +355,13 @@ int main(int argc, char *argv[]) {
   if (query)
     Exit(0);
 
-  // fixupobj: each object, and the program
-  if (intent == CC) {
-    if (output) {
-      Fixup(orig, output);
-    } else {
-      for (size_t i = 0; i < inputs.n; ++i)
-        if (IsSourceName(inputs.p[i]))
-          Fixup(orig, ObjectName(inputs.p[i]));
-    }
-  } else if (intent == LD) {
+  if (intent == LD) {
     if (!output)
       output = "a.out";
     if (access(output, F_OK))
       Exit(0);
-    Fixup(orig, output);
+    if (!relocatable)
+      FinishZip(orig, output);
     // an APE: by its name, or by default for the generic names, unless the
     // name says ELF; never a relocatable object, nor what isn't a regular
     // file (configure's -o /dev/null)
