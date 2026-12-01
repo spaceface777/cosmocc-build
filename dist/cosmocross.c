@@ -11,7 +11,9 @@
 // beside NAME.dbg, the ELF with its debug information. -mclang runs the clang
 // of the same kind of name instead (clang and clang++, or
 // <arch>-unknown-cosmo-clang and -clang++), with the rest of the command line;
-// -mgcc changes nothing. -r is a partial link, of the objects alone. As clang's driver
+// -mgcc changes nothing. -r is a partial link, of the objects alone. As gcc-ar,
+// gcc-nm, gcc-ranlib, gcov, gcov-dump and gcov-tool, it runs this CPU's
+// <arch>-linux-cosmo-NAME. As clang's driver
 // does (llvm patch 0006), an arm64 *.com or *.exe is an APE, of the ELF and
 // the loaders, except in the Linux-only modes. See tests/driver.sh.
 // Beyond the script: --version and -dumpversion are GCC's own, programs
@@ -94,6 +96,25 @@ int main(int argc, char *argv[]) {
   argc = all.n;
   argv = (char **)all.p;
   char *name = CommandName(argv0);
+  // the generic names are for the CPU that this runs on, as with a native
+  // compiler (a fat installation serves either)
+#ifdef __aarch64__
+  const char *native = "aarch64";
+#else
+  const char *native = "x86_64";
+#endif
+  // GCC's helpers under their generic names: this CPU's <arch>-linux-cosmo-NAME
+  static const char *const kHelpers[] = {"gcc-ar", "gcc-nm",    "gcc-ranlib",
+                                         "gcov",   "gcov-dump", "gcov-tool"};
+  for (size_t i = 0; i < sizeof(kHelpers) / sizeof(kHelpers[0]); ++i) {
+    if (!strcmp(name, kHelpers[i])) {
+      struct List cmd = {0};
+      Add(&cmd, Tool(Cat3(native, "-linux-cosmo-", name)));
+      for (int j = 1; j < argc; ++j)
+        Add(&cmd, argv[j]);
+      Exit(Run(orig, &cmd));
+    }
+  }
   char *dash = strchr(name, '-');
   const char *arch;
   bool generic = !dash;  // cc, c++, gcc, g++: programs are APEs by default
@@ -101,13 +122,7 @@ int main(int argc, char *argv[]) {
     arch = StrNDup(name, dash - name);
   } else if (!strcmp(name, "cc") || !strcmp(name, "c++") ||
              !strcmp(name, "gcc") || !strcmp(name, "g++")) {
-    // the generic names: for the CPU that this runs on, as with a native
-    // compiler (a fat installation serves either)
-#ifdef __aarch64__
-    arch = "aarch64";
-#else
-    arch = "x86_64";
-#endif
+    arch = native;
   } else {
     Fatal("run this as <arch>-unknown-cosmo-cc or -c++, or as cc, c++, gcc "
           "or g++");

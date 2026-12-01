@@ -70,10 +70,11 @@ cp "$DIST/install.sh" "$DIST/install.ps1" "$DIST/toolchain.cmake" "$DIST/recompr
 
 # The generic names, as a native toolchain has them, for the CPU that each runs on (the drivers
 # and the binutils multicall choose their target by the CPU when the name has none, and so does
-# clang), so that one installation of a fat package serves either: GCC's driver and binutils,
-# or without GCC, clang and the llvm tools; and tar, bsdtar.
+# clang), so that one installation of a fat package serves either: GCC's driver (also as gcc-ar,
+# gcc-nm, gcc-ranlib and the gcov tools, which it runs for the CPU) and binutils, or without
+# GCC, clang and the llvm tools; and tar, bsdtar.
 if [ "$flavor" != clang ]; then
-  for n in cc c++ gcc g++; do
+  for n in cc c++ gcc g++ gcc-ar gcc-nm gcc-ranlib gcov gcov-dump gcov-tool; do
     ln -sf x86_64-unknown-cosmo-cc "$T/bin/$n"
   done
   for n in ar ranlib nm objcopy objdump readelf strip addr2line c++filt size strings as ld; do
