@@ -6,6 +6,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
 USES="pkgconf"
+COMPILER=${COMPILER-}  # the seed's clang, in the deps stage, which python's job comes after (ci.sh)
 
 build() {
   local n

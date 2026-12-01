@@ -252,7 +252,7 @@ runner() {  # runner <output>: the GitHub-hosted runner that runs <output>'s job
 needs() {  # needs <tool>: the other tools whose outputs <tool>'s job builds with: llvm, its
   local n
   # compiler (but llvm's own, and GCC's, which the seed's clang compiles), and its NEEDS
-  case $1 in llvm | gcc-* | deps) ;; *) echo llvm ;; esac
+  case $1 in llvm | gcc-* | deps | pkgconf) ;; *) echo llvm ;; esac
   for n in $(sed -n 's/^NEEDS="\(.*\)".*/\1/p' "$ROOT/tools/$1.sh"); do
     [ "$n" = llvm ] || echo "$n"
   done
@@ -549,7 +549,8 @@ stage() {
   case $1:$2 in
     .tool:*/tools/llvm) g=llvm ;;
     .tool:*/tools/gcc-*) g=gcc ;;  # after the libc, beside the LLVM chain
-    .tool:*/tools/deps) g=deps ;;  # the same
+    .tool:*/tools/deps | .tool:*/tools/pkgconf) g=deps ;;  # the same: before the tools that
+                                                         # need them (python: pkgconf)
     .tool:*) g=tools ;;
     .publish:*) g=release ;;
     *) g=${1#.} ;;
