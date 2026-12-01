@@ -57,8 +57,9 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
 # Each runner takes 4 jobs at a time, in this order (LPT-scheduled), once its libc job is done.
-TOOLS="llvm deps gcc-x86_64 gcc-aarch64 cmake git python coreutils bsdtar ccache findutils bash
-  diffutils grep sed patch gzip gawk file xz make ninja dash pkgconf"
+# A tool comes after the tools it NEEDS: keys computes their keys in this order.
+TOOLS="llvm deps pkgconf gcc-x86_64 gcc-aarch64 cmake git python coreutils bsdtar ccache findutils
+  bash diffutils grep sed patch gzip gawk file xz make ninja dash"
 # the packages, <flavor>-<variant>: full (GCC and clang), gcc and clang, each native (amd64, arm64)
 # and fat. All or none of them (plan), and the release has every one
 PACKAGES="full-amd64 full-arm64 full-fat gcc-amd64 gcc-arm64 gcc-fat clang-amd64 clang-arm64
