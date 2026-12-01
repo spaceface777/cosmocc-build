@@ -183,7 +183,8 @@ get() {  # get <tag> <file>: fetch the stored <tag> into <file>
   manifest "$get_t" "$1"
   get_d=$(jq -r '.layers[0].digest' "$O/manifest.json")
   # the registry redirects to its storage, where curl doesn't send the token
-  curl -fsS --retry 3 -L -H "Authorization: Bearer $get_t" -o "$2" "$REG/v2/$IMG/blobs/$get_d"
+  curl -fsS --retry 5 --retry-all-errors --retry-delay 5 -L -H "Authorization: Bearer $get_t" \
+    -o "$2" "$REG/v2/$IMG/blobs/$get_d"
   [ "sha256:$(sha256sum "$2" | cut -d' ' -f1)" = "$get_d" ] ||
     { echo "ci.sh: $1: the download isn't its blob $get_d" >&2; exit 1; }
 }

@@ -57,7 +57,10 @@ src() {
     rm -rf "$SRC/$n.tmp"
     mkdir -p "$DL" "$SRC/$n.tmp"
     if ! echo "$3  $DL/$n" | sha256sum -c >/dev/null 2>&1; then
-      curl -fL --retry 3 -o "$DL/$n.tmp" "$2"
+      # --retry-all-errors: GitHub's release downloads sometimes answer with a status that
+      # isn't HTTP's (618, 2026-11-30), which --retry alone doesn't retry
+      curl -fL --retry 5 --retry-all-errors --retry-delay 5 -o "$DL/$n.tmp" "$2" ||
+        { echo "cannot download $2" >&2; return 1; }
       echo "$3  $DL/$n.tmp" | sha256sum -c
       mv "$DL/$n.tmp" "$DL/$n"
     fi
