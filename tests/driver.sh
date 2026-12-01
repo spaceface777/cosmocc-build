@@ -380,6 +380,10 @@ case $compilers in
     [ "$("$o/fat clang.com")" = 42 ]
     "$bin/x86_64-unknown-cosmo-cc" -mclang -dumpversion >"$o/v"
     [ "$(cat "$o/v")" = "$("$bin/clang" -dumpversion)" ]
+    # cc -mclang runs clang's generic name, which makes an APE too
+    "$bin/cc" -mclang -o "$o/generic clang" "$d/main.c" -include "$d/inc dir/pre.h" \
+      -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir"
+    [ "$(head -c6 "$o/generic clang")" = MZqFpD ] && [ -s "$o/generic clang.dbg" ]
     ok "fat: fatcosmocc -mclang, and -mclang for GCC's driver" ;;
 esac
 

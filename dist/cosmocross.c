@@ -9,9 +9,9 @@
 // 0003 and 0010); a program named *.com or *.exe,
 // or any program that cc, c++, gcc or g++ link, unless it's named *.elf or *.dbg, is an APE,
 // beside NAME.dbg, the ELF with its debug information. -mclang runs the clang
-// of the same name instead (<arch>-unknown-cosmo-clang and -clang++), with
-// the rest of the command line; -mgcc changes nothing. -r is a partial link, of
-// the objects alone. As clang's driver
+// of the same kind of name instead (clang and clang++, or
+// <arch>-unknown-cosmo-clang and -clang++), with the rest of the command line;
+// -mgcc changes nothing. -r is a partial link, of the objects alone. As clang's driver
 // does (llvm patch 0006), an arm64 *.com or *.exe is an APE, of the ELF and
 // the loaders, except in the Linux-only modes. See tests/driver.sh.
 // Beyond the script: --version and -dumpversion are GCC's own, programs
@@ -117,12 +117,13 @@ int main(int argc, char *argv[]) {
     Fatal("unsupported architecture");
   bool cplusplus = EndsWith(name, "++");
 
-  // -mclang: the same command with clang
+  // -mclang: the same command with clang, by the same kind of name (clang's
+  // generic names also make APEs by default)
   for (int i = 1; i < argc; ++i) {
     if (!strcmp(argv[i], "-mclang")) {
       struct List cmd = {0};
-      char *clang = Tool(Cat3(arch, "-unknown-cosmo-",
-                              cplusplus ? "clang++" : "clang"));
+      const char *driver = cplusplus ? "clang++" : "clang";
+      char *clang = Tool(generic ? driver : Cat3(arch, "-unknown-cosmo-", driver));
       if (access(clang, F_OK))
         Fatal("-mclang: this toolchain has no clang");
       Add(&cmd, clang);
