@@ -2,7 +2,8 @@ Subject: Add a Cosmopolitan toolchain to clang
 
 clang --target=<arch>-unknown-linux-cosmo, or <arch>-unknown-cosmo-cc as a link to it, does
 what cosmocc's per-architecture driver (patches/cosmopolitan/cosmocross.c) did: the bundle's
-headers before clang's, -include libc/integral/normalize.inc when it preprocesses for a
+headers, then those of the libraries it comes with (<arch>-linux-cosmo/include, beside their
+lib*.a), before clang's, -include libc/integral/normalize.inc when it preprocesses for a
 compile (not for -E, -M or -MM alone, whose output build systems read as text, as upstream's
 cosmocross; nor again for what -save-temps wrote), the library modes (-mtiny, -msysv,
 -moptlinux, -mtinylinux; a mode that the bundle lacks links the default libraries, with a
@@ -11,12 +12,15 @@ Cosmopolitan removed, fail at once, saying so) and -mcosmo, --ftrace patch areas
 -mno-ftrace), frame records, no red zone and indirect TLS references outside the Linux-only
 modes, signed char, -fportcosmo by default, no PIC, no ifunc (no loader applies IRELATIVE),
 and a link with ld.lld and the bundle's linker script, followed by fixupobj, and for -o
-foo.com an APE: objcopy and zipcopy on x86-64, apelink with the APE loaders on arm64 (as the
-fat driver, fatcosmocc, does: the universal macOS loader, ape.macho, and Windows on ARM64's,
-ape-arm64.exe, which -W makes the PE image), so that the per-architecture drivers make
-programs that start on macOS and Windows too. --coverage links the profile runtime, as
--fprofile-generate does: upstream's Linux toolchain asks needsGCovInstrumentation() as well
-as needsProfileRT(). -pthread is claimed: threads are part of the C library.
+foo.com, or for any program when it runs by a generic name (cc, c++, clang, clang++: no
+target in the name nor --target) unless it is named *.elf or *.dbg, an APE beside its .dbg
+(on Windows, NAME.exe for a NAME without an extension, as MinGW's GCC does): objcopy and
+zipcopy on x86-64, apelink with the APE loaders on arm64 (as the fat driver, fatcosmocc,
+does: the universal macOS loader, ape.macho, and Windows on ARM64's, ape-arm64.exe, which -W
+makes the PE image), so that the per-architecture drivers make programs that start on macOS
+and Windows too. --coverage links the profile runtime, as -fprofile-generate does:
+upstream's Linux toolchain asks needsGCovInstrumentation() as well as needsProfileRT().
+-pthread is claimed: threads are part of the C library.
 
 diff --git a/clang/include/clang/Basic/DiagnosticDriverKinds.td b/clang/include/clang/Basic/DiagnosticDriverKinds.td
 index ae3eecc60..4876c8102 100644
@@ -215,10 +219,10 @@ index 08c06951c..5fd918b71 100644
                     options::OPT_momit_leaf_frame_pointer, DefaultLeafFP);
 diff --git a/clang/lib/Driver/ToolChains/Cosmo.cpp b/clang/lib/Driver/ToolChains/Cosmo.cpp
 new file mode 100644
-index 000000000..6657d9606
+index 000000000..7e0a0903e
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -0,0 +1,402 @@
+@@ -0,0 +1,441 @@
 +//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -236,13 +240,28 @@ index 000000000..6657d9606
 +#include "llvm/ADT/STLExtras.h"
 +#include "llvm/Option/ArgList.h"
 +#include "llvm/ProfileData/InstrProf.h"
++#include "llvm/Support/FileSystem.h"
 +#include "llvm/Support/Path.h"
 +#include "llvm/Support/Process.h"
 +#include "llvm/Support/VirtualFileSystem.h"
++#ifndef _WIN32
++#include <sys/utsname.h>
++#endif
++#include <cstring>
 +
 +using namespace clang::driver;
 +using namespace clang::driver::tools;
 +using namespace clang::driver::toolchains;
++
++// Whether the compiler runs on Windows: Cosmopolitan's uname() says so.
++static bool onWindows() {
++#ifdef _WIN32
++  return true;
++#else
++  struct utsname U;
++  return !uname(&U) && !strcmp(U.sysname, "Windows");
++#endif
++}
 +using namespace clang;
 +using namespace llvm::opt;
 +
@@ -398,6 +417,12 @@ index 000000000..6657d9606
 +    SmallString<128> P(getCosmoRoot());
 +    llvm::sys::path::append(P, "include");
 +    addSystemInclude(DriverArgs, CC1Args, P);
++    // the libraries that the toolchain comes with (zlib, OpenSSL, ...), whose
++    // headers differ by architecture, beside their lib*.a
++    SmallString<128> L(getCosmoRoot());
++    llvm::sys::path::append(L, getTriple().getArchName() + "-linux-cosmo",
++                            "include");
++    addSystemInclude(DriverArgs, CC1Args, L);
 +  }
 +
 +  if (!DriverArgs.hasArg(options::OPT_nobuiltininc)) {
@@ -412,10 +437,13 @@ index 000000000..6657d9606
 +  // command only preprocesses (-E, -M, -MM), as upstream's cosmocross: its
 +  // typedefs would be in the output that build systems read as text (gnulib's
 +  // configure took them for compiler flags, dash's mkbuiltins for builtins).
++  // It comes before the command's own -include files (clang adds those
++  // first), which use what it defines: zlib's build includes zconf.h so.
 +  if (!DriverArgs.hasArg(options::OPT_nostdlibinc) &&
 +      !DriverArgs.hasArg(options::OPT_E, options::OPT_M, options::OPT_MM)) {
-+    CC1Args.push_back("-include");
-+    CC1Args.push_back("libc/integral/normalize.inc");
++    auto First = llvm::find_if(
++        CC1Args, [](const char *A) { return StringRef(A) == "-include"; });
++    CC1Args.insert(First, {"-include", "libc/integral/normalize.inc"});
 +  }
 +}
 +
@@ -494,11 +522,26 @@ index 000000000..6657d9606
 +
 +  assert(Output.isFilename() && "a link always has an output file");
 +  StringRef Out = Output.getFilename();
-+  // -o foo.com: the APE is foo.com, the ELF that the linker writes foo.com.dbg
++  // -o foo.com: the APE is foo.com, the ELF that the linker writes foo.com.dbg.
++  // Run by a generic name (cc, c++, clang, clang++: no target in the name nor
++  // --target), every program is an APE, beside its .dbg, unless it's named
++  // *.elf or *.dbg, as GCC's driver does for cc and gcc; never what isn't a
++  // regular file (configure's -o /dev/null).
++  const bool Generic = D.ClangNameParts.TargetPrefix.empty() &&
++                       !Args.hasArg(options::OPT_target);
 +  const bool Ape =
-+      !Relocatable && (Out.ends_with(".com") || Out.ends_with(".exe"));
++      !Relocatable &&
++      (Out.ends_with(".com") || Out.ends_with(".exe") ||
++       (Generic && !Out.ends_with(".elf") && !Out.ends_with(".dbg"))) &&
++      !(llvm::sys::fs::exists(Out) && !llvm::sys::fs::is_regular_file(Out));
++  // On Windows, which starts no program without an extension, the generic
++  // names add .exe to such a name, as MinGW's and Cygwin's GCC do.
++  const char *ApeOut = Output.getFilename();
++  if (Ape && Generic && !llvm::sys::path::filename(Out).contains('.') &&
++      onWindows())
++    ApeOut = Args.MakeArgString(Out + ".exe");
 +  const char *LinkOut =
-+      Ape ? Args.MakeArgString(Out + ".dbg") : Output.getFilename();
++      Ape ? Args.MakeArgString(Twine(ApeOut) + ".dbg") : Output.getFilename();
 +
 +  std::string ModeLib = TC.getModeLibDir(Args);
 +  StringRef Mode = toolchains::Cosmo::getMode(Args);
@@ -600,8 +643,8 @@ index 000000000..6657d9606
 +  if (Ape && X86) {
 +    // the x86-64 APE is the ELF's image, followed by its zip; zipcopy pads a
 +    // PE image that ends before its last section
-+    Run("llvm-objcopy", {"-S", "-O", "binary", LinkOut, Output.getFilename()});
-+    Run("zipcopy", {LinkOut, Output.getFilename()});
++    Run("llvm-objcopy", {"-S", "-O", "binary", LinkOut, ApeOut});
++    Run("zipcopy", {LinkOut, ApeOut});
 +  } else if (Ape && !TC.isLinuxOnly(Args)) {
 +    // arm64 programs start through the APE loader on Linux, macOS and Windows
 +    // on ARM64 (whose loader -W makes the PE image): apelink joins the ELF with
@@ -612,11 +655,11 @@ index 000000000..6657d9606
 +      return Args.MakeArgString(P);
 +    };
 +    Run("apelink", {"-l", Bin("ape-aarch64.elf"), "-l", Bin("ape.macho"), "-W",
-+                    Bin("ape-arm64.exe"), "-o", Output.getFilename(), LinkOut});
++                    Bin("ape-arm64.exe"), "-o", ApeOut, LinkOut});
 +  } else if (Ape) {
 +    // the Linux-only modes: the stripped ELF, followed by its zip
-+    Run("llvm-objcopy", {"-S", LinkOut, Output.getFilename()});
-+    Run("zipcopy", {LinkOut, Output.getFilename()});
++    Run("llvm-objcopy", {"-S", LinkOut, ApeOut});
++    Run("zipcopy", {LinkOut, ApeOut});
 +  } else if (Args.hasArg(options::OPT_s)) {
 +    Run("llvm-strip", {Output.getFilename()});
 +  }

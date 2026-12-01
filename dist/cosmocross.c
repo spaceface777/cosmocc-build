@@ -4,8 +4,9 @@
 // that no shell runs between make and the compiler, on Windows too. They
 // run <arch>-linux-cosmo-gcc and -g++ with Cosmopolitan's flags, headers,
 // startup files and libraries (bin/../include, bin/../<arch>-linux-cosmo/lib
-// and its library modes), and fixupobj on every object and program; a program named *.com or *.exe is also
-// *.com.dbg, the ELF with its debug information. -mclang runs the clang
+// and its library modes), and fixupobj on every object and program; a program named *.com or *.exe,
+// or any program that cc, c++, gcc or g++ link, unless it's named *.elf or *.dbg, is an APE,
+// beside NAME.dbg, the ELF with its debug information. -mclang runs the clang
 // of the same name instead (<arch>-unknown-cosmo-clang and -clang++), with
 // the rest of the command line; -mgcc changes nothing. As clang's driver
 // does (llvm patch 0006), an arm64 *.com or *.exe is an APE, of the ELF and
@@ -24,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -41,6 +43,12 @@ static void Fixup(char **argv, const char *file) {
   Add(&cmd, Tool("fixupobj"));
   Add(&cmd, file);
   Must(argv, &cmd);
+}
+
+// Windows starts only programs whose names have an extension, such as .exe
+static bool OnWindows(void) {
+  struct utsname u;
+  return !uname(&u) && !strcmp(u.sysname, "Windows");
 }
 
 static bool IsMode(const char *a) {
@@ -82,6 +90,7 @@ int main(int argc, char *argv[]) {
   char *name = CommandName(argv0);
   char *dash = strchr(name, '-');
   const char *arch;
+  bool generic = !dash;  // cc, c++, gcc, g++: programs are APEs by default
   if (dash) {
     arch = StrNDup(name, dash - name);
   } else if (!strcmp(name, "cc") || !strcmp(name, "c++") ||
@@ -176,6 +185,10 @@ int main(int argc, char *argv[]) {
   AddWords(&cppflags, "-fno-pie -nostdinc");
   Add(&cppflags, "-isystem");
   Add(&cppflags, Cat(bin, "/../include"));
+  // the libraries that the toolchain comes with (zlib, OpenSSL, ...), whose
+  // headers differ by architecture, beside their lib*.a in libroot
+  Add(&cppflags, "-isystem");
+  Add(&cppflags, Cat3(bin, "/../", Cat(arch, "-linux-cosmo/include")));
   AddWords(&ldflags, "-static -no-pie -nostdlib -fuse-ld=bfd "
                      "-Wl,-z,noexecstack");
   const char *cosmos = getenv("COSMOS");
@@ -213,7 +226,7 @@ int main(int argc, char *argv[]) {
   // the command line: what it asks, its output, and the flags we replace
   enum { LD, CC, S, CPP, H } intent = LD;
   const char *output = 0, *opt = "";
-  bool strip = false, query = false, gcov = false;
+  bool strip = false, query = false, gcov = false, relocatable = false;
   int ftrace = -1;  // -mftrace, -mno-ftrace: 1, 0; else by the mode and -O
   bool entries = false;  // -fpatchable-function-entry= given
   for (int i = 1; i < argc; ++i) {
@@ -266,6 +279,7 @@ int main(int argc, char *argv[]) {
       intent = CPP;
     } else if (!strcmp(a, "-r")) {
       Add(&ldflags, "-r");
+      relocatable = true;
     } else if (StartsWith(a, "-o")) {
       output = a + 2;
     } else if (!strcmp(a, "-Wl,--version") || !strcmp(a, "-dumpmachine") ||
@@ -355,10 +369,23 @@ int main(int argc, char *argv[]) {
     if (access(output, F_OK))
       Exit(0);
     Fixup(orig, output);
-    if (EndsWith(output, ".com") || EndsWith(output, ".exe")) {
-      // foo.com: the program, and foo.com.dbg: the ELF it is made from
+    // an APE: by its name, or by default for the generic names, unless the
+    // name says ELF; never a relocatable object, nor what isn't a regular
+    // file (configure's -o /dev/null)
+    struct stat st;
+    bool ape = EndsWith(output, ".com") || EndsWith(output, ".exe") ||
+               (generic && !EndsWith(output, ".elf") &&
+                !EndsWith(output, ".dbg"));
+    if (ape && !relocatable && !stat(output, &st) && S_ISREG(st.st_mode)) {
+      // foo.com: the program, and foo.com.dbg: the ELF it is made from (foo
+      // and foo.dbg for the generic names' default). On Windows, which
+      // starts no program without an extension, the generic names add .exe
+      // to such a name, as MinGW's and Cygwin's GCC do: foo.exe, foo.exe.dbg
+      const char *ld = output;
+      if (generic && !strchr(BaseName(output), '.') && OnWindows())
+        output = Cat(output, ".exe");
       char *dbg = Cat(output, ".dbg");
-      if (rename(output, dbg)) {
+      if (rename(ld, dbg)) {
         fprintf(stderr, "%s: %s: %s\n", prog, dbg, strerror(errno));
         Exit(1);
       }
