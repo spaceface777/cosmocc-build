@@ -100,7 +100,7 @@ instr() {
 }
 
 tools() {
-  local name raw f t
+  local name raw f t n built
   name=$1
   shift
   [ -x "$INSTR/bin/llvm" ] || { echo "pgo.sh: no instrumented LLVM in $INSTR" >&2; exit 1; }
@@ -118,8 +118,20 @@ tools() {
       tools | tools-1) for f in "$COUNTS"/*.profraw; do mv "$f" "$raw/tools/deps-${f##*/}"; done ;;
     esac
   fi
+  built=
   for t; do
     counts_clear
+    # the other tools that it NEEDS (python: pkgconf), which this part builds first unless an
+    # earlier tool of the part needed them too, as it builds deps for all: their counts count
+    # with the tool's
+    if [ "$t" != llvm ]; then
+      for n in $(sed -n 's/^NEEDS="\(.*\)".*/\1/p' "$ROOT/tools/$t.sh"); do
+        case " deps llvm $built " in *" $n "*) continue ;; esac
+        rm -f "$O/$ARCH/tools/$n/.key"
+        COMPILER=$INSTR sh "$ROOT/tools/$n.sh"
+        built="$built $n"
+      done
+    fi
     # every tool is built from scratch: its output's key covers the instrumented LLVM, but not
     # this training
     if [ "$t" = llvm ]; then  # LLVM_TRAIN_TARGETS, not the whole llvm job
