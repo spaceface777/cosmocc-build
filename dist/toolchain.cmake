@@ -1,5 +1,6 @@
-# The cosmocc bundle's CMake toolchain: the bundle's clang for the host's CPU, and executables
-# named *.exe, which the driver links as Actually Portable Executables. The bundle's CMake uses
+# The cosmocc bundle's CMake toolchain: the bundle's compiler for the host's CPU (GCC, or clang
+# in the clang flavor: <arch>-unknown-cosmo-cc), and executables named *.exe, which the driver
+# links as Actually Portable Executables. The bundle's CMake uses
 # it for a new build directory that names no toolchain file, compiler or target system
 # (patches/cmake/0005). Other CMakes can name it. It is a file, not in CMake's zip: CMake lists
 # the toolchain file as an input of build.ninja, and Ninja cannot see another program's /zip.
@@ -9,9 +10,9 @@ if(DEFINED CMAKE_SYSTEM_NAME)
 endif()
 get_filename_component(cosmocc_bin "${CMAKE_CURRENT_LIST_DIR}/../../bin" ABSOLUTE)
 
-# Cosmopolitan supports Windows on x86-64 only, also on Arm, where it runs emulated.
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows" OR
-   CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+# The host's CPU, Windows on ARM64's too, which runs AArch64 programs natively: the bundle's
+# CMake says aarch64 there (Cosmopolitan's uname()), and Windows' own CMake ARM64.
+if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
   set(CMAKE_SYSTEM_PROCESSOR x86_64)
 else()
   set(CMAKE_SYSTEM_PROCESSOR aarch64)
