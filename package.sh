@@ -463,6 +463,9 @@ if [ "$flavor" != clang ]; then
     python3 -I "$ROOT/dist/gcc-intrinsics.py" "$OUT/include/third_party/${a#*:}" \
       "$OUT"/lib/gcc/${a%%:*}-linux-cosmo/*/include
   done
+  # -fopenmp reads libgomp.spec for its link flags: none, since the C library has the OpenMP
+  # runtime (LLVM's, which answers GCC's GOMP_ calls too), and libgomp.a is an empty stand-in
+  : >"$OUT/lib/gcc/libgomp.spec"
 fi
 python_library
 cp "$MACOS_LOADER" "$OUT/bin/ape.macho"

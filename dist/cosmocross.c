@@ -43,8 +43,25 @@ static void Fixup(char **argv, const char *file) {
 }
 
 static bool IsMode(const char *a) {
-  return !strcmp(a, "-mtiny") || !strcmp(a, "-msysv") || !strcmp(a, "-mdbg") ||
+  return !strcmp(a, "-mtiny") || !strcmp(a, "-msysv") ||
          !strcmp(a, "-moptlinux") || !strcmp(a, "-mtinylinux");
+}
+
+// -fsanitize=LIST names AddressSanitizer, whose runtime Cosmopolitan
+// removed
+static bool WantsAsan(const char *a) {
+  if (!StartsWith(a, "-fsanitize="))
+    return false;
+  for (const char *p = a + 11; *p;) {
+    size_t n = strcspn(p, ",");
+    if ((n == 7 && !strncmp(p, "address", n)) ||
+        (n == 14 && !strncmp(p, "kernel-address", n)) ||
+        (n == 9 && !strncmp(p, "hwaddress", n)) ||
+        (n == 16 && !strncmp(p, "kernel-hwaddress", n)))
+      return true;
+    p += n + !!p[n];
+  }
+  return false;
 }
 
 int main(int argc, char *argv[]) {
@@ -92,21 +109,34 @@ int main(int argc, char *argv[]) {
 
   // the library mode, the language and the startup file
   const char *mode = "", *x = 0, *crt = "crt";
+  bool startfiles = true;
   for (int i = 1; i < argc; ++i) {
     const char *a = argv[i];
     if (!strcmp(a, "-x") && i + 1 < argc)
       x = argv[++i];
     else if (StartsWith(a, "-x") && a[2])
       x = a + 2;
+    else if (!strcmp(a, "-mdbg"))
+      Fatal("-mdbg isn't supported: this toolchain has no debug build of "
+            "the C library");
+    else if (WantsAsan(a))
+      Fatal("AddressSanitizer isn't supported, sorry: Cosmopolitan "
+            "removed its runtime. If you need it, please ask at "
+            "https://github.com/spaceface777/cosmocc-build/issues");
+    else if (!strcmp(a, "-nostartfiles"))
+      startfiles = false;  // the program has its own _start
     else if (IsMode(a))
       mode = a + 2;
     else if (!strcmp(a, "-ffast-math") ||
              !strcmp(a, "-funsafe-math-optimizations"))
       crt = "crtfastmath";
   }
+  if (!startfiles && x86)
+    Fatal("-nostartfiles isn't supported for x86-64: its APE header starts the "
+          "program through the C library's startup code (crt.o)");
   bool linuxonly = !strcmp(mode, "optlinux") || !strcmp(mode, "tinylinux");
   bool tiny = EndsWith(mode, "tiny");
-  if (x)
+  if (x && strcmp(x, "none"))  // -x none: by the file names, and the command
     cplusplus = StartsWith(x, "c++");
   char *libroot = Cat3(bin, "/../", Cat(arch, "-linux-cosmo/lib"));
   char *lib = *mode ? Cat3(libroot, "/", mode) : libroot;
@@ -163,7 +193,8 @@ int main(int argc, char *argv[]) {
     Add(&ldflags, "-Wl,-z,common-page-size=16384");
   }
   Add(&ldflags, "-Wl,-z,max-page-size=16384");
-  Add(&crts, Cat3(lib, "/", Cat(crt, ".o")));
+  if (startfiles)
+    Add(&crts, Cat3(lib, "/", Cat(crt, ".o")));
 
   // the command line: what it asks, its output, and the flags we replace
   enum { LD, CC, S, CPP, H } intent = LD;

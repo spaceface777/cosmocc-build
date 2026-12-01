@@ -235,6 +235,52 @@ EOF
   esac
   "$cc" -O2 -c -o "$o/intrin $a.o" "$o/intrin $a.c"
   ok "$comp $a: intrinsics"
+
+  # what the bundle lacks fails at once, saying why: -mdbg's debug C library, and
+  # AddressSanitizer's runtime ("if": set -e doesn't stop at a successful "! cmd")
+  if "$cc" -mdbg -o "$o/dbg $a" "$d/main.c" 2>"$o/dbg $a.err"; then exit 1; fi
+  grep -q "no debug build of the C library" "$o/dbg $a.err"
+  if "$cc" -fsanitize=undefined,address -o "$o/asan $a" "$d/main.c" 2>"$o/asan $a.err"; then
+    exit 1
+  fi
+  grep -q "AddressSanitizer isn't supported" "$o/asan $a.err"
+  ok "$comp $a: -mdbg and AddressSanitizer fail at once"
+
+  # -E alone leaves normalize.inc out, as upstream's cosmocross did: build systems read its
+  # output as text, which its typedefs broke (gnulib's configure, dash's mkbuiltins). A compile
+  # includes it, also -save-temps', whose preprocessed file then compiles without it.
+  if "$cc" -E - </dev/null | grep -q typedef; then exit 1; fi
+  "$cc" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
+    -save-temps=obj -o "$o/temps $a.com" "$d/main.c"
+  check "$o/temps $a.com" "$a"
+  ok "$comp $a: -E without normalize.inc, and -save-temps"
+
+  # OpenMP: the C library's runtime (GCC's -fopenmp reads an empty libgomp.spec)
+  printf '%s\n' '#include <omp.h>' '#include <stdio.h>' \
+    'int main(void) { int n = 0;' '#pragma omp parallel reduction(+:n)' '  n++;' \
+    '  printf("%d\n", n > 0 ? 42 : 0); return n < 1; }' >"$o/omp $a.c"
+  "$cc" -fopenmp -O2 -o "$o/omp $a.com" "$o/omp $a.c"
+  check "$o/omp $a.com" "$a"
+  ok "$comp $a: -fopenmp"
+
+  if [ "$comp" = gcc ]; then
+    # -x none: by the file names, and C++ by the command's name
+    "$cxx" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \
+      -x none -o "$o/xnone $a.com" "$d/main.cc"
+    check "$o/xnone $a.com" "$a"
+    # -nostartfiles: the program's own _start, and no crt.o, which would need a main; x86-64's
+    # APE header needs crt.o, so the driver refuses it there
+    printf 'void _start(void) { for (;;); }\n' >"$o/start $a.c"
+    if [ "$a" = aarch64 ]; then
+      "$cc" -nostartfiles -o "$o/start $a" "$o/start $a.c"
+      if "$bin/$a-unknown-cosmo-nm" "$o/start $a" | grep -q ' main$'; then exit 1; fi
+    elif "$cc" -nostartfiles -o "$o/start $a" "$o/start $a.c" 2>"$o/start $a.err"; then
+      exit 1
+    else
+      grep -q "nostartfiles isn't supported for x86-64" "$o/start $a.err"
+    fi
+    ok "$comp $a: -x none, -nostartfiles"
+  fi
   # questions
   # (GCC's configured target, clang's normalized triple)
   if [ "$comp" = gcc ]; then

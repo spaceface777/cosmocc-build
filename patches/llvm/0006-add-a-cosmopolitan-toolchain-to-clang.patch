@@ -1,29 +1,32 @@
 Subject: Add a Cosmopolitan toolchain to clang
 
-clang --target=<arch>-unknown-linux-cosmo, or <arch>-unknown-cosmo-cc as a link to it,
-does what cosmocc's per-architecture driver (patches/cosmopolitan/cosmocross.c) did:
-the bundle's headers before clang's, -include libc/integral/normalize.inc, the library
-modes (-mtiny, -mdbg, -msysv, -moptlinux, -mtinylinux; a mode that the bundle lacks
-links the default libraries, with a warning) and -mcosmo, --ftrace patch
-areas (-mftrace, -mno-ftrace), frame records, no red zone and indirect TLS references
-outside the Linux-only modes, signed char, -fportcosmo by default, no PIC, no ifunc (no
-loader applies IRELATIVE), and a link with ld.lld and the bundle's linker script,
-followed by fixupobj, and for -o foo.com an APE: objcopy and zipcopy on x86-64, apelink with
-the APE loaders on arm64 (as the fat cosmocc does: the universal macOS loader, ape.macho, and
-Windows on ARM64's, ape-arm64.exe, which -W makes the PE image), so that the per-architecture
-drivers make programs that start on macOS and Windows too. --coverage links the
-profile runtime, as -fprofile-generate does: upstream's Linux toolchain asks
-needsGCovInstrumentation() as well as needsProfileRT().
--pthread is claimed: threads are part of the C library.
+clang --target=<arch>-unknown-linux-cosmo, or <arch>-unknown-cosmo-cc as a link to it, does
+what cosmocc's per-architecture driver (patches/cosmopolitan/cosmocross.c) did: the bundle's
+headers before clang's, -include libc/integral/normalize.inc when it preprocesses for a
+compile (not for -E, -M or -MM alone, whose output build systems read as text, as upstream's
+cosmocross; nor again for what -save-temps wrote), the library modes (-mtiny, -msysv,
+-moptlinux, -mtinylinux; a mode that the bundle lacks links the default libraries, with a
+warning; -mdbg, whose library the bundle never has, and AddressSanitizer, whose runtime
+Cosmopolitan removed, fail at once, saying so) and -mcosmo, --ftrace patch areas (-mftrace,
+-mno-ftrace), frame records, no red zone and indirect TLS references outside the Linux-only
+modes, signed char, -fportcosmo by default, no PIC, no ifunc (no loader applies IRELATIVE),
+and a link with ld.lld and the bundle's linker script, followed by fixupobj, and for -o
+foo.com an APE: objcopy and zipcopy on x86-64, apelink with the APE loaders on arm64 (as the
+fat driver, fatcosmocc, does: the universal macOS loader, ape.macho, and Windows on ARM64's,
+ape-arm64.exe, which -W makes the PE image), so that the per-architecture drivers make
+programs that start on macOS and Windows too. --coverage links the profile runtime, as
+-fprofile-generate does: upstream's Linux toolchain asks needsGCovInstrumentation() as well
+as needsProfileRT(). -pthread is claimed: threads are part of the C library.
 
 diff --git a/clang/include/clang/Basic/DiagnosticDriverKinds.td b/clang/include/clang/Basic/DiagnosticDriverKinds.td
-index ae3eecc60..89ec9262c 100644
+index ae3eecc60..4876c8102 100644
 --- a/clang/include/clang/Basic/DiagnosticDriverKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticDriverKinds.td
-@@ -467,6 +467,9 @@ def warn_ignored_clang_option : Warning<"the flag '%0' has been deprecated and w
+@@ -467,6 +467,10 @@ def warn_ignored_clang_option : Warning<"the flag '%0' has been deprecated and w
  def warn_drv_unsupported_opt_for_target : Warning<
    "optimization flag '%0' is not supported for target '%1'">,
    InGroup<IgnoredOptimizationArgument>;
++def err_drv_cosmo_unsupported : Error<"%0 isn't supported: %1">;
 +def warn_drv_cosmo_mode_missing : Warning<
 +  "'%0' libc not found in '%1', falling back to the default libc">,
 +  InGroup<DiagGroup<"cosmo-library-mode">>;
@@ -212,10 +215,10 @@ index 08c06951c..5fd918b71 100644
                     options::OPT_momit_leaf_frame_pointer, DefaultLeafFP);
 diff --git a/clang/lib/Driver/ToolChains/Cosmo.cpp b/clang/lib/Driver/ToolChains/Cosmo.cpp
 new file mode 100644
-index 000000000..2c48877e6
+index 000000000..6657d9606
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -0,0 +1,374 @@
+@@ -0,0 +1,402 @@
 +//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -230,6 +233,7 @@ index 000000000..2c48877e6
 +#include "clang/Driver/Driver.h"
 +#include "clang/Driver/SanitizerArgs.h"
 +#include "clang/Options/Options.h"
++#include "llvm/ADT/STLExtras.h"
 +#include "llvm/Option/ArgList.h"
 +#include "llvm/ProfileData/InstrProf.h"
 +#include "llvm/Support/Path.h"
@@ -304,7 +308,7 @@ index 000000000..2c48877e6
 +
 +StringRef Cosmo::getMode(const ArgList &Args) {
 +  const Arg *A =
-+      Args.getLastArg(options::OPT_mtiny, options::OPT_mdbg, options::OPT_msysv,
++      Args.getLastArg(options::OPT_mtiny, options::OPT_msysv,
 +                      options::OPT_moptlinux, options::OPT_mtinylinux);
 +  if (!A)
 +    return "";
@@ -332,9 +336,8 @@ index 000000000..2c48877e6
 +SanitizerMask
 +Cosmo::getSupportedSanitizers(BoundArch BA,
 +                              Action::OffloadKind DeviceOffloadKind) const {
-+  // The C library has its own runtimes for these.
++  // The C library has its own runtime for UBSan (not for ASan any more)
 +  return ToolChain::getSupportedSanitizers(BA, DeviceOffloadKind) |
-+         SanitizerKind::Address |
 +         SanitizerKind::Undefined;
 +}
 +
@@ -345,6 +348,28 @@ index 000000000..2c48877e6
 +  // that, as cosmocc's driver does, so that build systems that add it work.
 +  DerivedArgList *DAL = new DerivedArgList(Args.getBaseArgs());
 +  for (Arg *A : Args) {
++    // What the bundle lacks fails at once, with the reason, rather than at
++    // the link: -mdbg's library, and AddressSanitizer's runtime, which
++    // Cosmopolitan removed.
++    if (A->getOption().matches(options::OPT_mdbg)) {
++      getDriver().Diag(diag::err_drv_cosmo_unsupported)
++          << "-mdbg" << "this toolchain has no debug build of the C library";
++      A->claim();
++      continue;
++    }
++    if (A->getOption().matches(options::OPT_fsanitize_EQ) &&
++        llvm::any_of(A->getValues(), [](StringRef V) {
++          return V == "address" || V == "kernel-address" ||
++                 V == "hwaddress" || V == "kernel-hwaddress";
++        })) {
++      getDriver().Diag(diag::err_drv_cosmo_unsupported)
++          << A->getAsString(Args)
++          << "AddressSanitizer isn't supported, sorry: Cosmopolitan removed "
++             "its runtime. If you need it, please ask at "
++             "https://github.com/spaceface777/cosmocc-build/issues";
++      A->claim();
++      continue;
++    }
 +    if (A->getOption().matches(options::OPT_fPIC) ||
 +        A->getOption().matches(options::OPT_fpic) ||
 +        A->getOption().matches(options::OPT_fPIE) ||
@@ -380,6 +405,18 @@ index 000000000..2c48877e6
 +    llvm::sys::path::append(P, "include");
 +    addSystemInclude(DriverArgs, CC1Args, P);
 +  }
++
++  // The C library's own adjustments of the compiler's predefined macros:
++  // here, since clang asks for this only when it preprocesses, so that
++  // compiling what -save-temps wrote doesn't include it again. Not when the
++  // command only preprocesses (-E, -M, -MM), as upstream's cosmocross: its
++  // typedefs would be in the output that build systems read as text (gnulib's
++  // configure took them for compiler flags, dash's mkbuiltins for builtins).
++  if (!DriverArgs.hasArg(options::OPT_nostdlibinc) &&
++      !DriverArgs.hasArg(options::OPT_E, options::OPT_M, options::OPT_MM)) {
++    CC1Args.push_back("-include");
++    CC1Args.push_back("libc/integral/normalize.inc");
++  }
 +}
 +
 +void Cosmo::addLibCxxIncludePaths(const ArgList &DriverArgs,
@@ -398,12 +435,6 @@ index 000000000..2c48877e6
 +void Cosmo::addClangTargetOptions(const ArgList &DriverArgs,
 +                                  ArgStringList &CC1Args, BoundArch,
 +                                  Action::OffloadKind) const {
-+  // The C library's own adjustments of the compiler's predefined macros
-+  if (!DriverArgs.hasArg(options::OPT_nostdinc, options::OPT_nostdlibinc)) {
-+    CC1Args.push_back("-include");
-+    CC1Args.push_back("libc/integral/normalize.inc");
-+  }
-+
 +  if (DriverArgs.hasArg(options::OPT_mcosmo))
 +    CC1Args.push_back("-D_COSMO_SOURCE");
 +
@@ -574,7 +605,7 @@ index 000000000..2c48877e6
 +  } else if (Ape && !TC.isLinuxOnly(Args)) {
 +    // arm64 programs start through the APE loader on Linux, macOS and Windows
 +    // on ARM64 (whose loader -W makes the PE image): apelink joins the ELF with
-+    // the loaders, as the fat cosmocc does
++    // the loaders, as the fat driver (fatcosmocc) does
 +    auto Bin = [&](const char *Name) {
 +      SmallString<128> P(D.Dir);
 +      llvm::sys::path::append(P, Name);
