@@ -237,8 +237,8 @@ check "the bundled libraries link, through pkg-config too" clean bash -c '
   ! pkg-config --variable pc_path pkg-config | grep -q /usr/ &&
   curl --version | grep -q "OpenSSL.*zstd"' sh "$K" "$W/work"
 # Commands that packaging and scripts run: strip and install -s leave an APE that still runs
-# (they would keep only its PE file), dd counts and skips bytes, and cosmocc-env run exits as a
-# shell would for a command that isn't there.
+# (they would keep only its PE file), dd counts and skips bytes, grep -P works in the C locale,
+# and cosmocc-env run exits as a shell would for a command that isn't there.
 check "strip and install -s leave a program that runs" clean bash -c '
   cd "$2" && . "$1/activate" && cc -o strip-me hello.c && strip strip-me && ./strip-me &&
   install -s strip-me installed-me && ./installed-me' sh "$K" "$W/work"
@@ -246,6 +246,8 @@ check "dd counts and skips bytes" clean bash -c '
   cd "$2" && . "$1/activate" && printf abcdef >bytes &&
   [ "$(dd if=bytes iflag=count_bytes,skip_bytes skip=1 count=3 bs=1M status=none)" = bcd ]' \
   sh "$K" "$W/work"
+check "grep -P in the C locale" clean bash -c '
+  . "$1/activate" && [ "$(printf "ab\n" | LC_ALL=C grep -P "a(?=b)")" = ab ]' sh "$K"
 check "run exits 127 for a command that isn't there" clean sh -c '
   "$1/bin/ape" "$1/bin/cosmocc-env.exe" run -- no-such-command-anywhere 2>/dev/null
   [ $? -eq 127 ]' sh "$K"
