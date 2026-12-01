@@ -12,7 +12,9 @@
 // -Xaarch64<flags> are for one architecture. Everything else, such as the
 // library modes, is the per-architecture compiler's. Beyond the script: the
 // libraries and linker flags (-l, -Wl, -Xlinker) keep their places among the
-// inputs, as a link needs. Every argument stays one
+// inputs, as a link needs, and with -MD or -MMD, the dependency file lists
+// arm64's dependencies too, so that make and ninja see both objects'
+// headers (arm64's own file stays beside its object). Every argument stays one
 // array element, so paths with spaces work, and children start with
 // posix_spawn(), without a shell. bundle.sh builds it.
 
@@ -49,6 +51,25 @@ static char *Mangle(const char *path) {
 
 static bool IsLinkInput(const char *path) {
   return EndsWith(path, ".o") || EndsWith(path, ".a");
+}
+
+// The dependency file that -MD and -MMD write without -MF: the object's name
+// with .d for its suffix, as GCC and clang name it
+static char *DepFileName(const char *obj) {
+  const char *dot = strrchr(BaseName(obj), '.');
+  return Cat(StrNDup(obj, dot ? (size_t)(dot - obj) : strlen(obj)), ".d");
+}
+
+// Adds arm64's dependency rules to x86-64's file: make and ninja read only
+// that one, and both objects depend on what either includes
+static void MergeDepFiles(const char *x86dep, const char *armdep) {
+  char *text = ReadFile(armdep);
+  FILE *f;
+  if (!text || !(f = fopen(x86dep, "a")) || fputs(text, f) < 0 || fclose(f)) {
+    fprintf(stderr, "%s: %s: %s\n", prog, x86dep, strerror(errno));
+    Exit(1);
+  }
+  free(text);
 }
 
 static char *TempFile(void) {
@@ -165,7 +186,7 @@ int main(int argc, char *argv[]) {
   struct List common = {0}, x86only = {0}, armonly = {0}, inputs = {0};
   const char *output = 0, *depfile = 0, *vector = "linux+mac+windows";
   bool compile = false, preprocess = false, relocatable = false;
-  bool strip = false, check_pe = true;
+  bool strip = false, check_pe = true, deps = false, deptarget = false;
   size_t files = 0;
   for (size_t i = 0; i < args.n; ++i) {
     const char *a = args.p[i];
@@ -179,6 +200,8 @@ int main(int argc, char *argv[]) {
         Add(&inputs, a);
         Add(&inputs, v);
       } else {
+        if (!strcmp(a, "-MT") || !strcmp(a, "-MQ"))
+          deptarget = true;
         Add(&common, a);
         Add(&common, v);
       }
@@ -217,6 +240,10 @@ int main(int argc, char *argv[]) {
         preprocess = true;
       else if (!strcmp(a, "-r"))
         relocatable = true;
+      else if (!strcmp(a, "-MD") || !strcmp(a, "-MMD"))
+        deps = true;
+      else if (StartsWith(a, "-MT") || StartsWith(a, "-MQ"))
+        deptarget = true;
       else if (!strcmp(a, "-msysv"))
         vector = "linux+mac", check_pe = false;
       else if (!strcmp(a, "-moptlinux") || !strcmp(a, "-mtinylinux"))
@@ -263,7 +290,9 @@ int main(int argc, char *argv[]) {
   }
   AddList(&arm, &armonly);
 
-  // objects: each source alone without -o, as the compilers name them
+  // objects: each source alone without -o, as the compilers name them. With
+  // -MD or -MMD, arm64's rules name x86-64's object (unless -MT or -MQ name
+  // the target), and go into x86-64's dependency file afterwards.
   if (compile) {
     if (!output && files > 1 && depfile)
       Fatal("-MF with several inputs and no -o");
@@ -282,15 +311,23 @@ int main(int argc, char *argv[]) {
       const char *obj = output ? output : ObjectName(in);
       Add(&a, "-o"), Add(&a, obj);
       Add(&b, "-o"), Add(&b, Mangle(obj));
-      if (depfile) {
-        Add(&a, "-MF"), Add(&a, depfile);
-        Add(&b, "-MF"), Add(&b, Mangle(depfile));
+      char *x86dep = 0, *armdep = 0;
+      if (depfile || deps) {
+        x86dep = depfile ? (char *)depfile : DepFileName(obj);
+        armdep = Mangle(x86dep);
+        if (depfile)
+          Add(&a, "-MF"), Add(&a, depfile);
+        Add(&b, "-MF"), Add(&b, armdep);
+        if (!deptarget)
+          Add(&b, "-MQ"), Add(&b, obj);
       }
       if (output || files == 1)
         AddList(&a, &inputs), AddList(&b, &inputs);
       else
         Add(&a, in), Add(&b, in);
       rc = RunBoth(argv, &a, &b, "build object");
+      if (!rc && deps)
+        MergeDepFiles(x86dep, armdep);
       if (output || files == 1)
         break;
     }
