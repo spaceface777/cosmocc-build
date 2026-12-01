@@ -9,6 +9,7 @@
 # By default the bundle's directories come before the host's PATH; --path=replace keeps
 # only the bundle's directories. cosmocc_deactivate restores the previous environment.
 # Activation only sets variables: run the installer first.
+_cosmocc_rc=1  # this file's status: the program's, which prints why it failed
 if [ -n "${BASH_SOURCE:-}" ]; then
   _cosmocc_root=$BASH_SOURCE
 elif [ -n "${ZSH_VERSION:-}" ]; then
@@ -37,6 +38,7 @@ if [ -n "$_cosmocc_root" ]; then
     _cosmocc_env=$("$_cosmocc_root/bin/ape" "$_cosmocc_root/bin/cosmocc-env.exe" activate sh "$_cosmocc_mode")
   else
     _cosmocc_env=$("$_cosmocc_root/bin/cosmocc-env.exe" activate sh "$_cosmocc_mode")
-  fi && eval "$_cosmocc_env"
+  fi && eval "$_cosmocc_env" && _cosmocc_rc=0
 fi
 unset _cosmocc_root _cosmocc_mode _cosmocc_env
+eval "unset _cosmocc_rc; [ $_cosmocc_rc = 0 ]"

@@ -162,6 +162,15 @@ cosmocc_deactivate
   esac
 done
 
+# A failed activation fails: sourced, through eval (dash's route), and in fish
+check "a failed activation fails" clean bash -c '
+  ! . "$1/activate" --path=bad && [ "$PATH" = /usr/bin:/bin ] &&
+  ! eval "$("$1/bin/ape" "$1/bin/cosmocc-env.exe" activate sh --path=bad)"' sh "$I"
+if command -v fish >/dev/null 2>&1; then
+  check "a failed activation fails in fish" clean "$(command -v fish)" -c '
+    source $argv[1]/activate.fish --path=bad; and exit 1
+    test "$PATH" = /usr/bin:/bin' "$I"
+fi
 check "--path=replace leaves only the bundle" clean bash -c '
   . "$1/activate" --path=replace
   [ "$PATH" = "$1/bin:$1/posix/bin" ] && uname -s && cosmocc_deactivate && [ "$PATH" = /usr/bin:/bin ]' sh "$I"

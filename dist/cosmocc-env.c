@@ -62,6 +62,9 @@ static const struct var {
 
 static const char *prog = "cosmocc-env";
 static char root[PATH_MAX];
+// what a failed activation prints for the shell that runs its output: sh's eval
+// "$(cosmocc-env activate sh)" can't see the program's exit status
+static const char *failed_code = "";
 
 __attribute__((__noreturn__)) static void die(const char *fmt, ...) {
   va_list va;
@@ -70,6 +73,7 @@ __attribute__((__noreturn__)) static void die(const char *fmt, ...) {
   vfprintf(stderr, fmt, va);
   fputc('\n', stderr);
   va_end(va);
+  fputs(failed_code, stdout);
   exit(1);
 }
 
@@ -801,6 +805,8 @@ static void deactivate_function(enum shell sh, const struct env *o) {
 static int activate(enum shell sh, int argc, char **argv) {
   const char *mode = DEFAULT_MODE;
   int i;
+  if (sh == SH || sh == FISH)
+    failed_code = "false\n";
   for (i = 0; i < argc; ++i) {
     if (!strncmp(argv[i], "--path=", 7)) {
       mode = argv[i] + 7;
