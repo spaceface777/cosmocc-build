@@ -231,6 +231,23 @@ EOF
   check "$o/parts $a.com" "$a" 9
   ok "$comp $a: LTO link with parallel code generation, and TLS"
 
+  # LTO objects link without -flto too, through GCC's LTO plugin, which ld runs for every link
+  # (binutils 0003 keeps its cost low): from an archive that -l finds, a thin one, and one that
+  # only the linker's flags name
+  if [ "$comp" = gcc ]; then
+    "$bin/$a-unknown-cosmo-ar" rcs "$o/libparts$a.a" "$o/part1 $a.o" "$o/part2 $a.o" \
+      "$o/part3 $a.o"
+    "$cc" -O2 -o "$o/parts-l $a.com" "$o/parts $a.o" -L"$o" -lparts$a
+    check "$o/parts-l $a.com" "$a" 9
+    "$bin/$a-unknown-cosmo-ar" rcsT "$o/libthin$a.a" "$o/part1 $a.o" "$o/part2 $a.o" \
+      "$o/part3 $a.o"
+    "$cc" -O2 -o "$o/parts-thin $a.com" "$o/parts $a.o" -L"$o" -lthin$a
+    check "$o/parts-thin $a.com" "$a" 9
+    "$cc" -O2 -o "$o/parts-wl $a.com" "$o/parts $a.o" "-Wl,$o/libparts$a.a"
+    check "$o/parts-wl $a.com" "$a" 9
+    ok "$comp $a: LTO objects without -flto, from archives"
+  fi
+
   # section names with a space (from __FILE__, as Zephyr builds them) and other characters
   # that need quoting when LLVM emits assembly or uses its integrated assembler.
   for lto in "" -flto; do

@@ -1,0 +1,53 @@
+Subject: Record ld's phase statistics only for --stats
+
+With a plugin, ld started and stopped its plugins phase for each archive
+member that it loaded, to offer it to the plugin, and each start and stop
+asked getrusage and mallinfo, which walks Cosmopolitan's whole heap: with
+GCC's LTO plugin, which collect2 always gives ld, a link without LTO took
+twice as long (a hello world's on arm64: 126 ms, and 62 ms with this; 58
+ms without the plugin). The statistics are for --stats (or LD_STATS)
+alone, so ld records the phases only then, but for the whole link and its
+parsing, which start before the command line says. Test: time a link
+with -plugin, and ld --stats still reports.
+
+diff --git a/ld/ldmain.c b/ld/ldmain.c
+--- a/ld/ldmain.c
++++ b/ld/ldmain.c
+@@ -329,11 +329,27 @@
+   phase_data[phase].name = name ? name : "<unnamed>";
+ }
+ 
++/* Are PHASE's statistics recorded?  Only for --stats (or LD_STATS), but
++   always for the whole link and its parsing, which start before the command
++   line says.  The others are costly where they run often: the plugins'
++   phase starts and stops for each object that ld offers a plugin (each
++   archive member that it loads), and each time asks getrusage and mallinfo,
++   which may walk the heap: it doubled the time of a link with GCC's LTO
++   plugin, though without LTO.  */
++static bool
++ld_phase_recorded (ld_phase phase)
++{
++  return config.stats || phase == PHASE_ALL || phase == PHASE_PARSE;
++}
++
+ void
+ ld_start_phase (ld_phase phase)
+ {
+   struct ld_phase_data * pd = phase_data + phase;
+ 
++  if (!ld_phase_recorded (phase))
++    return;
++
+   /* We record data even if config.stats_file is NULL.  This allows
+      us to record data about phases that start before the command line
+      arguments have been parsed.  ie PHASE_ALL and PHASE_PARSE.  */
+@@ -386,6 +402,9 @@
+ ld_stop_phase (ld_phase phase)
+ {
+   struct ld_phase_data * pd = phase_data + phase;
++
++  if (!ld_phase_recorded (phase))
++    return;
+ 
+   if (!pd->started)
+     {

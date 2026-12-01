@@ -14,6 +14,12 @@ whether the patched source builds with the affected compiler and configuration.
 - [GNU gzip](gzip/README.md)
 - [xz](xz/README.md)
 
+## Binutils
+
+| Patch | Check |
+|---|---|
+| 0003 | Time a hello world's link with `-plugin` (GCC's LTO plugin, as collect2 gives it): on arm64, 62 ms, against 126 ms before and 58 ms without the plugin. `ld --stats` still reports. [driver.sh](driver.sh) links LTO objects through the plugin. |
+
 ## GNU userland
 
 | Series | Check |
