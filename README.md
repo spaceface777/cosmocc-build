@@ -25,8 +25,9 @@ Each release has three flavors, each as a fat archive and two native archives:
 | gcc | GCC | `cosmocc-gcc.tar.xz` | `cosmocc-gcc-amd64.tar.xz`, `cosmocc-gcc-arm64.tar.xz` |
 | clang | Clang | `cosmocc-clang.tar.xz` | `cosmocc-clang-amd64.tar.xz`, `cosmocc-clang-arm64.tar.xz` |
 
-The fat archive contains executables for both architectures. Each native archive contains
-the tools for one architecture and the libraries for both compiler targets. The full and clang
+The fat archive contains executables for both architectures, and the libraries for both. Each
+native archive contains the tools for one architecture, the C library for both compiler targets,
+and the other libraries (zlib, OpenSSL, ...) for its own architecture only. The full and clang
 flavors also provide C runtimes for the Raspberry Pi Pico and Pico 2.
 
 ## Install and use
@@ -120,8 +121,9 @@ that it runs on, and `x86_64-unknown-cosmo-pkg-config` and `aarch64-unknown-cosm
 for a given architecture: `cc -o get get.c $(pkg-config --static --cflags --libs libcurl)`. It
 never reads the host's `.pc` files. With `COSMOS` set, the compilers also search
 `$COSMOS/include` and `$COSMOS/lib`, and `pkg-config` searches `$COSMOS/lib/pkgconfig` first:
-install other libraries there, with `--prefix=$COSMOS`. The bundled `curl` and Python verify
-HTTPS with Mozilla's CA certificates, which they carry.
+install other libraries there, with `--prefix=$COSMOS`. If `PKG_CONFIG_PATH` or
+`PKG_CONFIG_LIBDIR` is set, `pkg-config` also reads the `.pc` files there, the host's too. The
+bundled `curl` and Python verify HTTPS with Mozilla's CA certificates, which they carry.
 
 The bundle's CMake builds APEs by default. For a new build directory that names no toolchain
 file, compiler (`CC`, `CXX`) or target system, it uses `share/cosmocc/toolchain.cmake`. That
@@ -131,6 +133,21 @@ file selects the bundle's default compiler for the host's architecture and names
 the target, and then the host's directories. Other CMake versions can use it with
 `--toolchain`. To build for the host instead, set `CC` and `CXX`, or pass
 `-DCMAKE_TOOLCHAIN_FILE=`.
+
+### Limits
+
+- Programs are static. There are no shared libraries (`-shared` fails), and `dlopen` always
+  fails, though configure scripts find it. `-fPIE` and `-pie` have no effect.
+- `strip` and `objcopy` read an APE as the PE file that it also is. `strip` leaves an APE as it
+  is: its debug information is in `NAME.dbg`. `objcopy` refuses an APE. Use `cc -s` to link
+  without the symbol table.
+- The bundled Python loads no extension modules. `pip` installs pure Python packages only:
+  `sysconfig.get_platform()` is `cosmo-<cpu>`, which no binary wheel is for. Python ignores
+  `PYTHONHOME` and the user's site-packages; it reads the other `PYTHON*` variables, such as
+  `PYTHONPATH`. Activation unsets `PYTHONPATH` and `PYTHONHOME`.
+- `tar` is bsdtar. It doesn't have GNU tar's `--sort`, `--transform` or `--format=gnu`.
+- `--path=replace` doesn't make a sandbox. The bundle lacks Perl, m4, Autoconf, Automake,
+  `which`, `getconf`, `locale`, `zip` and `unzip`, and `make` runs recipes with `/bin/sh`.
 
 The Unix installer also accepts `--dir`, `--version`, `--flavor` (`full`, `gcc` or `clang`),
 `--fat`, and `--archive`. If the system's tar

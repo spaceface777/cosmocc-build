@@ -7,8 +7,8 @@
 #   sh install.sh --archive cosmocc.tar.xz
 #
 # It installs the native archive for this machine's CPU, cosmocc[-FLAVOR]-amd64.tar.xz or
-# -arm64.tar.xz: the tools for this CPU, and the libraries for both compiler targets. (On a Mac
-# with Apple silicon, arm64's, also from a shell that runs under Rosetta.)
+# -arm64.tar.xz: the tools and libraries for this CPU, and the C library for both compiler
+# targets. (On a Mac with Apple silicon, arm64's, also from a shell that runs under Rosetta.)
 #
 # Options:
 #   --dir DIR          where to install (default: ~/.local/share/cosmocc)
