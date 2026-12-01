@@ -1,0 +1,22 @@
+Subject: Clear dd's byte flags before it opens the files
+
+dd keeps iflag=count_bytes, skip_bytes and oflag=seek_bytes in bits of its
+open flags that no O_ flag uses, and passes them to open and fcntl, which
+Linux ignores but Cosmopolitan rejects with EINVAL. Clear them once dd has
+read them, as it already does for fullblock and nocache. Test: dd
+if=f iflag=count_bytes,skip_bytes skip=1 count=3 bs=1M (tests/posix.sh).
+
+--- a/src/dd.c
++++ b/src/dd.c
+@@ -1687,6 +1687,11 @@
+       o_nocache_eof = (max_records == 0 && max_bytes == 0);
+       output_flags &= ~O_NOCACHE;
+     }
++
++  /* The byte flags are dd's own, in bits that it would pass to open and
++     fcntl: Linux ignores them, but Cosmopolitan rejects them.  */
++  input_flags &= ~(O_COUNT_BYTES | O_SKIP_BYTES);
++  output_flags &= ~O_SEEK_BYTES;
+ }
+ 
+ /* Fix up translation table. */

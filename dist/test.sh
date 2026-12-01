@@ -237,10 +237,14 @@ check "the bundled libraries link, through pkg-config too" clean bash -c '
   ! pkg-config --variable pc_path pkg-config | grep -q /usr/ &&
   curl --version | grep -q "OpenSSL.*zstd"' sh "$K" "$W/work"
 # Commands that packaging and scripts run: strip and install -s leave an APE that still runs
-# (they would keep only its PE file).
+# (they would keep only its PE file), and dd counts and skips bytes.
 check "strip and install -s leave a program that runs" clean bash -c '
   cd "$2" && . "$1/activate" && cc -o strip-me hello.c && strip strip-me && ./strip-me &&
   install -s strip-me installed-me && ./installed-me' sh "$K" "$W/work"
+check "dd counts and skips bytes" clean bash -c '
+  cd "$2" && . "$1/activate" && printf abcdef >bytes &&
+  [ "$(dd if=bytes iflag=count_bytes,skip_bytes skip=1 count=3 bs=1M status=none)" = bcd ]' \
+  sh "$K" "$W/work"
 # The installer compresses the files embedded in the programs (share/cosmocc/recompress.c, which
 # the new toolchain compiles), except Python's compiled modules, and they still read them:
 # Python's library sources and the time zones in its own zip.

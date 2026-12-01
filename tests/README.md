@@ -21,5 +21,6 @@ whether the patched source builds with the affected compiler and configuration.
 | coreutils 0001 | On Windows, invoke the installed `cat.exe` through its full path. Its bytes must equal the input file. |
 | coreutils 0002 | Build coreutils with its Cosmopolitan flags. Run `stty -a` on a terminal and check that it prints the mode table. |
 | coreutils 0003 | Build with Clang. Run `TZ=UTC touch -t 201612312359.60 FILE`. `stat -c %Y FILE` must print `1483228800`. |
+| coreutils 0004 | Run `dd if=FILE iflag=count_bytes,skip_bytes skip=1 count=3 bs=1M` on `abcdef`: it must print `bcd` (the release test does). Before the patch, dd failed with EINVAL. |
 | findutils 0001 | Build with Clang and the Cosmopolitan headers. The gnulib headers must compile. The package smoke test also uses `find`. |
 | patch 0001 | Build with Cosmopolitan's run-time `AT_FDCWD`. The POSIX smoke test applies a diff and reads the renamed file. |
