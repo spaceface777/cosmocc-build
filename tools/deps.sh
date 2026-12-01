@@ -1,6 +1,7 @@
 #!/bin/sh
 # The static libraries that several tool jobs link, built once for them (deps_use, in lib.sh):
-# zlib (bsdtar, git, python), zstd (bsdtar, ccache), liblzma (bsdtar) and OpenSSL (cmake, git).
+# zlib (bsdtar, git, python), zstd (bsdtar, ccache), liblzma (bsdtar), OpenSSL (cmake, git) and
+# PCRE2 (grep -P, git grep -P).
 # The seed's clang compiles them, as GCC, right after the libc and beside the LLVM chain (ci.sh's
 # deps stage), with -O2 (SPEED_TOOLS) and PGO, each trained by its own program (tool_pgo). Not as
 # LTO bitcode: lld's ThinLTO won't import a function between modules of two profiles (zlib's and
@@ -9,7 +10,7 @@
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
-USES="zlib zstd xz openssl"
+USES="zlib zstd xz openssl pcre2"
 COMPILER=${COMPILER-}  # the seed's clang (needs, in ci.sh, leaves llvm out)
 
 # zlib: minigzip, zlib's own gzip, compressing at its fastest, default and smallest levels
@@ -99,8 +100,27 @@ openssl_train() {
   done
 }
 
+# PCRE2's 8-bit library, without its JIT (which writes code into memory that it maps: grep and
+# git fall back to the interpreter without it): pcre2grep, as grep -P and git grep -P search,
+# with Perl's classes, alternations, lookarounds and Unicode properties, in code and in text.
+pcre2_build() {
+  configure_ pcre2 "$SRC/pcre2" --prefix="$P" --disable-shared --enable-static --disable-jit
+  make libpcre2-8.la pcre2grep
+}
+pcre2_train() {
+  local c f p
+  c=$B/pgo-pcre2/corpus
+  pgo_corpus "$c" pcre2
+  for f in "$c/code" "$c/text"; do
+    for p in '\b(?:int|char|void)\s+\w+\s*\(' '(?i)error|warning|fatal' '\d{2,}\.\d+' \
+      '^\s*#\s*define\s+([A-Z_]\w*)' '(?<=\()\w+(?=\))' '\p{Lu}\p{Ll}+'; do
+      run_built "$B/pcre2/pcre2grep" -a -c "$p" "$f" >/dev/null || [ $? = 1 ]  # 1: no match
+    done
+  done
+}
+
 build() {
-  src zlib zstd xz openssl
+  src zlib zstd xz openssl pcre2
   export CFLAGS="$CFLAGS -fno-lto" CXXFLAGS="$CXXFLAGS -fno-lto" LDFLAGS="$LDFLAGS -fno-lto"
   tool_pgo zlib_train zlib_build zlib
   make install
@@ -110,6 +130,9 @@ build() {
   make -C src/liblzma install
   tool_pgo openssl_train openssl_build openssl
   make install_sw
+  tool_pgo pcre2_train pcre2_build pcre2
+  make install-libLTLIBRARIES install-includeHEADERS install-nodist_includeHEADERS \
+    install-pkgconfigDATA
 }
 
 tool

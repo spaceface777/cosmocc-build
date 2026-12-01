@@ -1,5 +1,6 @@
 #!/bin/sh
-# git, with https support through the deps job's static zlib and OpenSSL, and curl
+# git, with https support through the deps job's static zlib and OpenSSL, and curl, and grep -P
+# through its PCRE2
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
@@ -32,7 +33,7 @@ build() {
     NO_RUST=1 NO_REGEX=NeedsStartEnd HAVE_SYNC_FILE_RANGE= FSMONITOR_DAEMON_BACKEND= \
     FSMONITOR_OS_SETTINGS= CSPRNG_METHOD=getrandom CURL_CONFIG="$D/bin/curl-config" \
     CURL_LDFLAGS="$("$D/bin/curl-config" --static-libs) $D/cacert.o" OPENSSLDIR="$D" \
-    ZLIB_PATH="$D" install
+    ZLIB_PATH="$D" USE_LIBPCRE2=YesPlease LIBPCREDIR="$D" install
 
   # bin/'s copies of the executable become links to libexec/git-core/git, aliases in the package
   # (layout.sh). RUNTIME_PREFIX strips bin or libexec/git-core from the path alike.
