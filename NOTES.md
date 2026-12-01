@@ -144,7 +144,9 @@ drivers print for `--help`, and names the bundle's compilers' versions.
 The generic names (`cc`, `gcc`, `ar`, `as`, `ld`, `tar`, ...) are links that `dist/bundle.sh`
 adds. A fat installation serves both CPUs, so no link can name an architecture. Instead,
 `dist/cosmocross.c`, the binutils multicall (`patches/binutils/multicall.c`) and clang each
-take the running CPU when their name has no architecture.
+take the running CPU when their name has no architecture. `dist/bundle.sh` builds its programs
+(the GCC drivers, `fatcosmocc`, `cosmocc-env.exe`) for the package's CPUs, as the rest: a fat
+APE in a native package would run natively, on another CPU than its compilers and libraries.
 
 The archive carries an alias manifest. Installation creates aliases and selects a native
 APE loader. The version in Cosmopolitan's `ape/ape.h` must agree with the installer.

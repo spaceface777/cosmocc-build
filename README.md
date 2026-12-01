@@ -74,7 +74,10 @@ Pass `--path=replace` to use only the bundle's command directories.
 The bundle has the usual generic names: `cc`, `c++`, `gcc` and `g++`, `clang` and `clang++`,
 `ar`, `nm`, `as`, `ld` and the other binutils, and `tar` (`bsdtar`). After activation, they take
 the place of the host's. Start with these. The compilers and binutils work for the CPU that they
-run on. The clang package has `cc`, `c++`, `clang`, `clang++` and the llvm tools under these names.
+run on. In a native package, every program is for its CPU, also where it runs under emulation
+(the amd64 package on an ARM64 machine builds x86-64 programs). In the fat package, on a Mac, they
+run as the CPU that starts them (`arch -x86_64 cc` builds x86-64 programs); on Windows on ARM64,
+natively. The clang package has `cc`, `c++`, `clang`, `clang++` and the llvm tools under these names.
 
 On Unix, compile and run an example:
 

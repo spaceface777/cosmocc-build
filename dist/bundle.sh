@@ -1,27 +1,44 @@
 #!/bin/sh
-# bundle.sh <tree> [flavor]: add the compiler drivers, the installer and activation files to a
-# package tree, then replace its links with the alias manifest (layout.sh). package.sh runs it
-# before the archive, for its flavor: full (the default) or gcc, which have GCC, or clang.
+# bundle.sh <tree> [flavor] [cpus]: add the compiler drivers, the installer and activation files
+# to a package tree, then replace its links with the alias manifest (layout.sh). package.sh runs
+# it before the archive, for its flavor: full (the default) or gcc, which have GCC, or clang;
+# and its CPUs: "x86_64 aarch64" (the default) for the fat package, one for a native one.
 set -eu
 DIST=$(cd "$(dirname "$0")" && pwd)
 T=$(cd "$1" && pwd)
 flavor=${2:-full}
+cpus=${3:-x86_64 aarch64}
 
 # The programs below are built with the tree's own compilers while its aliases still exist, -Os
 # with the normal libc, as the tools (lib.sh): the flavor's default compiler,
-# <arch>-unknown-cosmo-cc, for each target, and apelink joins them.
+# <arch>-unknown-cosmo-cc, for each of the package's CPUs, and apelink joins them. Like every
+# other program in the package, they run as those CPUs: a native package's on another CPU only
+# under emulation, where its compilers' generic names (cc) target the CPU they run as, the
+# package's, whose libraries it has.
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
+
+# program <output> <source>: <source> built for the package's CPUs, as one APE
+program() {
+  local a out
+  set -- "$1" "$2" -V linux+mac+windows -l "$T/bin/ape.macho"
+  for a in $cpus; do
+    "$T/bin/$a-unknown-cosmo-cc" -Os -Wall -Werror -o "$t/program.$a" "$2"
+    set -- "$@" -l "$T/bin/ape-$a.elf"
+    [ "$a" = x86_64 ] || set -- "$@" -W "$T/bin/ape-arm64.exe"
+  done
+  for a in $cpus; do
+    set -- "$@" "$t/program.$a"
+  done
+  out=$1
+  shift 2
+  "$T/bin/apelink" -0 "$@" -o "$out"
+}
 
 # GCC's per-architecture drivers, <arch>-unknown-cosmo-cc and -c++ (dist/cosmocross.c), built by
 # GCC through the libc's cosmocross script, which those names run until they are replaced.
 if [ "$flavor" != clang ]; then
-  for a in x86_64 aarch64; do
-    "$T/bin/$a-unknown-cosmo-cc" -Os -Wall -Werror -o "$t/cosmocross.$a" "$DIST/cosmocross.c"
-  done
-  "$T/bin/apelink" -0 -V linux+mac+windows -l "$T/bin/ape-x86_64.elf" \
-    -l "$T/bin/ape-aarch64.elf" -l "$T/bin/ape.macho" -W "$T/bin/ape-arm64.exe" -o "$t/cosmocross" \
-    "$t/cosmocross.x86_64" "$t/cosmocross.aarch64"
+  program "$t/cosmocross" "$DIST/cosmocross.c"
   for a in x86_64 aarch64; do
     for n in cc c++; do
       rm -f "$T/bin/$a-unknown-cosmo-$n"
@@ -33,19 +50,13 @@ fi
 # The fat compiler driver, bin/fatcosmocc and fatcosmoc++: upstream's cosmocc, under a name that
 # says what it does, so that the generic names (below) come first. Upstream's names for it go:
 # cosmocc and cosmoc++ (the libc's copy of its script), unknown-unknown-cosmo-cc and -c++.
-for a in x86_64 aarch64; do
-  "$T/bin/$a-unknown-cosmo-cc" -Os -Wall -Werror -o "$t/fatcosmocc.$a" "$DIST/fatcosmocc.c"
-done
-"$T/bin/apelink" -0 -V linux+mac+windows -l "$T/bin/ape-x86_64.elf" -l "$T/bin/ape-aarch64.elf" \
-  -l "$T/bin/ape.macho" -W "$T/bin/ape-arm64.exe" -o "$T/bin/fatcosmocc" "$t/fatcosmocc.x86_64" \
-  "$t/fatcosmocc.aarch64"
+program "$T/bin/fatcosmocc" "$DIST/fatcosmocc.c"
 rm -f "$T/bin/cosmocc" "$T/bin/cosmoc++" "$T/bin/unknown-unknown-cosmo-cc" \
   "$T/bin/unknown-unknown-cosmo-c++"
 ln -s fatcosmocc "$T/bin/fatcosmoc++"
 
 # The installer program.
-"$T/bin/fatcosmocc" -Os -Wall -o "$t/cosmocc-env.exe" "$DIST/cosmocc-env.c"
-cp "$t/cosmocc-env.exe" "$T/bin/cosmocc-env.exe"
+program "$T/bin/cosmocc-env.exe" "$DIST/cosmocc-env.c"
 
 cp "$DIST/activate" "$DIST/activate.fish" "$DIST/activate.ps1" "$T/"
 awk '{ sub(/\r$/, ""); printf "%s\r\n", $0 }' "$DIST/activate.bat" >"$T/activate.bat"

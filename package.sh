@@ -492,7 +492,9 @@ chmod 755 "$OUT/bin/ape.macho"
 
 # The installer program, the activation scripts and the alias manifest. The archive holds
 # regular files only: the installer creates the aliases (dist/layout.sh).
-sh "$ROOT/dist/bundle.sh" "$OUT" "$flavor"
+cpus="x86_64 aarch64"
+[ "$variant" != native ] || cpus=$ARCH
+sh "$ROOT/dist/bundle.sh" "$OUT" "$flavor" "$cpus"
 
 # The package's contents, without BUILD_INFO (content_hash). ci.sh release compares them with the
 # latest release's, so that packages that differ only in BUILD_INFO publish nothing.

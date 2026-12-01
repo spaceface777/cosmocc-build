@@ -94,9 +94,18 @@ case $os in
 esac
 # the CPU's archive: under Rosetta, uname -m says x86_64 on Apple silicon too
 cpu=$arch
-if [ "$os" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
+if [ "$os" = Darwin ] && [ "$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
   cpu=aarch64
 fi
+# ape <program> [argument...]: start one of the package's programs. Its programs run as the
+# package's CPU: under Rosetta, the arm64 package's natively, as macOS runs arm64-only programs.
+# (The fat package's run as the shell's CPU, so its cc targets x86-64 under Rosetta.)
+native=
+[ "$fat" = 1 ] || [ "$arch" = "$cpu" ] || native="arch -arm64"
+ape() {
+  # shellcheck disable=SC2086
+  $native "$root/bin/$loader" "$@"
+}
 case $fat:$cpu in
   1:*) name=$name.tar.xz ;;
   *:x86_64) name=$name-amd64.tar.xz ;;
@@ -190,7 +199,7 @@ root=$new/cosmocc
 # The loader starts the installer program before any alias or loader is in place.
 step "Setting up commands..."
 # shellcheck disable=SC2086
-"$root/bin/$loader" "$root/bin/cosmocc-env.exe" install $opts >"$new/setup.log" 2>&1 ||
+ape "$root/bin/cosmocc-env.exe" install $opts >"$new/setup.log" 2>&1 ||
   fail "$new/setup.log" "cannot set up the release"
 aliases=$(sed -n 's/^cosmocc-env: \([0-9]*\) aliases in .*/\1/p' "$new/setup.log")
 echo " ${aliases:-done}${aliases:+ commands}"
@@ -203,12 +212,12 @@ sed -n -e '/^cosmocc-env: [0-9]* aliases in /d' \
 # which then runs and compresses the programs' embedded files. (A release without it: skip.)
 if [ -f "$root/share/cosmocc/recompress.c" ]; then
   step "Testing the toolchain: compiling a program with cc..."
-  "$root/bin/$loader" "$root/bin/cosmocc-env.exe" run -- cc -O2 -o "$new/recompress" \
+  ape "$root/bin/cosmocc-env.exe" run -- cc -O2 -o "$new/recompress" \
     "$root/share/cosmocc/recompress.c" -lz >"$new/cc.log" 2>&1 ||
     fail "$new/cc.log" "the new toolchain cannot compile a program on this machine"
   echo " ok"
   step "Testing that program, and optimizing: compressing embedded files..."
-  saved=$("$root/bin/$loader" "$new/recompress" "$root" 2>"$new/recompress.log") ||
+  saved=$(ape "$new/recompress" "$root" 2>"$new/recompress.log") ||
     fail "$new/recompress.log" "the program that the new toolchain compiled failed"
   echo " $saved"
 else

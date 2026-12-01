@@ -171,7 +171,12 @@ try {
     }
     if (Test-Path $old) { Remove-Item -Recurse -Force $old }
 } finally {
-    if (Test-Path $new) { Remove-Item -Recurse -Force $new }
+    # Windows can hold a program that just exited (recompress.exe under x64 emulation) a moment
+    # longer: retry, and at worst leave the staging directory behind
+    for ($i = 0; (Test-Path $new) -and $i -lt 20; $i++) {
+        try { Remove-Item -Recurse -Force $new } catch { Start-Sleep -Milliseconds 500 }
+    }
+    if (Test-Path $new) { Write-Warning "cannot remove $new; remove it later" }
 }
 
 Write-Host "Done: cosmocc is installed in $dir. To use it:"
