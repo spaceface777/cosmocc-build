@@ -10,7 +10,8 @@
 // or any program that cc, c++, gcc or g++ link, unless it's named *.elf or *.dbg, is an APE,
 // beside NAME.dbg, the ELF with its debug information. -mclang runs the clang
 // of the same name instead (<arch>-unknown-cosmo-clang and -clang++), with
-// the rest of the command line; -mgcc changes nothing. As clang's driver
+// the rest of the command line; -mgcc changes nothing. -r is a partial link, of
+// the objects alone. As clang's driver
 // does (llvm patch 0006), an arm64 *.com or *.exe is an APE, of the ELF and
 // the loaders, except in the Linux-only modes. See tests/driver.sh.
 // Beyond the script: --version and -dumpversion are GCC's own, programs
@@ -228,6 +229,7 @@ int main(int argc, char *argv[]) {
   enum { LD, CC, S, CPP, H } intent = LD;
   const char *output = 0, *opt = "";
   bool strip = false, query = false, gcov = false, relocatable = false;
+  bool nostdlib = false;
   int ftrace = -1;  // -mftrace, -mno-ftrace: 1, 0; else by the mode and -O
   bool entries = false;  // -fpatchable-function-entry= given
   for (int i = 1; i < argc; ++i) {
@@ -256,8 +258,11 @@ int main(int argc, char *argv[]) {
     } else if (!strcmp(a, "-mcosmo")) {
       Add(&cppflags, "-D_COSMO_SOURCE");
       continue;
-    } else if (!strcmp(a, "-shared") || !strcmp(a, "-nostdlib") ||
-               !strcmp(a, "-mred-zone") || !strcmp(a, "-fsanitize=thread")) {
+    } else if (!strcmp(a, "-nostdlib")) {
+      nostdlib = true;  // only for a partial link, which has no libraries
+      continue;
+    } else if (!strcmp(a, "-shared") || !strcmp(a, "-mred-zone") ||
+               !strcmp(a, "-fsanitize=thread")) {
       fprintf(stderr, "%s: %s not supported\n", prog, a);
       Exit(1);
     } else if (!strcmp(a, "-fomit-frame-pointer")) {
@@ -279,7 +284,6 @@ int main(int argc, char *argv[]) {
     } else if (!strcmp(a, "-E") || !strcmp(a, "-M") || !strcmp(a, "-MM")) {
       intent = CPP;
     } else if (!strcmp(a, "-r")) {
-      Add(&ldflags, "-r");
       relocatable = true;
     } else if (StartsWith(a, "-o")) {
       output = a + 2;
@@ -289,6 +293,10 @@ int main(int argc, char *argv[]) {
       query = true;
     }
     Add(&args, a);
+  }
+  if (nostdlib && !relocatable) {
+    fprintf(stderr, "%s: -nostdlib not supported, except with -r\n", prog);
+    Exit(1);
   }
   // a query without inputs runs GCC as it is
   query = query && !inputs.n;
@@ -340,10 +348,14 @@ int main(int argc, char *argv[]) {
     AddWords(&cmd, "-include libc/integral/normalize.inc");
     AddList(&cmd, &cflags);
     AddList(&cmd, &cppflags);
-    if (intent == LD && !query)
+    // a partial link (-r) joins the objects alone: no startup files,
+    // libraries or linker script
+    if (intent == LD && !query && !relocatable)
       AddList(&cmd, &crts);
     AddList(&cmd, &args);
-    if (intent == LD && !query) {
+    if (intent == LD && !query && relocatable) {
+      AddWords(&cmd, "-nostdlib -fuse-ld=bfd");
+    } else if (intent == LD && !query) {
       AddList(&cmd, &ldflags);
       if (gcov)
         Add(&cmd, "-lgcov");

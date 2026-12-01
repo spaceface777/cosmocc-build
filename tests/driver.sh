@@ -145,6 +145,17 @@ for a in x86_64 aarch64; do
   check "$o/two $a.com" "$a"
   ok "$comp $a: compile, then link an APE"
 
+  # -r: a partial link, of the objects alone (no startup files or C library)
+  printf 'int r1(void) { return 1; }\n' >"$o/r1 $a.c"
+  printf 'int r2(void) { return 2; }\n' >"$o/r2 $a.c"
+  "$cc" -c -o "$o/r1 $a.o" "$o/r1 $a.c"
+  "$cc" -c -o "$o/r2 $a.o" "$o/r2 $a.c"
+  "$cc" -r -o "$o/r $a.o" "$o/r1 $a.o" "$o/r2 $a.o"
+  "$bin/$a-unknown-cosmo-nm" "$o/r $a.o" >"$o/r $a.txt"
+  grep -q ' T r1$' "$o/r $a.txt" && grep -q ' T r2$' "$o/r $a.txt"
+  if grep -qwE '_start|main|exit' "$o/r $a.txt"; then exit 1; fi
+  ok "$comp $a: -r links the objects alone"
+
   # -pthread links quietly: threads are part of the C library
   "$cc" -pthread -o "$o/pthread $a.com" "$o/main $a.o" 2>"$o/pthread $a.err"
   [ ! -s "$o/pthread $a.err" ]
