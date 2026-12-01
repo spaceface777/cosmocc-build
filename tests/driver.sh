@@ -145,6 +145,21 @@ for a in x86_64 aarch64; do
   check "$o/two $a.com" "$a"
   ok "$comp $a: compile, then link an APE"
 
+  # a program's debug information zlib-compressed (half the .dbg), which addr2line reads; -gz=none
+  # keeps it as it is
+  "$cc" -g -c -o "$o/gz $a.o" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" \
+    -isystem "$d/sys dir" "$d/main.c"
+  "$cc" -g -o "$o/gz $a.com" "$o/gz $a.o"
+  "$cc" -g -gz=none -o "$o/gz-none $a.com" "$o/gz $a.o"
+  "$bin/$a-unknown-cosmo-readelf" -S -W "$o/gz $a.com.dbg" | grep ' \.debug_info ' | grep -q ' C '
+  if "$bin/$a-unknown-cosmo-readelf" -S -W "$o/gz-none $a.com.dbg" | grep ' \.debug_info ' |
+    grep -q ' C '; then exit 1; fi
+  [ "$(wc -c <"$o/gz $a.com.dbg")" -lt "$(wc -c <"$o/gz-none $a.com.dbg")" ]
+  main=$("$bin/$a-unknown-cosmo-nm" "$o/gz $a.com.dbg" | awk '$3 == "main" { print $1 }')
+  "$bin/$a-unknown-cosmo-addr2line" -e "$o/gz $a.com.dbg" "$main" | grep -q 'main\.c:[0-9]'
+  check "$o/gz $a.com" "$a"
+  ok "$comp $a: -g links compressed debug information, which addr2line reads; -gz=none doesn't"
+
   # strip leaves an APE as it is (install -s, cmake --install --strip), and objcopy refuses one:
   # they would keep only its PE file. An ELF still strips.
   for s in "$bin/$a-unknown-cosmo-strip" "$bin/llvm-strip"; do

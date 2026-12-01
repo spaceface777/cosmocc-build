@@ -221,10 +221,10 @@ index 08c06951c..5fd918b71 100644
                     options::OPT_momit_leaf_frame_pointer, DefaultLeafFP);
 diff --git a/clang/lib/Driver/ToolChains/Cosmo.cpp b/clang/lib/Driver/ToolChains/Cosmo.cpp
 new file mode 100644
-index 000000000..a01053ad1
+index 000000000..e8332f470
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -0,0 +1,439 @@
+@@ -0,0 +1,446 @@
 +//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -575,6 +575,13 @@ index 000000000..a01053ad1
 +    CmdArgs.push_back("--no-rosegment");
 +    CmdArgs.push_back("-T");
 +    CmdArgs.push_back(ModeFile(X86 ? "ape.lds" : "aarch64.lds"));
++    // the program's debug information (an APE's .dbg) zlib-compressed, which
++    // halves it, unless -gz= says how: zlib, which the bundle's binutils read
++    // too (addr2line, objdump), unlike zstd. A later -Wl option overrides it.
++    if (Args.hasArg(options::OPT_gz_EQ))
++      addLinkerCompressDebugSectionsOption(TC, Args, CmdArgs);
++    else
++      CmdArgs.push_back("--compress-debug-sections=zlib");
 +  }
 +  CmdArgs.push_back("-o");
 +  CmdArgs.push_back(LinkOut);

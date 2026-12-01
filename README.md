@@ -99,8 +99,9 @@ cc -o hello hello.c
 ```
 
 The generic compilers link Actually Portable Executables (APEs) for the CPU that they run on,
-with `NAME.dbg` beside each, the ELF with its debug information. Name the output `*.elf` for an
-ELF instead. On Windows, which starts only programs with an extension, a name without one gets
+with `NAME.dbg` beside each, the ELF with its debug information. Programs are linked with their
+debug information zlib-compressed, which halves it; `-gz=none` keeps it uncompressed. Name the
+output `*.elf` for an ELF instead. On Windows, which starts only programs with an extension, a name without one gets
 `.exe`, as with MinGW's GCC: `cc -o hello hello.c` writes `hello.exe`, which `hello` runs. To
 build for a given architecture, use `x86_64-unknown-cosmo-cc` or `aarch64-unknown-cosmo-cc`, and
 the matching `-c++` command for C++. They make an APE only for an output named `*.com` or

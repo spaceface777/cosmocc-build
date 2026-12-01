@@ -8,7 +8,8 @@
 // zip assets (GCC itself gets the thread pointer and the rest right, patches/gcc
 // 0003 and 0010); a program named *.com or *.exe,
 // or any program that cc, c++, gcc or g++ link, unless it's named *.elf or *.dbg, is an APE,
-// beside NAME.dbg, the ELF with its debug information. -mclang runs the clang
+// beside NAME.dbg, the ELF with its debug information (zlib-compressed, unless
+// -gz or --compress-debug-sections says otherwise). -mclang runs the clang
 // of the same kind of name instead (clang and clang++, or
 // <arch>-unknown-cosmo-clang and -clang++), with the rest of the command line;
 // -mgcc changes nothing. -r is a partial link, of the objects alone. As gcc-ar,
@@ -310,6 +311,15 @@ int main(int argc, char *argv[]) {
     }
     Add(&args, a);
   }
+  // a program's debug information (its NAME.dbg) zlib-compressed, which halves
+  // it, unless the command says how (-gz, --compress-debug-sections): zlib,
+  // which the bundle's binutils read too (addr2line, objdump), unlike zstd
+  bool gz = false;
+  for (int i = 1; i < argc; ++i)
+    if (StartsWith(argv[i], "-gz") || strstr(argv[i], "compress-debug-sections"))
+      gz = true;
+  if (!gz)
+    Add(&ldflags, "-Wl,--compress-debug-sections=zlib");
   if (nostdlib && !relocatable) {
     fprintf(stderr, "%s: -nostdlib not supported, except with -r\n", prog);
     Exit(1);
