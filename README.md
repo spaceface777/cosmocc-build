@@ -61,6 +61,14 @@ the archive keeps them uncompressed, which makes the download smaller, and compr
 about 90 MB less disk. If a step fails, the earlier installation stays as it is, and nothing else
 changes. Then the installer installs the APE loader as `~/.ape-<version>`.
 
+Only shells and the bundle's own programs can start the bundle's commands: the kernel cannot
+start an APE directly. On Linux, other programs, such as Python's `subprocess` or a venv's
+scripts, fail with "Exec format error", or run a host command of the same name that comes later
+on `PATH`. To fix this, run `sh DIR/share/cosmocc/binfmt.sh`. It installs the APE loader as
+`/usr/bin/ape` and registers it with the kernel's binfmt_misc, also at boot with systemd. It
+uses sudo. From a terminal, the installer asks whether to do this; `--binfmt` does it without
+asking, and `--no-binfmt` doesn't ask. `binfmt.sh --remove` undoes it.
+
 | Shell | Activate | Deactivate |
 |---|---|---|
 | bash, zsh, ksh93 | `. DIR/activate` | `cosmocc_deactivate` |

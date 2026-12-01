@@ -23,6 +23,10 @@
 #                      tar, which needs xz 5.4 or later for the archive
 #   --no-home-loader   do not install the APE loader as ~/.ape-<version>
 #   --force            replace files at alias locations that the installer did not make
+#   --binfmt           on Linux, let every program start the bundle's commands: register the APE
+#                      loader with binfmt_misc (share/cosmocc/binfmt.sh, which runs sudo), without
+#                      asking
+#   --no-binfmt        don't offer that
 # A variable before curl reaches curl, not sh: set COSMOCC_FLAVOR and COSMOCC_FAT for sh, after
 # the pipe. Environment, all optional: COSMOCC_URL (where releases' assets are, by version),
 # COSMOCC_API (the repository's GitHub API), and COSMOCC_TOKEN (a GitHub token, sent as a
@@ -34,14 +38,14 @@
 # a program (share/cosmocc/recompress.c, with zlib) on this machine, which tests it, and that
 # program compresses the files embedded in the release's programs, which the archive keeps
 # uncompressed so that xz compresses them better. If either step fails, nothing changes. Then it
-# installs the APE loader as ~/.ape-<version>.
+# installs the APE loader as ~/.ape-<version>, and on Linux, from a terminal, offers binfmt.sh.
 set -eu
 
 api=${COSMOCC_API:-https://api.github.com/repos/spaceface777/cosmocc-build}
 url=${COSMOCC_URL:-https://github.com/spaceface777/cosmocc-build/releases/download}
 dir=${HOME:?}/.local/share/cosmocc
 version='' archive='' bsdtar='' opts='' flavor=${COSMOCC_FLAVOR:-full} fat=${COSMOCC_FAT:-0}
-home_loader=1
+home_loader=1 binfmt=ask
 
 die() {
   echo "install.sh: $*" >&2
@@ -58,6 +62,8 @@ while [ $# -gt 0 ]; do
     --bsdtar) bsdtar=${2:?--bsdtar needs a file}; shift ;;
     --no-home-loader) home_loader= ;;
     --force) opts="$opts $1" ;;
+    --binfmt) binfmt=yes ;;
+    --no-binfmt) binfmt=no ;;
     *) die "unknown option $1" ;;
   esac
   shift
@@ -258,3 +264,29 @@ Done: cosmocc is installed in $dir. To use it in a shell:
   fish:       source '$q/activate.fish'
   other sh:   eval "\$('$q/bin/ape' '$q/bin/cosmocc-env.exe' activate sh)"
 EOF
+
+# Linux: other programs than shells can start the bundle's commands only through binfmt_misc
+# (share/cosmocc/binfmt.sh). Offered from a terminal (/dev/tty: stdin may be this script) where
+# no APE loader is registered yet.
+b="$root/share/cosmocc/binfmt.sh"
+if [ "$os" = Linux ] && [ -f "$b" ] && [ "$binfmt" != no ] &&
+   [ ! -e /proc/sys/fs/binfmt_misc/APE ]; then
+  if [ "$binfmt" = ask ] && [ -t 1 ] && { : </dev/tty; } 2>/dev/null; then
+    printf '%s\n' "Optional: only shells can start these commands now, not other programs (such as" \
+      "Python's subprocess). To let every program start them, install the APE loader as" \
+      "/usr/bin/ape and register it with Linux (binfmt_misc). This uses sudo."
+    printf 'Register it? [y/N] '
+    read -r answer </dev/tty || answer=
+    case $answer in [yY]*) binfmt=yes ;; esac
+  fi
+  if [ "$binfmt" = yes ]; then
+    if sh "$b"; then
+      echo "Done: every program can start APE programs now."
+    else
+      echo "install.sh: warning: binfmt.sh failed; the installation is complete without it" >&2
+    fi
+  else
+    echo "Tip: so that every program, not only shells, can start these commands, run"
+    echo "  sh '$q/share/cosmocc/binfmt.sh'   (uses sudo)"
+  fi
+fi

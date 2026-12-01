@@ -66,7 +66,8 @@ program "$T/bin/cosmocc-env.exe" "$DIST/cosmocc-env.c"
 cp "$DIST/activate" "$DIST/activate.fish" "$DIST/activate.ps1" "$T/"
 awk '{ sub(/\r$/, ""); printf "%s\r\n", $0 }' "$DIST/activate.bat" >"$T/activate.bat"
 mkdir -p "$T/share/cosmocc"
-cp "$DIST/install.sh" "$DIST/install.ps1" "$DIST/toolchain.cmake" "$DIST/recompress.c" "$T/share/cosmocc/"
+cp "$DIST/install.sh" "$DIST/install.ps1" "$DIST/toolchain.cmake" "$DIST/recompress.c" \
+  "$DIST/binfmt.sh" "$T/share/cosmocc/"
 
 # The generic names, as a native toolchain has them, for the CPU that each runs on (the drivers
 # and the binutils multicall choose their target by the CPU when the name has none, and so does
