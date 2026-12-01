@@ -30,7 +30,10 @@
 # repository.
 #
 # Running it again repairs an installation. Another version replaces it: the new release is
-# unpacked and set up next to it, then takes its place.
+# unpacked and set up next to it, then takes its place. Before that, the new toolchain compiles
+# a program (share/cosmocc/recompress.c, with zlib) on this machine, which tests it, and that
+# program compresses the files embedded in the release's programs, which the archive keeps
+# uncompressed so that xz compresses them better. If either step fails, nothing changes.
 set -eu
 
 api=${COSMOCC_API:-https://api.github.com/repos/spaceface777/cosmocc-build}
@@ -100,14 +103,29 @@ case $fat:$cpu in
   *:aarch64) name=$name-arm64.tar.xz ;;
 esac
 
-fetch() {  # fetch <url> <file>
+fetch() {  # fetch <url> <file> [progress]: with a progress bar on a terminal if asked
   if command -v curl >/dev/null 2>&1; then
-    curl -fL --retry 3 ${COSMOCC_TOKEN:+-H "Authorization: Bearer $COSMOCC_TOKEN"} -o "$2" "$1"
+    p=-sS
+    [ -z "${3:-}" ] || [ ! -t 2 ] || p=-#
+    curl -fL $p --retry 3 ${COSMOCC_TOKEN:+-H "Authorization: Bearer $COSMOCC_TOKEN"} -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then
     wget -q ${COSMOCC_TOKEN:+--header="Authorization: Bearer $COSMOCC_TOKEN"} -O "$2" "$1"
   else
     die "needs curl or wget"
   fi
+}
+
+# step <what>: start the next step's line; its end (ok, or a result) follows
+steps=4 n=0  # 5 with the download
+step() {
+  n=$((n + 1))
+  printf '[%d/%d] %s' "$n" "$steps" "$1"
+}
+# fail <log> <message>: end the step's line, show what the step printed, and stop
+fail() {
+  echo " failed"
+  sed 's/^/    /' "$1" >&2
+  die "$2; nothing was changed"
 }
 
 # Absolute, so that the paths stay valid after cd; the parent must exist.
@@ -125,14 +143,19 @@ trap 'rm -rf "$new"' EXIT
 mkdir "$new"
 
 if [ -z "$archive" ]; then
+  steps=5
   if [ -z "$version" ]; then
     fetch "$api/releases/latest" "$new/latest.json"
     version=$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$new/latest.json")
     [ -n "$version" ] || die "cannot find the latest release"
   fi
   archive=$new/$name
-  echo "Downloading cosmocc $version: $name"
-  fetch "$url/$version/$name" "$archive"
+  echo "Installing cosmocc $version ($name) in $dir"
+  step "Downloading"
+  echo
+  fetch "$url/$version/$name" "$archive" progress
+else
+  echo "Installing ${archive##*/} in $dir"
 fi
 
 # The archive uses xz's ARM64 filter (xz 5.4 or later; Ubuntu 22.04 has 5.2). Older unpackers
@@ -140,29 +163,60 @@ fi
 # through sh: where Wine or Mono claims MZ files through binfmt_misc, starting an APE directly
 # runs it under them. Its shell prologue still finds itself with command -v, so it needs the
 # execute bit: use a copy.
+step "Unpacking..."
 if [ -n "$bsdtar" ]; then
   cp "$bsdtar" "$new/bsdtar" || die "cannot copy $bsdtar"
 elif ! tar -C "$new" -xJf "$archive" 2>"$new/tar.log"; then
   rm -rf "$new/cosmocc"
   if [ -z "$version" ]; then
+    echo " failed"
     die "cannot unpack $archive: $(cat "$new/tar.log")
 install.sh: the system's tar or xz is probably too old (the archive needs xz 5.4 or later):
 install.sh: give the release's bsdtar with --bsdtar FILE"
   fi
-  echo "The system's tar cannot unpack the archive; downloading bsdtar"
+  printf ' (the system'"'"'s tar is too old: downloading the release'"'"'s bsdtar)...'
   fetch "$url/$version/bsdtar" "$new/bsdtar"
 fi
 if [ -f "$new/bsdtar" ]; then
   chmod +x "$new/bsdtar"
-  sh "$new/bsdtar" -C "$new" -xf "$archive" || die "cannot unpack $archive with bsdtar"
+  sh "$new/bsdtar" -C "$new" -xf "$archive" >"$new/tar.log" 2>&1 ||
+    fail "$new/tar.log" "cannot unpack $archive with bsdtar"
 fi
+echo " done"
 root=$new/cosmocc
 [ -x "$root/bin/cosmocc-env.exe" ] || die "this release has no installer program (too old?)"
 [ -x "$root/bin/$loader" ] || die "this release has no APE loader for this system ($loader)"
 
 # The loader starts the installer program before any alias or loader is in place.
+step "Setting up commands..."
 # shellcheck disable=SC2086
-"$root/bin/$loader" "$root/bin/cosmocc-env.exe" install $opts
+"$root/bin/$loader" "$root/bin/cosmocc-env.exe" install $opts >"$new/setup.log" 2>&1 ||
+  fail "$new/setup.log" "cannot set up the release"
+aliases=$(sed -n 's/^cosmocc-env: \([0-9]*\) aliases in .*/\1/p' "$new/setup.log")
+echo " ${aliases:-done}${aliases:+ commands}"
+# the rest of what it said (the home loader, warnings), indented under the step
+sed -n -e '/^cosmocc-env: [0-9]* aliases in /d' \
+  -e 's/^cosmocc-env: installed the APE loader as /APE loader installed as /' \
+  -e 's/^/    /p' "$new/setup.log"
+
+# The toolchain on this machine: cc compiles recompress.c with the release's zlib, as an APE,
+# which then runs and compresses the programs' embedded files. (A release without it: skip.)
+if [ -f "$root/share/cosmocc/recompress.c" ]; then
+  step "Testing the toolchain: compiling a program with cc..."
+  "$root/bin/$loader" "$root/bin/cosmocc-env.exe" run -- cc -O2 -o "$new/recompress" \
+    "$root/share/cosmocc/recompress.c" -lz >"$new/cc.log" 2>&1 ||
+    fail "$new/cc.log" "the new toolchain cannot compile a program on this machine"
+  echo " ok"
+  step "Testing that program, and optimizing: compressing embedded files..."
+  saved=$("$root/bin/$loader" "$new/recompress" "$root" 2>"$new/recompress.log") ||
+    fail "$new/recompress.log" "the program that the new toolchain compiled failed"
+  echo " $saved"
+else
+  step "Testing the toolchain:"
+  echo " skipped (this release has no test program)"
+  step "Optimizing:"
+  echo " skipped"
+fi
 
 if [ -e "$dir" ]; then
   mv "$dir" "$old"
@@ -175,7 +229,7 @@ rm -rf "$old"
 
 q=$(printf '%s' "$dir" | sed "s/'/'\\\\''/g")
 cat <<EOF
-cosmocc is installed in $dir. To use it in a shell:
+Done: cosmocc is installed in $dir. To use it in a shell:
   bash, zsh:  . '$q/activate'
   fish:       source '$q/activate.fish'
   other sh:   eval "\$('$q/bin/ape' '$q/bin/cosmocc-env.exe' activate sh)"

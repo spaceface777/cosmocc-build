@@ -54,6 +54,12 @@ curl -fsSL .../install.sh | COSMOCC_FAT=1 sh           # cosmocc.tar.xz
 
 On Windows, set `$env:COSMOCC_FLAVOR` and `$env:COSMOCC_FAT` before you run `install.ps1`.
 
+The installers unpack the release next to any earlier installation and set it up there. Then the
+new `cc` compiles a program on the machine (`share/cosmocc/recompress.c`, with the bundled zlib),
+which tests the toolchain. That program compresses the files embedded in the release's programs:
+the archive keeps them uncompressed, which makes the download smaller, and compressed they take
+about 90 MB less disk. If a step fails, the earlier installation stays as it is.
+
 | Shell | Activate | Deactivate |
 |---|---|---|
 | bash, zsh, ksh93 | `. DIR/activate` | `cosmocc_deactivate` |

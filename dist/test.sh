@@ -236,6 +236,18 @@ check "the bundled libraries link, through pkg-config too" clean bash -c '
   cc -o libpc libs.c $(pkg-config --static --cflags --libs libcurl zlib) && ./libpc &&
   ! pkg-config --variable pc_path pkg-config | grep -q /usr/ &&
   curl --version | grep -q "OpenSSL.*zstd"' sh "$K" "$W/work"
+# The installer compresses the files embedded in the programs (share/cosmocc/recompress.c, which
+# the new toolchain compiles), except Python's compiled modules, and they still read them:
+# Python's library sources and the time zones in its own zip.
+check "embedded files compressed, but not *.pyc; still read" clean bash -c '
+  cd "$2" && . "$1/activate" && TZ=Asia/Tokyo python -c "
+import inspect, json, sys, time, zipfile
+m = {i.filename: i.compress_type for i in zipfile.ZipFile(sys.executable).infolist()}
+assert [t for n, t in m.items() if n.endswith(\"/json/__init__.py\")] == [zipfile.ZIP_DEFLATED]
+assert {t for n, t in m.items() if n.endswith(\".pyc\")} == {zipfile.ZIP_STORED}
+assert \"def dumps\" in inspect.getsource(json)
+assert time.strftime(\"%Z\") == \"JST\", time.strftime(\"%Z\")
+"' sh "$K" "$W/work"
 check "Python's extension modules and a venv with pip" clean bash -c '
   cd "$2" && . "$1/activate" && python -c "
 import ctypes, sqlite3, ssl, readline, bz2, curses, decimal

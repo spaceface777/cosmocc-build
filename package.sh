@@ -347,7 +347,8 @@ is_slice() {
 }
 
 # Keep the stored symbol tables for --ftrace and backtraces. They are
-# the archive compressor's to compress. The fat package also collects them into
+# the archive compressor's to compress; the installers deflate them on the machine
+# (dist/recompress.c). The fat package also collects them into
 # symtabs.tar.xz, as symtabs/<file>/symtab.{amd64,arm64}, as when executables shipped without
 # them (-s). The native packages link the same slices, so the archive covers their executables
 # too.
