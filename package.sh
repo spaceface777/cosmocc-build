@@ -78,11 +78,10 @@ EOF
 )
 
 # tracing: one program of each kind (built by tools/*.sh, cosmo's own tools from libc.sh, the
-# posix userland, cosmocc-env.exe) logs its system calls with --strace, and with --ftrace its
-# function calls, by name: the normal libc, patchable function entries and the embedded symbol
-# table.
+# posix userland, cosmocc-env.exe) logs its system calls with --strace: the normal libc. (The
+# tools have no --ftrace: no patchable function entries, lib.sh.)
 tracing() (
-  log "--strace and --ftrace ($ARCH)"
+  log "--strace ($ARCH)"
   t=$(mktemp -d)
   trap 'rm -rf "$t"' EXIT
   set -- "bin/cmake --version" "bin/ninja --version" "bin/make --version" "bin/git --version" \
@@ -95,14 +94,9 @@ tracing() (
     name=$1
     shift
     "$OUT/$name" --strace "$@" >"$t/strace" 2>&1 || true
-    "$OUT/$name" --ftrace "$@" >"$t/ftrace" 2>&1 || true
     # kprintf colours its output even into a file
     if ! tr -d '\033' <"$t/strace" | grep -qE '^ *SYS '; then
       echo "package: $name --strace logs no system calls" >&2
-      exit 1
-    fi
-    if ! tr -d '\033' <"$t/ftrace" | grep -qE '^ *FUN .*[[:space:]]main$'; then
-      echo "package: $name --ftrace does not show main by name" >&2
       exit 1
     fi
     echo "ok: $name"

@@ -21,13 +21,11 @@ if [ "${BUILDER:-}" = boot ]; then
   LLVM_BUILDER=${LLVM_BUILDER-$O/$ARCH/tools/llvm-boot}
 fi
 
-# The default libc and patchable function entries support --strace and --ftrace.
+# The tools support --strace (the default libc), not --ftrace: no patchable function entries,
+# which the compilers add by default when not optimizing for size, and the tools' -O2 would.
 # Keep DWARF uncompressed so xz can compress it across the archive.
 GZFLAGS=-gz=none
-case $ARCH in
-  x86_64) TOOLFLAGS="-Os -fpatchable-function-entry=18,16 $GZFLAGS" ;;
-  *) TOOLFLAGS="-Os -fpatchable-function-entry=7,6 $GZFLAGS" ;;
-esac
+TOOLFLAGS="-Os -mno-ftrace $GZFLAGS"
 # The tools whose speed shows, built with -O2 after -Os: compression and hashing (xz, gzip, bsdtar,
 # git, ccache), regular expressions (grep, sed, gawk), an interpreter (python) and the build
 # tools' parsing (ninja, cmake, make). The others wait on system calls and other processes more

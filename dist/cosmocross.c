@@ -198,12 +198,8 @@ int main(int argc, char *argv[]) {
   }
   Add(&ldflags, Cat("-L", lib));
   Add(&ldflags, Cat("-L", libroot));
-  if (cplusplus) {
-    Add(&cflags, "-std=gnu++17");
+  if (cplusplus)
     Add(&ldlibs, "-lcxx");
-  } else {
-    AddWords(&cflags, "-std=gnu17 -Wno-implicit-int");
-  }
   Add(&ldlibs, "-lcosmo");
   if (x86) {
     Add(&crts, Cat(lib, "/ape-no-modify-self.o"));

@@ -8,22 +8,16 @@ T=$(cd "$1" && pwd)
 flavor=${2:-full}
 
 # The programs below are built with the tree's own compilers while its aliases still exist, -Os
-# with the normal libc and --ftrace's patchable function entries, as the tools (lib.sh): the
-# flavor's default compiler, <arch>-unknown-cosmo-cc, for each target, and apelink joins them.
+# with the normal libc, as the tools (lib.sh): the flavor's default compiler,
+# <arch>-unknown-cosmo-cc, for each target, and apelink joins them.
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 
 # GCC's per-architecture drivers, <arch>-unknown-cosmo-cc and -c++ (dist/cosmocross.c), built by
 # GCC through the libc's cosmocross script, which those names run until they are replaced.
 if [ "$flavor" != clang ]; then
-  # (the script knows no -mftrace: its patchable function entries, as lib.sh's TOOLFLAGS)
   for a in x86_64 aarch64; do
-    case $a in
-      x86_64) e=18,16 ;;
-      *) e=7,6 ;;
-    esac
-    "$T/bin/$a-unknown-cosmo-cc" -Os -fpatchable-function-entry=$e -Wall -Werror \
-      -o "$t/cosmocross.$a" "$DIST/cosmocross.c"
+    "$T/bin/$a-unknown-cosmo-cc" -Os -Wall -Werror -o "$t/cosmocross.$a" "$DIST/cosmocross.c"
   done
   "$T/bin/apelink" -0 -V linux+mac+windows -l "$T/bin/ape-x86_64.elf" \
     -l "$T/bin/ape-aarch64.elf" -l "$T/bin/ape.macho" -W "$T/bin/ape-arm64.exe" -o "$t/cosmocross" \
@@ -40,7 +34,7 @@ fi
 # says what it does, so that the generic names (below) come first. Upstream's names for it go:
 # cosmocc and cosmoc++ (the libc's copy of its script), unknown-unknown-cosmo-cc and -c++.
 for a in x86_64 aarch64; do
-  "$T/bin/$a-unknown-cosmo-cc" -Os -mftrace -Wall -Werror -o "$t/fatcosmocc.$a" "$DIST/fatcosmocc.c"
+  "$T/bin/$a-unknown-cosmo-cc" -Os -Wall -Werror -o "$t/fatcosmocc.$a" "$DIST/fatcosmocc.c"
 done
 "$T/bin/apelink" -0 -V linux+mac+windows -l "$T/bin/ape-x86_64.elf" -l "$T/bin/ape-aarch64.elf" \
   -l "$T/bin/ape.macho" -W "$T/bin/ape-arm64.exe" -o "$T/bin/fatcosmocc" "$t/fatcosmocc.x86_64" \
@@ -50,7 +44,7 @@ rm -f "$T/bin/cosmocc" "$T/bin/cosmoc++" "$T/bin/unknown-unknown-cosmo-cc" \
 ln -s fatcosmocc "$T/bin/fatcosmoc++"
 
 # The installer program.
-"$T/bin/fatcosmocc" -Os -mftrace -Wall -o "$t/cosmocc-env.exe" "$DIST/cosmocc-env.c"
+"$T/bin/fatcosmocc" -Os -Wall -o "$t/cosmocc-env.exe" "$DIST/cosmocc-env.c"
 cp "$t/cosmocc-env.exe" "$T/bin/cosmocc-env.exe"
 
 cp "$DIST/activate" "$DIST/activate.fish" "$DIST/activate.ps1" "$T/"

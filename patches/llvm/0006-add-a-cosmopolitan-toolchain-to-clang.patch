@@ -219,10 +219,10 @@ index 08c06951c..5fd918b71 100644
                     options::OPT_momit_leaf_frame_pointer, DefaultLeafFP);
 diff --git a/clang/lib/Driver/ToolChains/Cosmo.cpp b/clang/lib/Driver/ToolChains/Cosmo.cpp
 new file mode 100644
-index 000000000..7e0a0903e
+index 000000000..cf20ba630
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -0,0 +1,441 @@
+@@ -0,0 +1,438 @@
 +//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -472,9 +472,6 @@ index 000000000..7e0a0903e
 +    CC1Args.push_back("-I");
 +    CC1Args.push_back(DriverArgs.MakeArgString(P));
 +  }
-+
-+  // K&R C still builds, as with cosmocc's GCC
-+  CC1Args.push_back("-Wno-implicit-int");
 +
 +  // --ftrace patches the entries of functions: by default except at -Os and
 +  // -Oz and in the small and Linux-only library modes; -mftrace and
