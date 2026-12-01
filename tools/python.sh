@@ -78,6 +78,11 @@ test \$\$(grep -E '^(FAIL|ERROR): ' pgo-task.log | sort -u | wc -l) -le 3" \
   cp "$ROOT/patches/python/rpds.py" "$SITE/"
   find "$SITE" -name tests -type d -prune -exec rm -rf {} +
 
+  # The build machine's configuration, for sysconfig: without the build's paths, and for the
+  # CPU that it runs on (patches/python/sysconfigdata.py)
+  "$P/bin/python" "$ROOT/patches/python/sysconfigdata.py" "$L/_sysconfigdata__cosmo_.py" "$ARCH" \
+    "$O" "$SRC" "$ROOT"
+
   # The library is read-only in the executable's zip, whose timestamps don't match the sources',
   # so the bytecode is never checked against them. No -j: it needs os.sysconf("SC_SEM_NSEMS_MAX"),
   # which fails with EINVAL on Cosmopolitan. -f: the interpreter's own startup imports (encodings,
