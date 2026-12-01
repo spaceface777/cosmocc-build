@@ -146,6 +146,7 @@ order. Elsewhere in this repository a change is named by its number, for example
 | [0110](https://github.com/spaceface777/cosmopolitan/commit/bbbfaaabdacebebecaef58e8401b7680ce06f2a0) | Run `sem_reopen_test`, which opens a semaphore from processes other than its creator's. With the release's libc, the QA reports' `sem_reopen.c` reopens 100 as 0 or 122, and Python's `multiprocessing` pools hang with `spawn`. |
 | [0111](https://github.com/spaceface777/cosmopolitan/commit/dfafbfaabbcfdbcdbceeab157fad0e52894d6dad) | Run `buffering_test`. On Linux, under strace, a program makes one `write` to a pipe or a file, one a line on a terminal (`script`) and under GNU `stdbuf -oL`, and none buffered under `stdbuf -o0`. On Windows on ARM64, its output reaches pipes named like mintty's line by line, and another pipe all at once. |
 | [0112](https://github.com/spaceface777/cosmopolitan/commit/daddfebecccebfbffbee525d117e5c521903f8de) | Run `buffering_test`. Under strace, `uniq FILE` with stdin on `/dev/null` reads FILE in blocks: 12 reads for 44,000 bytes, against 44,001. |
+| [0113](https://github.com/spaceface777/cosmopolitan/commit/cbdcfcbedbecadfffbaf8637b87ce6b2a3296f93) | Run `iso10646_test`: `__STDC_ISO_10646__` is defined, a `wchar_t` is 32 bits, and in `C.UTF-8` `mbrtowc` decodes U+1F600 and U+00E9 to their code points. libedit builds without defining it itself. |
 
 ## Verified upstream matrix
 

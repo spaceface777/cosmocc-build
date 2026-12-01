@@ -197,10 +197,9 @@ ncurses_build() {
   make
 }
 
-# libedit (Python's readline module, through its readline interface), on ncurses' terminfo.
-# Cosmopolitan's wchar_t holds Unicode code points (UTF-32), which its libc doesn't advertise.
+# libedit (Python's readline module, through its readline interface), on ncurses' terminfo
 libedit_build() {
-  CPPFLAGS="$CPPFLAGS -D__STDC_ISO_10646__=201706L" configure_ libedit "$SRC/libedit" --prefix="$P" --disable-shared --enable-static \
+  configure_ libedit "$SRC/libedit" --prefix="$P" --disable-shared --enable-static \
     --disable-examples
   make
 }
