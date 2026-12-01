@@ -1,0 +1,86 @@
+#!/bin/sh
+# cosmoar, cosmoranlib: ar and ranlib for fatcosmocc's objects, as upstream's scripts were. Each
+# x86-64 archive has its arm64 one beside it, .aarch64/<name>, of the .aarch64/ objects beside the
+# inputs. Beyond upstream's: every argument stays one, so paths with spaces work, and cosmoranlib
+# indexes both archives. bundle.sh installs it.
+BIN=${0%/*}
+PROG=${0##*/}
+PROG=${PROG%.exe}
+
+fatal() {
+  echo "$PROG: $1" >&2
+  exit 1
+}
+
+# mangle <path>: <dir>/.aarch64/<name> for <path> = <dir>/<name>, creating the directory
+mangle() {
+  case $1 in
+    */*) dir=${1%/*}/ ;;
+    *) dir= ;;
+  esac
+  [ -d "$dir.aarch64" ] || mkdir -p "$dir.aarch64" || exit 1
+  mangled=$dir.aarch64/${1##*/}
+}
+
+# one <arch> <arguments>...: runs ar (or ranlib) for one architecture, with arm64's paths for
+# aarch64: ar's flags, then its key letters, then the archive and the members
+one() {
+  arch=$1
+  shift
+  tool=$BIN/$arch-unknown-cosmo-ar
+  [ "$PROG" != cosmoranlib ] || tool=$BIN/$arch-unknown-cosmo-ranlib
+  state=0
+  [ "$PROG" != cosmoranlib ] || state=1  # no key letters
+  first=1
+  for x; do
+    if [ $first -eq 1 ]; then
+      set --
+      first=0
+    fi
+    if [ $state -eq 0 ]; then
+      case $x in
+        --*) ;;
+        *) state=1 ;;  # the key letters, such as rcs
+      esac
+    elif [ "$PROG" = cosmoranlib ] && [ "${x#-}" != "$x" ]; then
+      :  # a ranlib flag
+    else
+      case $x in
+        @*) fatal "$x: response files aren't supported" ;;
+      esac
+      if [ $state -eq 2 ] && [ "$arch" = x86_64 ] && [ ! -f "$x" ]; then
+        fatal "$x: no such file"
+      fi
+      if [ "$arch" = aarch64 ]; then
+        mangle "$x"
+        if [ $state -eq 2 ] && [ -f "$x" ] && [ ! -f "$mangled" ]; then
+          fatal "$x: missing concomitant $mangled file"
+        fi
+        x=$mangled
+      fi
+      [ "$PROG" = cosmoranlib ] || state=2
+    fi
+    set -- "$@" "$x"
+  done
+  exec "$tool" "$@"
+}
+
+case $1 in
+  --version)
+    exec "$BIN/x86_64-unknown-cosmo-ar" --version ;;
+  --help)
+    exec "$BIN/x86_64-unknown-cosmo-ar" --help ;;
+  "")
+    fatal "missing arguments" ;;
+esac
+
+one x86_64 "$@" &
+pid1=$!
+one aarch64 "$@" &
+pid2=$!
+if ! wait $pid1; then
+  kill $pid2 2>/dev/null
+  wait
+  exit 1
+fi
+wait $pid2

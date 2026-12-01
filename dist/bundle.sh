@@ -54,6 +54,11 @@ program "$T/bin/fatcosmocc" "$DIST/fatcosmocc.c"
 rm -f "$T/bin/cosmocc" "$T/bin/cosmoc++" "$T/bin/unknown-unknown-cosmo-cc" \
   "$T/bin/unknown-unknown-cosmo-c++"
 ln -s fatcosmocc "$T/bin/fatcosmoc++"
+# its archiver, cosmoar and cosmoranlib: ours, in place of the libc's copies of upstream's scripts
+rm -f "$T/bin/cosmoar" "$T/bin/cosmoranlib"
+cp "$DIST/cosmoar" "$T/bin/cosmoar"
+chmod 755 "$T/bin/cosmoar"
+ln -s cosmoar "$T/bin/cosmoranlib"
 
 # The installer program.
 program "$T/bin/cosmocc-env.exe" "$DIST/cosmocc-env.c"

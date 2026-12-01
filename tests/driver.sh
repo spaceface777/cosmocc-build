@@ -371,3 +371,21 @@ case $compilers in
     [ "$(cat "$o/v")" = "$("$bin/clang" -dumpversion)" ]
     ok "fat: fatcosmocc -mclang, and -mclang for GCC's driver" ;;
 esac
+
+# A library from fatcosmocc and cosmoar, linked by -l after the inputs (GCC's order), from paths
+# with spaces. The dependency file lists both architectures' headers, so that make and ninja
+# rebuild both objects when either changes.
+printf '#ifdef __aarch64__\n#include "arm.h"\n#else\n#include "x86.h"\n#endif\nint lib42(void) { return V; }\n' \
+  >"$d/lib.c"
+printf '#define V 42\n' >"$d/inc dir/arm.h"
+printf '#define V 42\n' >"$d/inc dir/x86.h"
+"$bin/fatcosmocc" -I"$d/inc dir" -MMD -MP -c -o "$o/fat lib.o" "$d/lib.c"
+grep -q 'arm\.h' "$o/fat lib.d" && grep -q 'x86\.h' "$o/fat lib.d"
+"$bin/cosmoar" rcs "$o/libfat42.a" "$o/fat lib.o"
+[ -s "$o/.aarch64/libfat42.a" ]
+"$bin/cosmoranlib" "$o/libfat42.a"
+printf '#include <stdio.h>\nint lib42(void);\nint main(void) { printf("%%d\\n", lib42()); }\n' \
+  >"$d/uselib.c"
+"$bin/fatcosmocc" -o "$o/uselib.com" "$d/uselib.c" -L"$o" -lfat42
+[ "$("$o/uselib.com")" = 42 ]
+ok "fat: cosmoar, -l after the inputs, both architectures' dependencies"
