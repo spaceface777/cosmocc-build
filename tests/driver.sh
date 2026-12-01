@@ -263,6 +263,27 @@ EOF
   check "$o/omp $a.com" "$a"
   ok "$comp $a: -fopenmp"
 
+  # the compilers' own code is right, before any fixupobj: TLS through cosmo's thread pointer
+  # (x28 on aarch64, the __get_tls helpers on x86-64), and GCC's nested functions, whose static
+  # chain must not be x18, which macOS and Windows keep (called directly: a trampoline, for a
+  # nested function's address, would need an executable stack)
+  printf '%s\n' '#include <stdio.h>' '_Thread_local int tv = 40;' 'int *tvp(void) { return &tv; }' \
+    '#ifdef __clang__' 'int nested(int k) { return k; }' '#else' \
+    'int nested(int k) { __attribute__((noinline)) int in(int x) { return x + k; }' \
+    '  return in(0); }' '#endif' \
+    'int main(void) { printf("%d\n", *tvp() + nested(2)); }' >"$o/tls $a.c"
+  "$cc" -O2 -S -o "$o/tls $a.s" "$o/tls $a.c"
+  if [ "$a" = aarch64 ]; then
+    ! grep -q tpidr_el0 "$o/tls $a.s"
+    grep -q 'x28' "$o/tls $a.s"
+    ! grep -qwE 'x18|w18' "$o/tls $a.s"
+  else
+    ! grep -q '%fs:' "$o/tls $a.s"
+  fi
+  "$cc" -O2 -o "$o/tls $a.com" "$o/tls $a.c"
+  check "$o/tls $a.com" "$a"
+  ok "$comp $a: TLS and nested functions, as the compiler emits them"
+
   if [ "$comp" = gcc ]; then
     # -x none: by the file names, and C++ by the command's name
     "$cxx" -include "$d/inc dir/pre.h" -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir" \

@@ -1,0 +1,68 @@
+Subject: Keep x18 and x28 free, and read the thread pointer from x28, on aarch64 cosmo
+
+Cosmopolitan programs run on macOS and Windows, which keep x18 as their platform
+register (Windows: the TEB, restored by the kernel at any interrupt), and
+Cosmopolitan keeps its thread pointer in x28, as TPIDR_EL0 belongs to the host
+operating system. GCC read the thread pointer with "mrs Xn, tpidr_el0", which
+fixupobj rewrote into "mov Xn, x28" in objects and programs, and needed the
+driver's -ffixed-x18 -ffixed-x28. It also passed the static chain of a nested
+function in x18 even with -ffixed-x18 ("ldr x18, .+24" in the trampoline).
+
+Like VxWorks, which uses x18 too: fix x18 and x28 for the target, move the
+static chain to x9, and read the thread pointer with "mov Xn, x28", as clang
+does (llvm patches 0003 and 0004). Code from LTO links is then right without
+fixupobj.
+
+diff --git a/gcc/config/aarch64/aarch64-linux.h b/gcc/config/aarch64/aarch64-linux.h
+--- a/gcc/config/aarch64/aarch64-linux.h
++++ b/gcc/config/aarch64/aarch64-linux.h
+@@ -81,4 +81,17 @@
+ /* Define this to be nonzero if static stack checking is supported.  */
+ #define STACK_CHECK_STATIC_BUILTIN 1
+ 
++#if defined (DEFAULT_LIBC) && defined (LIBC_COSMO) && DEFAULT_LIBC == LIBC_COSMO
++/* Cosmopolitan programs run on macOS and Windows, which keep x18 as their
++   platform register and can change it at any time, and Cosmopolitan keeps
++   its thread pointer in x28, as TPIDR_EL0 belongs to the host operating
++   system.  Both are fixed (aarch64_conditional_register_usage), so the
++   static chain, x18 elsewhere, moves to x9, as on VxWorks, and the thread
++   pointer is read from x28 (aarch64_output_load_tp).  */
++#undef  STATIC_CHAIN_REGNUM
++#define STATIC_CHAIN_REGNUM 9
++#define TARGET_OS_USES_R18
++#define TARGET_OS_TP_IN_R28
++#endif
++
+ #endif  /* GCC_AARCH64_LINUX_H */
+diff --git a/gcc/config/aarch64/aarch64.cc b/gcc/config/aarch64/aarch64.cc
+--- a/gcc/config/aarch64/aarch64.cc
++++ b/gcc/config/aarch64/aarch64.cc
+@@ -23002,6 +23002,11 @@
+   fixed_regs[R18_REGNUM] = 1;
+   call_used_regs[R18_REGNUM] = 1;
+ #endif
++#ifdef TARGET_OS_TP_IN_R28
++  /* The thread pointer: see aarch64_output_load_tp.  */
++  fixed_regs[R28_REGNUM] = 1;
++  call_used_regs[R28_REGNUM] = 1;
++#endif
+ }
+ 
+ /* Implement TARGET_MEMBER_TYPE_FORCES_BLK.  */
+@@ -31811,11 +31816,15 @@
+ }
+ 
+ /* Emit the assembly instruction to load the thread pointer into DEST.
+-   Select between different tpidr_elN registers depending on -mtp= setting.  */
++   Select between different tpidr_elN registers depending on -mtp= setting,
++   or copy x28, where the target keeps the thread pointer instead.  */
+ 
+ const char *
+ aarch64_output_load_tp (rtx dest)
+ {
++#ifdef TARGET_OS_TP_IN_R28
++  return "mov\t%0, x28";
++#endif
+   const char *tpidrs[] = {"tpidr_el0", "tpidr_el1", "tpidr_el2",
+ 			  "tpidr_el3", "tpidrro_el0"};
+   char buffer[64];
