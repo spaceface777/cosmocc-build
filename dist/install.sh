@@ -33,13 +33,15 @@
 # unpacked and set up next to it, then takes its place. Before that, the new toolchain compiles
 # a program (share/cosmocc/recompress.c, with zlib) on this machine, which tests it, and that
 # program compresses the files embedded in the release's programs, which the archive keeps
-# uncompressed so that xz compresses them better. If either step fails, nothing changes.
+# uncompressed so that xz compresses them better. If either step fails, nothing changes. Then it
+# installs the APE loader as ~/.ape-<version>.
 set -eu
 
 api=${COSMOCC_API:-https://api.github.com/repos/spaceface777/cosmocc-build}
 url=${COSMOCC_URL:-https://github.com/spaceface777/cosmocc-build/releases/download}
 dir=${HOME:?}/.local/share/cosmocc
 version='' archive='' bsdtar='' opts='' flavor=${COSMOCC_FLAVOR:-full} fat=${COSMOCC_FAT:-0}
+home_loader=1
 
 die() {
   echo "install.sh: $*" >&2
@@ -54,7 +56,8 @@ while [ $# -gt 0 ]; do
     --fat) fat=1 ;;
     --archive) archive=${2:?--archive needs a file}; shift ;;
     --bsdtar) bsdtar=${2:?--bsdtar needs a file}; shift ;;
-    --no-home-loader|--force) opts="$opts $1" ;;
+    --no-home-loader) home_loader= ;;
+    --force) opts="$opts $1" ;;
     *) die "unknown option $1" ;;
   esac
   shift
@@ -196,17 +199,16 @@ root=$new/cosmocc
 [ -x "$root/bin/cosmocc-env.exe" ] || die "this release has no installer program (too old?)"
 [ -x "$root/bin/$loader" ] || die "this release has no APE loader for this system ($loader)"
 
-# The loader starts the installer program before any alias or loader is in place.
+# The loader starts the installer program before any alias or loader is in place. The home
+# loader comes once the release is in place: until then, nothing outside it changes.
 step "Setting up commands..."
 # shellcheck disable=SC2086
-ape "$root/bin/cosmocc-env.exe" install $opts >"$new/setup.log" 2>&1 ||
+ape "$root/bin/cosmocc-env.exe" install --no-home-loader $opts >"$new/setup.log" 2>&1 ||
   fail "$new/setup.log" "cannot set up the release"
 aliases=$(sed -n 's/^cosmocc-env: \([0-9]*\) aliases in .*/\1/p' "$new/setup.log")
 echo " ${aliases:-done}${aliases:+ commands}"
-# the rest of what it said (the home loader, warnings), indented under the step
-sed -n -e '/^cosmocc-env: [0-9]* aliases in /d' \
-  -e 's/^cosmocc-env: installed the APE loader as /APE loader installed as /' \
-  -e 's/^/    /p' "$new/setup.log"
+# the rest of what it said (warnings), indented under the step
+sed -n -e '/^cosmocc-env: [0-9]* aliases in /d' -e 's/^/    /p' "$new/setup.log"
 
 # The toolchain on this machine: cc compiles recompress.c with the release's zlib, as an APE,
 # which then runs and compresses the programs' embedded files. (A release without it: skip.)
@@ -235,6 +237,19 @@ if ! mv "$root" "$dir"; then
   die "cannot move the new release to $dir"
 fi
 rm -rf "$old"
+root=$dir
+
+# The home loader, which programs started by name use (cosmocc-env install again, which also
+# records it): a failure leaves the release installed.
+if [ -n "$home_loader" ]; then
+  # shellcheck disable=SC2086
+  if out=$(ape "$root/bin/cosmocc-env.exe" install $opts 2>&1); then
+    printf '%s\n' "$out" | sed -n 's/^cosmocc-env: installed the APE loader as /APE loader installed as /p'
+  else
+    printf '%s\n' "$out" | sed 's/^/    /' >&2
+    echo "install.sh: warning: cannot install the APE loader as ~/.ape-<version>" >&2
+  fi
+fi
 
 q=$(printf '%s' "$dir" | sed "s/'/'\\\\''/g")
 cat <<EOF

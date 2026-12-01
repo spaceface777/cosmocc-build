@@ -58,7 +58,8 @@ The installers unpack the release next to any earlier installation and set it up
 new `cc` compiles a program on the machine (`share/cosmocc/recompress.c`, with the bundled zlib),
 which tests the toolchain. That program compresses the files embedded in the release's programs:
 the archive keeps them uncompressed, which makes the download smaller, and compressed they take
-about 90 MB less disk. If a step fails, the earlier installation stays as it is.
+about 90 MB less disk. If a step fails, the earlier installation stays as it is, and nothing else
+changes. Then the installer installs the APE loader as `~/.ape-<version>`.
 
 | Shell | Activate | Deactivate |
 |---|---|---|
