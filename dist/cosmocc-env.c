@@ -850,7 +850,9 @@ static int activate(enum shell sh, int argc, char **argv) {
 
   if (sh == RUN) {
     execvp(argv[i], argv + i);
-    die("%s: %s", argv[i], strerror(errno));
+    // as a shell exits: 127 for a command that isn't there, 126 for one that can't start
+    fprintf(stderr, "%s: %s: %s\n", prog, argv[i], strerror(errno));
+    exit(errno == ENOENT ? 127 : 126);
   }
   deactivate_function(sh, &o);
   if (sh == CMD)
