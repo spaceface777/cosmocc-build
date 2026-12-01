@@ -251,6 +251,12 @@ check "grep -P in the C locale" clean bash -c '
 check "run exits 127 for a command that isn't there" clean sh -c '
   "$1/bin/ape" "$1/bin/cosmocc-env.exe" run -- no-such-command-anywhere 2>/dev/null
   [ $? -eq 127 ]' sh "$K"
+# The installer compresses the libraries' debug information too (recompress.c, with objcopy):
+# programs still link with it, with -g too.
+check "libraries' debug information compressed; still linked" clean bash -c '
+  cd "$2" && . "$1/activate" &&
+  readelf -S -W "$1/x86_64-linux-cosmo/lib/libcosmo.a" | grep -m1 " \.debug_info " | grep -q " C " &&
+  cc -g -o hello-g hello.c && ./hello-g' sh "$K" "$W/work"
 # The installer compresses the files embedded in the programs (share/cosmocc/recompress.c, which
 # the new toolchain compiles), except Python's compiled modules, and they still read them:
 # Python's library sources and the time zones in its own zip.

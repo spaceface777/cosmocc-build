@@ -217,14 +217,15 @@ echo " ${aliases:-done}${aliases:+ commands}"
 sed -n -e '/^cosmocc-env: [0-9]* aliases in /d' -e 's/^/    /p' "$new/setup.log"
 
 # The toolchain on this machine: cc compiles recompress.c with the release's zlib, as an APE,
-# which then runs and compresses the programs' embedded files. (A release without it: skip.)
+# which then runs and compresses the programs' embedded files and the libraries' debug
+# information. (A release without it: skip.)
 if [ -f "$root/share/cosmocc/recompress.c" ]; then
   step "Testing the toolchain: compiling a program with cc..."
   ape "$root/bin/cosmocc-env.exe" run -- cc -O2 -o "$new/recompress" \
     "$root/share/cosmocc/recompress.c" -lz >"$new/cc.log" 2>&1 ||
     fail "$new/cc.log" "the new toolchain cannot compile a program on this machine"
   echo " ok"
-  step "Testing that program, and optimizing: compressing embedded files..."
+  step "Testing that program, and optimizing: compressing embedded files and debug info..."
   saved=$(ape "$new/recompress" "$root" 2>"$new/recompress.log") ||
     fail "$new/recompress.log" "the program that the new toolchain compiled failed"
   echo " $saved"

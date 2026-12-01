@@ -138,8 +138,8 @@ try {
         ForEach-Object { Write-Host "    $_" }
 
     # The toolchain on this machine: cc compiles recompress.c with the release's zlib, as an
-    # APE, which then runs and compresses the programs' embedded files. (A release without it:
-    # skip.)
+    # APE, which then runs and compresses the programs' embedded files and the libraries' debug
+    # information. (A release without it: skip.)
     $source = Join-Path $root 'share\cosmocc\recompress.c'
     if (Test-Path $source) {
         Step 'Testing the toolchain: compiling a program with cc...'
@@ -149,7 +149,7 @@ try {
             StepFailed $log 'the new toolchain cannot compile a program on this machine'
         }
         Write-Host ' ok'
-        Step 'Testing that program, and optimizing: compressing embedded files...'
+        Step 'Testing that program, and optimizing: compressing embedded files and debug info...'
         $log = Join-Path $new 'recompress.log'
         if ((Native $log $recompress @($root)) -ne 0) {
             StepFailed $log 'the program that the new toolchain compiled failed'

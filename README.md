@@ -57,9 +57,10 @@ On Windows, set `$env:COSMOCC_FLAVOR` and `$env:COSMOCC_FAT` before you run `ins
 
 The installers unpack the release next to any earlier installation and set it up there. Then the
 new `cc` compiles a program on the machine (`share/cosmocc/recompress.c`, with the bundled zlib),
-which tests the toolchain. That program compresses the files embedded in the release's programs:
-the archive keeps them uncompressed, which makes the download smaller, and compressed they take
-about 90 MB less disk. If a step fails, the earlier installation stays as it is, and nothing else
+which tests the toolchain. That program compresses the files embedded in the release's programs,
+and the debug information of its libraries (zlib, with the bundle's objcopy): the archive keeps
+them uncompressed, which makes the download smaller, and compressed they take about 140 MB less
+disk. If a step fails, the earlier installation stays as it is, and nothing else
 changes. Then the installer installs the APE loader as `~/.ape-<version>`.
 
 Only shells and the bundle's own programs can start the bundle's commands: the kernel cannot
