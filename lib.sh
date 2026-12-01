@@ -314,7 +314,7 @@ seed_toolchain() {
   cp -a "$LIBC/$ARCH-linux-cosmo/." "$1/$ARCH-linux-cosmo/"
   # and its programs (cosmo's tools, the APE loader), but not upstream's wrapper scripts and their
   # links (cosmocc, cosmocross, <arch>-unknown-cosmo-cc -> cosmocross, ...), which run GCC: the
-  # release's compiler names are its installer's aliases to clang, and its cosmocc (fatcosmocc
+  # release's $ARCH compiler names become clang (seed_cpp_wrappers), and its cosmocc (fatcosmocc
   # in later releases) is the fat driver. package.sh's merge keeps them the same way, as the tool
   # jobs' files win there.
   for f in "$LIBC"/bin/*; do
@@ -333,6 +333,11 @@ seed_cpp_wrappers() {
   mkdir -p "$1/libexec/cosmo-cpp"
   for n in cc:"" c++:'-isystem "$r/include/third_party/libcxx" '; do
     x=$ARCH-unknown-cosmo-${n%%:*}
+    # and not the release's other names for the file that this replaces (since 2026.12.01-40,
+    # GCC's driver, whose cc, gcc, g++, ... link to aarch64-unknown-cosmo-c++): through them, clang
+    # would run itself as the gcc that it hands what it can't compile (configure's Ada check), and
+    # so on without end
+    find "$1/bin" -maxdepth 1 -type l -lname "$x" -exec rm -f {} +
     rm -f "$1/bin/$x"
     ln -sf ../../bin/llvm "$1/libexec/cosmo-cpp/$x"
     cat >"$1/bin/$x" <<EOF
