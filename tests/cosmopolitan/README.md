@@ -143,6 +143,9 @@ order. Elsewhere in this repository a change is named by its number, for example
 | [0107](https://github.com/spaceface777/cosmopolitan/commit/eeacfffaeafecfbaebab937c90109c65cfcbf3ad) | Run `access_test`. It must leave no directory behind. |
 | [0108](https://github.com/spaceface777/cosmopolitan/commit/febfabbabbdbbbecaeaadcd107417563908d61c4) | Run `signal_race_edge_cases_test` 100 times under load. |
 | [0109](https://github.com/spaceface777/cosmopolitan/commit/cdceeeabedacfdfacadfb2fb686afa0b6570f01a) | Push to the fork's `winarm64` branch: `.github/workflows/test.yml` runs the tests on every GitHub-hosted runner ([run 46522376452](https://github.com/spaceface777/cosmopolitan/actions/runs/46522376452)). |
+| [0110](https://github.com/spaceface777/cosmopolitan/commit/bbbfaaabdacebebecaef58e8401b7680ce06f2a0) | Run `sem_reopen_test`, which opens a semaphore from processes other than its creator's. With the release's libc, the QA reports' `sem_reopen.c` reopens 100 as 0 or 122, and Python's `multiprocessing` pools hang with `spawn`. |
+| [0111](https://github.com/spaceface777/cosmopolitan/commit/dfafbfaabbcfdbcdbceeab157fad0e52894d6dad) | Run `buffering_test`. On Linux, under strace, a program makes one `write` to a pipe or a file, one a line on a terminal (`script`) and under GNU `stdbuf -oL`, and none buffered under `stdbuf -o0`. On Windows on ARM64, its output reaches pipes named like mintty's line by line, and another pipe all at once. |
+| [0112](https://github.com/spaceface777/cosmopolitan/commit/daddfebecccebfbffbee525d117e5c521903f8de) | Run `buffering_test`. Under strace, `uniq FILE` with stdin on `/dev/null` reads FILE in blocks: 12 reads for 44,000 bytes, against 44,001. |
 
 ## Verified upstream matrix
 
