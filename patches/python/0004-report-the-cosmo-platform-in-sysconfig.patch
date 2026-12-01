@@ -1,0 +1,23 @@
+Subject: Report the cosmo platform in sysconfig, which no binary wheel is for
+
+sysconfig.get_platform() named the system that the interpreter ran on, such
+as linux-x86_64, so pip installed binary wheels for it, whose extension
+modules the static interpreter cannot load (it has no dlopen). Report
+cosmo-<machine> instead, which no wheel's platform tag names: pip takes pure
+Python wheels and sdists only. Test: dist/test.sh, "Python reports the cosmo
+platform".
+
+--- a/Lib/sysconfig/__init__.py
++++ b/Lib/sysconfig/__init__.py
+@@ -693,6 +693,11 @@
+         machine = machine.replace(' ', '_')
+         machine = machine.replace('/', '-')
+ 
++    # Cosmopolitan: one interpreter for every system, which loads no extension
++    # modules, so no binary wheel is for it
++    if sys.platform == "cosmo":
++        return f"cosmo-{machine}"
++
+     if osname == "android" or sys.platform == "android":
+         osname = "android"
+         release = get_config_var("ANDROID_API_LEVEL")

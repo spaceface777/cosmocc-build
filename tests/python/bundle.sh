@@ -33,8 +33,10 @@ assert sys.path[0] == os.path.dirname(os.path.abspath(__file__)), sys.path
 import json  # the standard library's, not the user site's
 import envmod  # PYTHONPATH's
 assert envmod.FROM == "PYTHONPATH"
+import sysconfig
+assert sysconfig.get_platform() == f"cosmo-{os.uname().machine}", sysconfig.get_platform()
 print(f"ok: identity {os.name} {sys.platform} {platform.system()} {platform.machine()}, "
-      f"PYTHONPATH, no PYTHONHOME or user site")
+      f"PYTHONPATH, no PYTHONHOME or user site, {sysconfig.get_platform()}")
 
 for name in ["argparse", "concurrent.futures", "csv", "dataclasses", "decimal", "hashlib", "pathlib",
              "shlex", "shutil", "statistics", "tomllib", "zipfile", "zlib", "colorama",
