@@ -275,8 +275,9 @@ STUB
   [ -x "$P/bin/$t-gcc" ] || { echo "gcc.sh: no $t-gcc in $P/bin" >&2; exit 1; }
   [ -n "${GCC_PGO_GENERATE:-}" ] || build_gcc_mc "$P" "$t"
   # libgcov: GCC's own, no PGO, and through upstream's driver, which knows no -mno-ftrace (and
-  # adds no patchable entries at -Os)
-  export CFLAGS="$(echo "$gcc_c" | sed 's/ -mno-ftrace//')" CXXFLAGS="$gcc_cxx" LDFLAGS="$gcc_ld"
+  # adds no patchable entries at -Os), and GCC's ld, no --icf
+  export CFLAGS="$(echo "$gcc_c" | sed 's/ -mno-ftrace//')" CXXFLAGS="$gcc_cxx" \
+    LDFLAGS="$(echo "$gcc_ld" | sed 's/ -Wl,--icf=safe//')"
 
   # GCC's profiling runtime (-fprofile-generate), compiled by this GCC with this pipeline's libc
   # headers, through upstream's driver (cosmocross: tlscc, then fixupobj), as cosmocc compiles

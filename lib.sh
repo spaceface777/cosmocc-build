@@ -597,8 +597,10 @@ tool() {
   # cosmo's errno, signal, poll, ... constants are variables, so C++'s brace initializers narrow
   # them (`pollfd pfd = { fd, POLLIN | POLLPRI, 0 }`, int to int16_t): GCC warns, clang refuses
   export CFLAGS="$tool_flags $LTO" CXXFLAGS="$tool_flags $LTO -Wno-c++11-narrowing"
-  # lld's ThinLTO cache would keep up to 75% of the free disk: cap it
-  export LDFLAGS="$tool_flags $LTO -L$D/lib${WARM:+ -Wl,--thinlto-cache-dir=$WARM/thinlto \
+  # lld's ThinLTO cache would keep up to 75% of the free disk: cap it. --icf=safe: lld folds
+  # identical functions whose addresses no code compares (ThinLTO's objects say which), 2% of
+  # CMake; not the C library's, which GCC builds without that table
+  export LDFLAGS="$tool_flags $LTO -Wl,--icf=safe -L$D/lib${WARM:+ -Wl,--thinlto-cache-dir=$WARM/thinlto \
 -Wl,--thinlto-cache-policy=cache_size_bytes=3g}"
   export CPPFLAGS="-I$D/include" PKG_CONFIG_PATH="$D/lib/pkgconfig" PKG_CONFIG_LIBDIR="$D/lib/pkgconfig"
 
