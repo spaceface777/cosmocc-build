@@ -3,7 +3,8 @@
 // <target>/bin/<tool>, with or without .exe), and its target, which chooses the assembler (one
 // for each) and ld's defaults, by that name or that directory, else the CPU that it runs on
 // (the generic names, as, ld, ar..., as with native binutils). Each tool's own main is
-// <tool>_main, renamed as crunchgen does.
+// <tool>_main, renamed as crunchgen does. strip leaves an Actually Portable Executable as it is,
+// and objcopy refuses one (Ape).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +25,67 @@ static const struct {
     {"strings", strings_main},     {"c++filt", cxxfilt_main}, {"elfedit", elfedit_main},
     {"ld.bfd", ld_main},           {"ld", ld_main},           {"as", 0},
 };
+
+// Is <path> an Actually Portable Executable? It is also a PE file, which is all that strip and
+// objcopy would write of it: the program would run only on Windows. Its debug information is in
+// the ELF beside it, NAME.dbg, and its symbols in its zip.
+static int IsApe(const char *path) {
+  char b[6];
+  FILE *f = fopen(path, "rb");
+  if (!f)
+    return 0;
+  size_t n = fread(b, 1, sizeof(b), f);
+  fclose(f);
+  return n == 6 && (!memcmp(b, "MZqFpD", 6) || !memcmp(b, "jartsr", 6) ||
+                    !memcmp(b, "APEDBG", 6));
+}
+
+// Does option <a> of strip or objcopy take the next argument as its value?
+static int TakesValue(const char *a) {
+  static const char *const kOptions[] = {
+      "-F", "-I", "-O", "-R", "-K", "-N", "-o", "-B", "-j", "-L", "-G", "-W", "-b", "-i",
+      "--target", "--input-target", "--output-target", "--remove-section", "--keep-section",
+      "--remove-relocations", "--keep-symbol", "--strip-symbol", "--only-section",
+  };
+  for (size_t i = 0; i < sizeof(kOptions) / sizeof(*kOptions); ++i)
+    if (!strcmp(a, kOptions[i]))
+      return 1;
+  return 0;
+}
+
+// strip and objcopy with an Actually Portable Executable: strip leaves it, as it has nothing to
+// strip, and strips the other files; objcopy refuses one as its input, and so does strip with
+// -o. Returns -1 to run the tool with <argv> (without those files), else the exit status.
+static int Ape(int *argc, char **argv, int strip) {
+  int k = 1, files = 0, apes = 0, output = 0;
+  for (int i = 1; i < *argc; ++i)
+    if (!strcmp(argv[i], "-o"))
+      output = 1;
+  for (int i = 1; i < *argc; ++i) {
+    const char *a = argv[i];
+    if (a[0] == '-' && a[1]) {
+      argv[k++] = argv[i];
+      if (TakesValue(a) && i + 1 < *argc)
+        argv[k++] = argv[++i];
+      continue;
+    }
+    if (++files == 1 || strip) {
+      if (IsApe(a)) {
+        if (!strip || output) {
+          fprintf(stderr, "%s: '%s': an Actually Portable Executable, of which this would keep "
+                  "only the PE file; use %s.dbg, its ELF\n", strip ? "strip" : "objcopy", a, a);
+          return 1;
+        }
+        ++apes;
+        continue;
+      }
+    }
+    argv[k++] = argv[i];
+  }
+  argv[k] = 0;
+  *argc = k;
+  return apes && apes == files ? 0 : -1;
+}
 
 // Does <s> name <tool>: <tool>, or <anything>-<tool>?
 static int Names(const char *s, size_t n, const char *tool) {
@@ -58,6 +120,11 @@ int main(int argc, char **argv) {
       continue;
     if (!kTools[i].main)  // as: one for each target
       return aarch64 ? as_aarch64_main(argc, argv) : as_x86_64_main(argc, argv);
+    if (kTools[i].main == strip_main || kTools[i].main == objcopy_main) {
+      int rc = Ape(&argc, argv, kTools[i].main == strip_main);
+      if (rc >= 0)
+        return rc;
+    }
     if (kTools[i].main == ld_main && aarch64) {
       // ld is configured for x86-64, whose defaults an aarch64 ld lacks: -z separate-code
       // (which would add a segment before cosmo's linker script's first), and the default

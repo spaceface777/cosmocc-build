@@ -145,6 +145,23 @@ for a in x86_64 aarch64; do
   check "$o/two $a.com" "$a"
   ok "$comp $a: compile, then link an APE"
 
+  # strip leaves an APE as it is (install -s, cmake --install --strip), and objcopy refuses one:
+  # they would keep only its PE file. An ELF still strips.
+  for s in "$bin/$a-linux-cosmo-strip"; do
+    [ -e "$s" ] || continue
+    cp "$o/two $a.com" "$o/strip $a.com"
+    "$s" "$o/strip $a.com"
+    cmp "$o/two $a.com" "$o/strip $a.com"
+    "$s" -o "$o/strip $a.elf" "$o/two $a.com.dbg"
+    [ "$(wc -c <"$o/strip $a.elf")" -lt "$(wc -c <"$o/two $a.com.dbg")" ]
+  done
+  for s in "$bin/$a-linux-cosmo-objcopy"; do
+    [ -e "$s" ] || continue
+    if "$s" "$o/two $a.com" "$o/objcopy $a.com" 2>"$o/objcopy $a.err"; then exit 1; fi
+    grep -q "Actually Portable Executable" "$o/objcopy $a.err"
+  done
+  ok "$comp $a: strip and objcopy leave an APE as it is"
+
   # -r: a partial link, of the objects alone (no startup files or C library)
   printf 'int r1(void) { return 1; }\n' >"$o/r1 $a.c"
   printf 'int r2(void) { return 2; }\n' >"$o/r2 $a.c"
