@@ -304,6 +304,8 @@ merge_deps() {
     fi
   done
   [ "${4:-}" = libraries ] || cp -a "$2/bin/curl" "$3/bin/"
+  mkdir -p "$3/share/licenses"
+  cp -a "$2/share/licenses/." "$3/share/licenses/"
 }
 
 # arch_names <tree>: the per-architecture compiler and binutils names, <arch>-unknown-cosmo-*.

@@ -97,7 +97,9 @@ superconfigure's Clang changes, which the repository's `patches/gcc` and
 section('Legal', 'will not be encumbered by the GPL', f"""\
 This bundle is made of free software: its compilers, Cosmopolitan Libc,
 and the tools and libraries that it bundles. The `LICENSE.*` files in
-this directory are the GNU licenses. The source of everything in the
+this directory are the GNU licenses, and `share/licenses/NAME/` has the
+license files of each source that the bundle is built from, by its name
+in `sources.txt`. The source of everything in the
 bundle is the commit of <{repo}> that `BUILD_INFO` names: its `sources.txt` pins each upstream source by URL and SHA-256
 (each is also in the repository's release `sources`),
 `patches/` holds the changes to them, and its scripts build the bundle.
@@ -112,7 +114,8 @@ FSF considers incompatible with GPLv2-only programs. Its copyright
 notices are embedded in every program that links it, as `.notice`
 strings: view them with `less <bin/foo`. The libraries that you link
 with `-lNAME` (zlib, OpenSSL, libcurl, ...) embed no notices: their
-licenses ask you to distribute their notices with your programs.
+licenses, in `share/licenses/`, ask you to distribute their notices with
+your programs.
 """)
 section('Contact', 'Justine Tunney', f"""\
 Report problems with this bundle at <{repo}/issues>.

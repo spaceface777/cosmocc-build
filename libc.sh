@@ -8,6 +8,7 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
 USES="cosmocc cosmopolitan tzcode tzdata"
+LICENSES="cosmopolitan tzdata"  # what the output holds: not the compiler, nor tzcode's zic
 
 # The shipped library modes. The empty mode is the default.
 MODES=" tiny sysv optlinux tinylinux"

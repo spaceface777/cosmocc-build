@@ -104,7 +104,8 @@ key() (
 )
 
 # job <dir> [extra input file...]: (re)create <dir> with the calling script's build() (after
-# $SETUP, if set), unless it was already built from identical inputs (see key). KEY_ONLY=1
+# $SETUP, if set), and the license files of the sources in $LICENSES (licenses), unless it was
+# already built from identical inputs (see key). KEY_ONLY=1
 # writes <dir>/.key and builds nothing (ci.sh plans the pipeline with it). With $WEAK, the hash
 # of the output's weak inputs, the key is <hard>-<weak>: ci.sh can then find a stored output that
 # differs from this one only in weak inputs (NOTES.md, "CI and releases").
@@ -126,7 +127,39 @@ job() {
   mkdir -p "$P"
   ${SETUP:-true}
   build
+  licenses ${LICENSES:-}
   echo "$K" >"$P/.key"
+}
+
+# licenses <source>...: each source's license files, from the top of its tree in $SRC and those
+# that license_files names, into $P/share/licenses/<source>/, which the packages keep
+# (package.sh). The bundle's programs and libraries must carry the notices of what's in them:
+# BSD, MIT and Apache-2.0 ask for that in binary form too. Sources that weren't unpacked (wheels,
+# which carry their own) and files that aren't there are skipped.
+licenses() {
+  local n f d
+  for n; do
+    [ -d "$SRC/$n" ] || continue
+    d=$P/share/licenses/$n
+    for f in $(cd "$SRC/$n" && ls) $(license_files "$n"); do
+      case ${f##*/} in
+        COPYING*|LICENSE*|LICENCE*|NOTICE*|COPYRIGHT*|license.rst)
+          if [ -f "$SRC/$n/$f" ]; then
+            mkdir -p "$d/${f%"${f##*/}"}"
+            cp -f "$SRC/$n/$f" "$d/$f"
+          fi
+          ;;
+      esac
+    done
+  done
+}
+
+# license_files <source>: the license files below the top of its tree that licenses copies too
+license_files() {
+  case $1 in
+    python) echo Doc/license.rst ;;  # the notices of the libraries in CPython's tree
+    git) echo sha1dc/LICENSE.txt reftable/LICENSE ;;
+  esac
 }
 
 # tool_pgo <train> <build> [name]: PGO within a tool's job, as CPython's --enable-optimizations
@@ -609,6 +642,7 @@ tool() {
 -Wl,--thinlto-cache-policy=cache_size_bytes=3g}"
   export CPPFLAGS="-I$D/include" PKG_CONFIG_PATH="$D/lib/pkgconfig" PKG_CONFIG_LIBDIR="$D/lib/pkgconfig"
 
+  LICENSES=${LICENSES-${USES% seed-$ARCH}}
   log "${TOOL:-$T} ($ARCH)"
   # a tool built by another compiler (an instrumented one in PGO training) is another output
   SETUP=tool_setup job "$O/$ARCH/tools/${TOOL:-$T}" ${libc_key:+"$libc_key"} \

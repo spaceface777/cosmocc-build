@@ -21,6 +21,9 @@ build() {
     -DREDIS_STORAGE_BACKEND=OFF -DHTTP_STORAGE_BACKEND=OFF -DCMAKE_INSTALL_SYSCONFDIR=/zip/etc \
     $([ $ARCH = x86_64 ] || echo -DHAVE_CPUID_H=0)
   make install
+  # the xxhash that ccache downloaded (CMake's FetchContent), which it links
+  mkdir -p "$P/share/licenses/xxhash"
+  cp "$B/$T/_deps/xxhash-src/LICENSE" "$P/share/licenses/xxhash/"
 }
 
 tool

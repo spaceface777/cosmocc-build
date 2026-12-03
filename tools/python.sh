@@ -78,6 +78,16 @@ test \$\$(grep -E '^(FAIL|ERROR): ' pgo-task.log | sort -u | wc -l) -le 3" \
   cp "$ROOT/patches/python/rpds.py" "$SITE/"
   find "$SITE" -name tests -type d -prune -exec rm -rf {} +
 
+  # Python's license asks a derivative work for "a brief summary of the changes made to Python":
+  # the patches' subjects, and what this job removes and adds
+  mkdir -p "$P/share/licenses/python"
+  { echo "The changes to python.org's Python, of the version that sources.txt pins:"
+    sed -n 's/^Subject: /- /p' "$ROOT"/patches/python/*.patch
+    echo "- Without its tests, idlelib, tkinter, turtledemo, lib2to3 and pydoc_data."
+    echo "- With pure-Python packages for West, and rpds.py, a pure-Python rpds-py."
+    echo "- Its library and extension modules are built into the executable."
+  } >"$P/share/licenses/python/CHANGES"
+
   # The build machine's configuration, for sysconfig: without the build's paths, and for the
   # CPU that it runs on (patches/python/sysconfigdata.py)
   "$P/bin/python" "$ROOT/patches/python/sysconfigdata.py" "$L/_sysconfigdata__cosmo_.py" "$ARCH" \
