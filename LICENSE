@@ -1,0 +1,36 @@
+ISC License
+
+Copyright 2026 Raul Hernandez
+
+Permission to use, copy, modify, and/or distribute this software for
+any purpose with or without fee is hereby granted, provided that the
+above copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL
+WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
+DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR
+PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+
+-------------------------------------------------------------------------
+
+Exceptions:
+
+- patches/<project>/: each patch, and each file there that is compiled
+  into <project> or includes its sources (such as multicall.c), is
+  under <project>'s license, as the code that it changes.
+  patches/gcc/0001 carries Gautham Venkatasubramanian's GCC changes (ISC,
+  https://github.com/ahgamut/gcc/tree/portcosmo-14.1) and patches/llvm/0002
+  ports superconfigure's Clang changes (public domain,
+  https://github.com/ahgamut/superconfigure).
+- dist/fatcosmocc.c, dist/cosmocross.c and dist/cosmoar reimplement
+  Cosmopolitan's cosmocc, cosmocross and cosmoar scripts (ISC, Copyright
+  2023 Justine Tunney, https://github.com/jart/cosmopolitan).
+- dist/ape-arm64.macho is built from Cosmopolitan's ape/ape-m1.c (ISC,
+  Copyright 2021 Justine Alexandra Roberts Tunney).
+- patches/python/rpds.py reimplements the Python API of rpds-py
+  (https://github.com/crate-py/rpds, MIT, Copyright (c) 2023 Julian
+  Berman) without its code; it is under this license.

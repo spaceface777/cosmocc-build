@@ -6,6 +6,7 @@
 # find its text, so that a pin whose README changed fails here, rather than shipping stale text.
 import re
 import sys
+import textwrap
 
 readme, flavor, sources = sys.argv[1:]
 text = open(readme, encoding='utf-8').read()
@@ -66,4 +67,55 @@ if not m:
 text = text[:m.start()] + text[m.end():]
 if '-mdbg' in text:
     sys.exit(f'readme.py: {readme} mentions -mdbg elsewhere')
+
+
+def section(title, old, new):
+    """Replace the body of the section `## title`, which must still contain old."""
+    global text
+    m = re.search(rf'^## {re.escape(title)}\n\n(.*?)(?=^## )', text, re.M | re.S)
+    if not m or old not in m.group(1):
+        sys.exit(f'readme.py: {readme} no longer has the {title} section with: {old[:60]!r}')
+    # each paragraph wrapped as upstream's are (72 columns), links whole
+    new = '\n\n'.join(textwrap.fill(' '.join(p.split()), 72, break_long_words=False,
+                                    break_on_hyphens=False) for p in new.split('\n\n'))
+    text = text[:m.start(1)] + new + '\n\n' + text[m.end(1):]
+
+
+# Upstream's About, Legal and Contact sections describe upstream's own release: its GCC 14
+# patches, the superconfigure binaries, its legal terms and its author. This bundle is built
+# elsewhere, from other sources.
+repo = 'https://github.com/spaceface777/cosmocc-build'
+section('About', 'first published at', f"""\
+This bundle is built by <{repo}>,
+from the commit that `BUILD_INFO` names. Its compilers have `-fportcosmo`, which lets C code `switch
+(errno) {{ case EINVAL: ... }}` where constants like `EINVAL` are
+linkable symbols: Gautham Venkatasubramanian's GCC changes (ISC license,
+<https://github.com/ahgamut/gcc/tree/portcosmo-14.1>) and
+superconfigure's Clang changes, which the repository's `patches/gcc` and
+`patches/llvm` port to the versions in this bundle.
+""")
+section('Legal', 'will not be encumbered by the GPL', f"""\
+This bundle is made of free software: its compilers, Cosmopolitan Libc,
+and the tools and libraries that it bundles. The `LICENSE.*` files in
+this directory are the GNU licenses. The source of everything in the
+bundle is the commit of <{repo}> that `BUILD_INFO` names: its `sources.txt` pins each upstream source by URL and SHA-256
+(each is also in the repository's release `sources`),
+`patches/` holds the changes to them, and its scripts build the bundle.
+
+The programs that you build are not encumbered by the GPL. Where the
+bundle has GCC, its intrinsic headers and its profiling runtime (libgcov)
+are under the GPL with the GCC Runtime Library Exception; compiler-rt and libc++ under
+Apache 2.0 with the LLVM exception. None of them puts conditions on the
+programs that you compile. Cosmopolitan Libc is under ISC, MIT, BSD and
+similar licenses, and also contains nsync, under Apache 2.0, which the
+FSF considers incompatible with GPLv2-only programs. Its copyright
+notices are embedded in every program that links it, as `.notice`
+strings: view them with `less <bin/foo`. The libraries that you link
+with `-lNAME` (zlib, OpenSSL, libcurl, ...) embed no notices: their
+licenses ask you to distribute their notices with your programs.
+""")
+section('Contact', 'Justine Tunney', f"""\
+Report problems with this bundle at <{repo}/issues>.
+Cosmopolitan Libc is developed at <https://github.com/jart/cosmopolitan>.
+""")
 open(readme, 'w', encoding='utf-8').write(text)

@@ -193,3 +193,10 @@ Run `./package.sh` with both complete builds to create `cosmocc.tar.xz`. `--flav
 | [dist/](dist/), [tests/](tests/) | Drivers, installers, and tests |
 
 See [NOTES.md](NOTES.md) for CI options, patch maintenance, and platform test procedures.
+
+## License
+
+The repository is under the ISC license ([LICENSE](LICENSE)). The patches in `patches/` are
+under the license of the project that they change. `LICENSE` lists the other exceptions. Each
+release bundles software under its own licenses: its `README.md` (section "Legal") describes them
+and says where the source is.
