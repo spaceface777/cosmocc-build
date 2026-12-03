@@ -53,6 +53,8 @@
 #   ci.sh package <output>  build a package from the stored libcs and tools, and store it
 #   ci.sh release           smoke-test the fat package. With PUBLISH set, also publish all
 #                           packages, unless the latest release has identical files.
+#   ci.sh mirror            upload the pinned sources that the release $MIRROR lacks (mirror;
+#                           release does it before it publishes)
 #   ci.sh prune             delete old releases and stale build-cache tags
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
@@ -957,6 +959,7 @@ release() {
     return
   fi
 
+  mirror  # first: the release's notes point to it
   # the release, made the latest: each asset is also at .../releases/latest/download/<name>
   jq -n --arg t "$V" --arg c "$GITHUB_SHA" --rawfile b "$O/notes.md" \
     '{tag_name: $t, target_commitish: $c, name: "cosmocc \($t) (pre-release)", body: $b,
@@ -987,6 +990,57 @@ release() {
   mark "$V"
 }
 
+# mirror: the release $MIRROR has every upstream source that sources.txt pins, as the file that
+# its URL names, verified by its sha256: the source of what the
+# packages hold, beside them, as the GPL asks (GPLv2's "from the same place"), however long
+# upstream keeps it. Only the files that it lacks are downloaded and uploaded, so a release
+# transfers only the sources of new pins. Never pruned: older releases point to it too. Not the
+# compilers that build the packages, which are programs, not sources: the seed (a release of ours)
+# and cosmocc (upstream's cosmocc 4.0.2, whose programs the packages don't contain).
+MIRROR=sources
+mirror_name() {  # mirror_name <source> <url>: its file in the mirror: the URL's, with the name
+  set -- "$1" "${2##*/}"
+  case $2 in
+    "$1"*) echo "$2" ;;
+    *) echo "$1-$2" ;;  # e.g. cosmopolitan's archive, <commit>.tar.gz
+  esac
+}
+mirror() {
+  local n u s f have up
+  mkdir -p "$O/mirror"
+  if ! api --no-retry-all-errors "$GH/repos/$REPO/releases/tags/$MIRROR" >"$O/mirror.json" \
+      2>/dev/null; then
+    jq -n --arg t "$MIRROR" --arg c "$GITHUB_SHA" '{tag_name: $t, target_commitish: $c,
+      name: "Pinned sources", make_latest: "false", body: "Every upstream source that a release
+of cosmocc pins in its sources.txt, as the file that its URL names (prefixed by the source name
+where the file name lacks it). Each release names the commit that built it, whose sources.txt
+gives these files and their SHA-256, and whose patches/ and scripts build them into the release."}' \
+      >"$O/mirror-new.json"
+    api -H "Content-Type: application/json" --data-binary @"$O/mirror-new.json" \
+      "$GH/repos/$REPO/releases" >"$O/mirror.json"
+  fi
+  up=$(jq -r '.upload_url' "$O/mirror.json" | sed 's/{.*//')
+  pages "$GH/repos/$REPO/releases/$(jq -r .id "$O/mirror.json")/assets?per_page=100" |
+    jq -r '.[] | "\(.name) \(.digest // "")"' >"$O/mirror.have"
+  grep -v -e '^#' -e '^seed-' -e '^cosmocc ' -e '^ *$' "$ROOT/sources.txt" | while read -r n u s; do
+    f=$(mirror_name "$n" "$u")
+    have=$(sed -n "s|^$f ||p" "$O/mirror.have")
+    if [ -n "$have" ]; then
+      if [ "$have" != "sha256:$s" ]; then
+        echo "ci.sh: the mirror's $f is not $s: $have" >&2
+        exit 1
+      fi
+      continue
+    fi
+    log "mirror $f"
+    curl -fL --retry 5 --retry-all-errors --retry-delay 5 -o "$O/mirror/$f" "$u"
+    echo "$s  $O/mirror/$f" | sha256sum -c
+    api -o /dev/null -X POST -H "Content-Type: application/octet-stream" -T "$O/mirror/$f" \
+      "$up?name=$f"
+    rm -f "$O/mirror/$f"
+  done
+}
+
 version() {  # version <source>: the version in its sources.txt URL
   set -- $(grep "^$1 " "$ROOT/sources.txt")
   echo "${2##*/}" | sed -E 's/(\.src)?\.(tar\.[a-z0-9]+|zip)$//; s/.*[^0-9.]//'
@@ -1010,6 +1064,8 @@ Built from commit [$(short "$GITHUB_SHA"): $title]($SERVER/$REPO/commit/$GITHUB_
 | GNU Make | $(version make) |
 | Git | $(version git) |
 | Python | $(version python) |
+
+Source: the commit above, whose [\`sources.txt\`]($SERVER/$REPO/blob/$GITHUB_SHA/sources.txt) pins each upstream source by URL and SHA-256 (each is also in the release [\`$MIRROR\`]($SERVER/$REPO/releases/tag/$MIRROR)), and whose \`patches/\` and scripts build them into these packages.
 EOF
   vouch_notes
   check_notes
@@ -1126,7 +1182,7 @@ prune() {
     true
   ctag x "$(cat "$O/current")" | sed 's/^x\.//' | sort -u >"$O/current.tags"
   tail -n +"$((KEEP_RELEASES + 1))" "$O/tags" | while read -r t; do
-    [ "$t" != "$seed" ] || continue
+    [ "$t" != "$seed" ] && [ "$t" != "$MIRROR" ] || continue
     log "delete release $t"
     id=$(jq -r --arg t "$t" '.[] | select(.tag_name == $t) | .id' "$O/releases.json")
     api -o /dev/null -X DELETE "$GH/repos/$REPO/releases/$id"
@@ -1233,11 +1289,13 @@ case ${1:-} in
   build) build "$2" ;;
   package) package "$2" ;;
   release) release ;;
+  mirror) mirror ;;
   prune) prune ;;
   train) train "$2" ;;
   check) check "$2" ;;
   warm-put) warm_put "$2" ;;
-  *) echo "usage: $0 plan | build|train|check|package|warm-put <output> | release | prune" >&2
+  *) echo "usage: $0 plan | build|train|check|package|warm-put <output> | release | mirror |" \
+       "prune" >&2
      exit 2 ;;
 esac
 if [ -n "${WARNED:-}" ]; then

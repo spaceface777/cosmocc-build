@@ -126,6 +126,14 @@ the fat archive on AArch64. On the default branch, it publishes changed package 
 `BUILD_INFO` records tool versions, build keys, vouches, and checks. Pruning keeps the seed and
 the latest two releases.
 
+Before it publishes, the release job uploads every pinned source that the release `sources`
+lacks (`ci.sh mirror`), as the file that its URL names, and checks the SHA-256 of those that it
+has. The release notes and `BUILD_INFO` point there and to the commit's `sources.txt` and
+`patches/`. This is the source offer of the GPL programs in the packages: GPLv2 (Git) wants the
+source from the same place as the programs, and GPLv3 wants it available as long as the programs
+are. Never delete an asset of `sources` or a `pin-` tag of the fork while a release that uses it
+is published. The mirror skips the seed and cosmocc 4.0.2, which are compilers, not sources.
+
 ## Packaging and loaders
 
 GCC's programs are multicall programs, as BSD's crunchgen makes them (`tools/gcc.sh`). The
