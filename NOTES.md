@@ -23,6 +23,10 @@ Keep one logical change per patch. Fold follow-up corrections into the patch the
 Keep unrelated fixes separate even when they touch the same file. Preserve the series order
 where it makes dependencies clear. Number each series consecutively from `0001`.
 
+Check the license of a new source, and of what it links. Git is GPL-2.0-only: it must not link
+Apache-2.0 code such as OpenSSL, so its libcurl uses GnuTLS (`tools/git.sh`). The libc's nsync
+(Apache-2.0) is in every program, which is an upstream problem.
+
 Use a subject, a short account of the failure and fix, and a unified diff without
 timestamps. Preserve attribution for borrowed code. If a patch only serves the
 distribution, state the build or packaging rule that requires it.

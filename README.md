@@ -125,7 +125,9 @@ never reads the host's `.pc` files. With `COSMOS` set, the compilers also search
 `$COSMOS/include` and `$COSMOS/lib`, and `pkg-config` searches `$COSMOS/lib/pkgconfig` first:
 install other libraries there, with `--prefix=$COSMOS`. If `PKG_CONFIG_PATH` or
 `PKG_CONFIG_LIBDIR` is set, `pkg-config` also reads the `.pc` files there, the host's too. The
-bundled `curl` and Python verify HTTPS with Mozilla's CA certificates, which they carry.
+bundled `curl`, Git and Python verify HTTPS with Mozilla's CA certificates, which they carry.
+`SSL_CERT_FILE` and `SSL_CERT_DIR` select others for `curl`, Python and CMake. Git uses GnuTLS,
+not OpenSSL, which its GPLv2 license excludes: set `http.sslCAInfo` or `GIT_SSL_CAINFO` instead.
 
 The bundle's CMake builds APEs by default. For a new build directory that names no toolchain
 file, compiler (`CC`, `CXX`) or target system, it uses `share/cosmocc/toolchain.cmake`. That
