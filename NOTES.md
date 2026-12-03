@@ -122,11 +122,11 @@ A run by hand takes these inputs, as in `gh workflow run ci.yml -r main -f vouch
 | `force=selfcheck` | Build LLVM with itself and compare. The seed must have the same LLVM sources. |
 | `force=boot` | Build the alternate bootstrap with Debian's Clang 19. |
 
-CI builds the two native archives and the fat archive as a set. The release job smoke-tests
-the fat archive on AArch64. On the default branch, it publishes changed package contents,
-`symtabs.tar.xz`, `bsdtar`, and `SHA256SUMS`, as a GitHub release that it makes the latest.
-`BUILD_INFO` records tool versions, build keys, vouches, and checks. Pruning keeps the seed and
-the latest two releases.
+CI builds the two native archives and the fat archive as a set. The fat archive is built on
+AArch64, which smoke-tests its AArch64 half, and the release job smoke-tests it on x86-64.
+On the default branch, it publishes changed package contents, `symtabs.tar.xz`, `bsdtar`, and
+`SHA256SUMS`, as a GitHub release that it makes the latest. `BUILD_INFO` records tool versions,
+build keys, vouches, and checks. Pruning keeps the seed and the latest two releases.
 
 Before it publishes, the release job uploads every pinned source that the release `sources`
 lacks (`ci.sh mirror`), as the file that its URL names, and checks the SHA-256 of those that it

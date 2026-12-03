@@ -252,9 +252,12 @@ jobname() {
   esac
 }
 
-runner() {  # runner <output>: the GitHub-hosted runner that runs <output>'s job
+# runner <output>: the GitHub-hosted runner that runs <output>'s job. Each architecture's
+# outputs on its own; the rest on the arm runners, which do more per minute, except the
+# release: it smoke-tests the fat package on x86-64, whose packaging job ran its arm64 half
+runner() {
   case $1 in
-    x86_64/*|pkg/*-amd64|pkg/*-fat|prune) echo ubuntu-24.04 ;;
+    x86_64/*|pkg/*-amd64|release|prune) echo ubuntu-24.04 ;;
     *) echo ubuntu-24.04-arm ;;
   esac
 }
