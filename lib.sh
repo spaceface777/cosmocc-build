@@ -342,19 +342,22 @@ seed_toolchain() {
   fi
 
   # the release's libraries for both targets: only this pipeline's, for $ARCH, are to link
+  # (a NOLIBC job, which builds a native program, has none: it uses only the seed's build tools)
   rm -rf "$1/include" "$1"/*-linux-cosmo/lib
-  cp -a "$LIBC/include" "$1/"
-  cp -a "$LIBC/$ARCH-linux-cosmo/." "$1/$ARCH-linux-cosmo/"
-  # and its programs (cosmo's tools, the APE loader), but not upstream's wrapper scripts and their
-  # links (cosmocc, cosmocross, <arch>-unknown-cosmo-cc -> cosmocross, ...), which run GCC: the
-  # release's $ARCH compiler names become clang (seed_cpp_wrappers), and its cosmocc (fatcosmocc
-  # in later releases) is the fat driver. package.sh's merge keeps them the same way, as the tool
-  # jobs' files win there.
-  for f in "$LIBC"/bin/*; do
-    if [ ! -L "$f" ] && [ "$(head -c2 "$f")" != '#!' ]; then
-      cp -f "$f" "$1/bin/"
-    fi
-  done
+  if [ -z "${NOLIBC:-}" ]; then
+    cp -a "$LIBC/include" "$1/"
+    cp -a "$LIBC/$ARCH-linux-cosmo/." "$1/$ARCH-linux-cosmo/"
+    # and its programs (cosmo's tools, the APE loader), but not upstream's wrapper scripts and
+    # their links (cosmocc, cosmocross, <arch>-unknown-cosmo-cc -> cosmocross, ...), which run
+    # GCC: the release's $ARCH compiler names become clang (seed_cpp_wrappers), and its cosmocc
+    # (fatcosmocc in later releases) is the fat driver. package.sh's merge keeps them the same
+    # way, as the tool jobs' files win there.
+    for f in "$LIBC"/bin/*; do
+      if [ ! -L "$f" ] && [ "$(head -c2 "$f")" != '#!' ]; then
+        cp -f "$f" "$1/bin/"
+      fi
+    done
+  fi
   seed_cpp_wrappers "$1"
   clang_intrinsics "$1"
 }
@@ -624,7 +627,9 @@ tool() {
     KEY_FILES="${KEY_FILES:-} $O/$ARCH/tools/$n/.key"
   done
   libc_key=$LIBC/.key
-  if [ -n "${LIBC_WEAK:-}" ]; then
+  if [ -n "${NOLIBC:-}" ]; then  # a native program (LLVM's bootstrap): no input of the libc's
+    libc_key=
+  elif [ -n "${LIBC_WEAK:-}" ]; then
     WEAK=$(cat "$LIBC/.key")
     libc_key=
   fi

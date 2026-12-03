@@ -106,7 +106,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   boot_amd64:
-    needs: [plan, libc_amd64]
+    needs: [plan]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.boot_amd64 != '[]' }}
     strategy:
       fail-fast: false
@@ -340,7 +340,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   boot_arm64:
-    needs: [plan, libc_arm64]
+    needs: [plan]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.boot_arm64 != '[]' }}
     strategy:
       fail-fast: false

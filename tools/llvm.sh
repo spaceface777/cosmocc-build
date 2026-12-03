@@ -28,6 +28,7 @@ if [ -n "${LLVM_BOOT:-}" ]; then
   TOOL=llvm-boot
   COMPILER=  # the host's
   USES=llvm  # with the host's zlib and zstd
+  NOLIBC=1   # and its libc: the job starts without this pipeline's (lib.sh, tool)
 elif [ -n "${LLVM_TRAIN:-}" ]; then
   TOOL=llvm-train
   KEY_FILES=$ROOT/tools/picolibc.inc

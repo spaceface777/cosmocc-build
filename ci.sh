@@ -644,7 +644,7 @@ plan() {
     boot=
     if [ "${BUILDER:-}" = boot ]; then
       boot=$a/tools/llvm-boot
-      want $boot .boot $a/libc
+      want $boot .boot  # the host's clang and libraries: nothing of this pipeline's
     fi
     # the training, when the profile's key isn't stored
     # (the parts that aren't stored yet, with the instrumented LLVM if any is missing)
@@ -753,7 +753,6 @@ build() {
   case $1 in
     "$ARCH"/libc) sh "$ROOT/libc.sh" ;;
     "$ARCH"/tools/llvm-boot)
-      fetch "$ARCH/libc"
       LLVM_BOOT=1 sh "$ROOT/tools/llvm.sh"
       ;;
     "$ARCH"/tools/llvm-instr)
