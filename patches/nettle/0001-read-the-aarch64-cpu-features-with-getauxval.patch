@@ -1,0 +1,30 @@
+Subject: Read the AArch64 CPU features with getauxval on Cosmopolitan
+
+Nettle's fat build picks its AES, GHASH, SHA-1 and SHA-256 code by the CPU
+at run time. On AArch64 it reads the features with getauxval(AT_HWCAP) only
+under glibc or Android, so under Cosmopolitan it found none and always ran
+the C code: an HTTPS clone of 160 MiB took twice the CPU time.
+
+Cosmopolitan has getauxval, and AT_HWCAP is in Linux's layout on every OS:
+Linux supplies it, and the APE loaders on macOS and Windows set it. Its
+<sys/auxv.h> also defines the HWCAP_* bits, and there is no <asm/hwcap.h>.
+
+--- a/fat-arm64.c
++++ b/fat-arm64.c
+@@ -46,10 +46,15 @@
+ # endif
+ #elif __ANDROID_API__ >= 18
+ # define USE_GETAUXVAL 1
++#elif defined(__COSMOPOLITAN__)
++/* The APE loader or the kernel supplies AT_HWCAP on every OS, in Linux's layout */
++# define USE_GETAUXVAL 1
+ #endif
+ 
+ #if USE_GETAUXVAL
+-# include <asm/hwcap.h>
++# ifndef __COSMOPOLITAN__
++#  include <asm/hwcap.h>
++# endif
+ # include <sys/auxv.h>
+ #elif defined(HAVE_ELF_AUX_INFO)
+ # include <sys/auxv.h>

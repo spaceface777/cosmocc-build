@@ -13,8 +13,9 @@ NEEDS="deps pkgconf"
 # tls_deps: GMP, Nettle, libtasn1 and GnuTLS, static, into $D, as the deps job builds its libraries
 # (native code, no LTO). GMP without its assembly: TLS does a few public-key operations per
 # connection. Nettle picks its AES, GHASH and SHA code by the CPU at run time (its fat build, the
-# default); its AArch64 assembly leaves x18 and x28 alone. GnuTLS's own AArch64 SHA assembly
-# (cryptogams', as OpenSSL's) uses x28, Cosmopolitan's thread pointer there: without it on AArch64.
+# default; on AArch64 by getauxval, patches/nettle/0001); its AArch64 assembly leaves x18 and x28
+# alone. GnuTLS's own AArch64 SHA assembly (cryptogams', as OpenSSL's) uses x28, Cosmopolitan's
+# thread pointer there: without it on AArch64.
 # Its system trust store is the CA bundle that the executable embeds (dep_cacert).
 tls_deps() {
   local hw=

@@ -571,6 +571,11 @@ clang=$ARCH-unknown-cosmo-cc
   "$gcc" -O2 -fprofile-use -Werror=missing-profile -c -o hello-gcc.o hello.c
 )
 "$OUT/bin/git" ls-remote https://github.com/git/git HEAD
+# git's Nettle uses the CPU's AES where Linux lists it (patches/nettle/0001)
+if [ "$ARCH" = aarch64 ] && grep -qw aes /proc/cpuinfo 2>/dev/null; then
+  NETTLE_FAT_VERBOSE=1 "$OUT/bin/git" ls-remote https://github.com/git/git HEAD 2>&1 >/dev/null |
+    grep -q 'cpu features: aes ' || { echo "git: Nettle finds no AES instructions" >&2; exit 1; }
+fi
 rm -rf "$t"
 cmake_https
 tracing
