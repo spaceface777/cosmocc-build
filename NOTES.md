@@ -99,7 +99,9 @@ runs on users' shells.
 The build cache is the container package `ghcr.io/spaceface777/cosmocc-build-cache`: each
 result is the tag `<output>.<key>`, with each hash of the key shortened to 40 hex digits. The
 package must be public, as GitHub stores private packages only up to a small quota; the plan
-warns otherwise.
+warns otherwise. Public, it distributes the GPL programs in it too, so each artifact's
+`org.opencontainers.image.source` and `.revision` annotations name the repository and the
+commit that built it: its `sources.txt`, `patches/` and the `sources` mirror are the source.
 
 The PGO training clones the training suite from the university's GitLab with a read-only
 deploy token: the repository secret `SUITE_AUTH`, as `<username>:<token>`.

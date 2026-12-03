@@ -158,18 +158,23 @@ blob() {  # blob <token> <file>: upload <file> as a blob, unless it's there; pri
   echo "$blob_d"
 }
 
-put() {  # put <tag> <file> <key>: store <file> as <tag>, the artifact of <key>
+# put <tag> <file> <key>: store <file> as <tag>, the artifact of <key>. The cache is public, so
+# each artifact names its source: the repository and the commit that built it (OCI's standard
+# annotations, which ghcr links), whose sources.txt and patches/ it was built from.
+put() {
   local put_t put_e put_d
   put_t=$(reg_token)
   printf '{}' >"$O/empty.json"
   put_e=$(blob "$put_t" "$O/empty.json")
   put_d=$(blob "$put_t" "$2")
-  jq -n --arg t "$1" --arg k "$3" --arg d "$put_d" --argjson s "$(wc -c <"$2")" --arg e "$put_e" '{
+  jq -n --arg t "$1" --arg k "$3" --arg d "$put_d" --argjson s "$(wc -c <"$2")" --arg e "$put_e" \
+    --arg src "$SERVER/$REPO" --arg rev "${GITHUB_SHA:-}" '{
     schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json",
     artifactType: "application/vnd.cosmocc-build.cache.v1",
     config: {mediaType: "application/vnd.oci.empty.v1+json", digest: $e, size: 2},
     layers: [{mediaType: "application/octet-stream", digest: $d, size: $s}],
-    annotations: {"cache.tag": $t, "cache.key": $k}}' >"$O/manifest.json"
+    annotations: {"cache.tag": $t, "cache.key": $k, "org.opencontainers.image.source": $src,
+      "org.opencontainers.image.revision": $rev}}' >"$O/manifest.json"
   curl -fsS --retry 3 -o /dev/null -X PUT -H "Authorization: Bearer $put_t" \
     -H "Content-Type: application/vnd.oci.image.manifest.v1+json" \
     --data-binary @"$O/manifest.json" "$REG/v2/$IMG/manifests/$1"
