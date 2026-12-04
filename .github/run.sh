@@ -4,15 +4,10 @@
 # lines, ci.sh plan). EXTRA_PACKAGES adds Debian packages (the bootstrap's clang). ci.sh's exit
 # status 3, a build warning, becomes a warning annotation on a job that passed.
 set -u
-case ${1:-} in
-  build|train|check|package)
-    # the runner's preinstalled SDKs take disk that LLVM's build needs
-    df -h / | tail -1
-    sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
-      /usr/local/share/boost /usr/local/.ghcup /usr/share/swift
-    df -h / | tail -1
-    ;;
-esac
+# The disk free before and after the job, whose build trees stay. A runner starts with 85 GB free
+# (x86-64) or 106 GB (arm64), far more than a job writes: LLVM's objects, the largest build, are
+# 0.3 GB of ThinLTO bitcode. Deleting the preinstalled SDKs took 2 to 7 minutes per job.
+df -h / | tail -1
 env=$RUNNER_TEMP/ci.env
 : >"$env"
 for v in GITHUB_TOKEN GITHUB_ACTOR GITHUB_REPOSITORY GITHUB_REPOSITORY_OWNER GITHUB_SHA \
@@ -34,6 +29,7 @@ docker run --rm -v "$PWD:/w" -w /w --env-file "$env" -e CURL_HOME=/w/.github \
   shift && exec ./ci.sh "$@"' sh "${EXTRA_PACKAGES:-}" "$@"
 rc=$?
 rm -f "$env"
+df -h / | tail -1
 if [ $rc -eq 3 ]; then
   echo "::warning::ci.sh $* passed with build warnings (above)"
   rc=0
