@@ -67,9 +67,10 @@ ARCHS = ['amd64', 'arm64']
 # the stages whose jobs keep warm caches (ci.sh warm-put): their compiles' ccache and ThinLTO cache.
 # Not the training's, whose every compile and link must run the instrumented compiler
 WARM = ('libc', 'gccinstr', 'gcc', 'deps', 'instr', 'llvm', 'tools')
-# the stages that also need others than the one before them in CHAIN: the deps job's libraries,
-# which the tools and the training's tool parts link
-EXTRA_NEEDS = {'tools': ['deps'], 'train': ['deps']}
+# the stages that also need others than the one before them in CHAIN: the libc, which the
+# instrumented LLVM is built with (the bootstrap before it, which it may wait for, has no libc); the
+# deps job's libraries, which the tools and the training's tool parts link
+EXTRA_NEEDS = {'instr': ['libc'], 'tools': ['deps'], 'train': ['deps']}
 # and the other architecture's: its GCC profile, for its target
 CROSS_NEEDS = {'gcc': ['gcctrain']}
 OTHER = {'amd64': 'arm64', 'arm64': 'amd64'}

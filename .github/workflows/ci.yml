@@ -124,7 +124,7 @@ jobs:
           EXTRA_PACKAGES: clang-19 lld-19 libstdc++-14-dev zlib1g-dev libzstd-dev
 
   instr_amd64:
-    needs: [plan, boot_amd64]
+    needs: [plan, boot_amd64, libc_amd64]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.instr_amd64 != '[]' }}
     strategy:
       fail-fast: false
@@ -358,7 +358,7 @@ jobs:
           EXTRA_PACKAGES: clang-19 lld-19 libstdc++-14-dev zlib1g-dev libzstd-dev
 
   instr_arm64:
-    needs: [plan, boot_arm64]
+    needs: [plan, boot_arm64, libc_arm64]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.instr_arm64 != '[]' }}
     strategy:
       fail-fast: false
