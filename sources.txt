@@ -7,8 +7,8 @@
 # every tool job's toolchain has (its version is the release that ci.sh prune always keeps; both
 # lines name the same release). Its make and build helpers (zipobj, ...) start the libc's build
 # (libc.sh). Bump the seed when LLVM or its bootstrap libc needs to change.
-seed-x86_64  https://github.com/spaceface777/cosmocc-build/releases/download/2026.12.01-40/cosmocc-amd64.tar.xz c1f368be2e1c8c7a5bd52ff7da6b452a6a0298a184d4450dd6de88894023d6af
-seed-aarch64 https://github.com/spaceface777/cosmocc-build/releases/download/2026.12.01-40/cosmocc-arm64.tar.xz a6c5ef8a6d667b6b938c2367773e510701a900863024f8d8aa6473c28f6852b8
+seed-x86_64  https://github.com/spaceface777/cosmocc-build/releases/download/2026.12.04-56/cosmocc-amd64.tar.xz a0d3fb70eb4fa5e1593a328e11421c0a944e0c3c6f3847e9880a4f5fc6e2922b
+seed-aarch64 https://github.com/spaceface777/cosmocc-build/releases/download/2026.12.04-56/cosmocc-arm64.tar.xz a4885f2b61a915265a7e75d8b411bece92da3ef45378ca3a852699c951d2c7e5
 
 # libc: the bootstrap GCC (gcc-boot.sh) builds it, with the seed's make and build helpers
 cosmopolitan https://github.com/spaceface777/cosmopolitan/archive/eecccafabbccdfaecffe80fc293ab711dc085d27.tar.gz      53a7d5d76d84ed29593f24146a8f06eb8da9e99cc81fda1787eeb49cac856d31
