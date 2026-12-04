@@ -23,6 +23,12 @@ Keep one logical change per patch. Fold follow-up corrections into the patch the
 Keep unrelated fixes separate even when they touch the same file. Preserve the series order
 where it makes dependencies clear. Number each series consecutively from `0001`.
 
+A patch named `NNNN-OFFICIAL-<upstream name>.patch` is an upstream maintainer's own published fix,
+not a change of ours: bash's `bash53-NNN` series. Its header names the upstream file and its
+SHA-256. Only the form differs: upstream's `-p0` context diff, rewritten as a `-p1` unified diff
+with the files in upstream's order (bash's `configure.ac` before `configure`). Applying the
+series must give the same tree as upstream's files.
+
 Check the license of a new source, and of what it links. Git is GPL-2.0-only: it must not link
 Apache-2.0 code such as OpenSSL, so its libcurl uses GnuTLS (`tools/git.sh`). The libc's nsync
 (Apache-2.0) is in every program, which is an upstream problem.

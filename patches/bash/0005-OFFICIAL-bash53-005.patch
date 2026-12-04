@@ -1,0 +1,37 @@
+Subject: OFFICIAL upstream patch: GNU bash 5.3 patch 5 (bash53-005)
+
+This is an official patch from the bash maintainer, not a change of ours. Upstream:
+https://ftpmirror.gnu.org/gnu/bash/bash-5.3-patches/bash53-005
+SHA-256 cca1ef52dbbf433bc98e33269b64b2c814028efe2538be1e2c9a377da90bc99d, signed by Chet Ramey (bash53-005.sig, GNU keyring).
+Only its form differs: a -p1 unified diff here (src applies -p1), upstream's -p0 context
+diff there. Upstream's report:
+
+    Bug-Reported-by:	chet.ramey@case.edu
+    Bug-Reference-ID:
+    Bug-Reference-URL:
+
+    Bug-Description:
+
+    Restoring the default disposition in a subshell for a signal bash treats
+    specially can cause a crash.
+
+--- a/trap.c
++++ b/trap.c
+@@ -964,6 +964,7 @@
+       original_signals[sig] = SIG_DFL;	/* XXX */
+       set_signal_handler (sig, SIG_DFL);
+       change_signal (sig, (char *)DEFAULT_SIG);
++      sigmodes[sig] &= ~SIG_TRAPPED;	/* no longer trapped */
+       return;
+     }
+     
+--- a/patchlevel.h
++++ b/patchlevel.h
+@@ -25,6 +25,6 @@
+    regexp `^#define[ 	]*PATCHLEVEL', since that's what support/mkversion.sh
+    looks for to find the patch level (for the sccs version string). */
+ 
+-#define PATCHLEVEL 4
++#define PATCHLEVEL 5
+ 
+ #endif /* _PATCHLEVEL_H_ */

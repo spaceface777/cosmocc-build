@@ -1,0 +1,41 @@
+Subject: OFFICIAL upstream patch: GNU bash 5.3 patch 4 (bash53-004)
+
+This is an official patch from the bash maintainer, not a change of ours. Upstream:
+https://ftpmirror.gnu.org/gnu/bash/bash-5.3-patches/bash53-004
+SHA-256 9591d245045529f32f0812f94180b9d9ce9023f5a765c039b852e5dfc99747d0, signed by Chet Ramey (bash53-004.sig, GNU keyring).
+Only its form differs: a -p1 unified diff here (src applies -p1), upstream's -p0 context
+diff there. Upstream's report:
+
+    Bug-Reported-by:	Emanuele Torre <torreemanuele6@gmail.com>
+    Bug-Reference-ID:	<aHKS0uA8Sf_vMT25@ntoo>
+    Bug-Reference-URL:	https://lists.gnu.org/archive/html/bug-bash/2025-07/msg00031.html
+
+    Bug-Description:
+
+    The Linux kernel reports incorrect sizes for files in /sys/block/*/uevent,
+    leading bash to report a read error when the byte count does not agree
+    with the file size from fstat(2).
+
+--- a/builtins/evalfile.c
++++ b/builtins/evalfile.c
+@@ -160,8 +160,10 @@
+       nr = read (fd, string, file_size);
+       if (nr >= 0)
+ 	string[nr] = '\0';
++#if 0
+       if (nr != file_size)
+ 	nr = -1;		/* XXX - didn't get the whole file */
++#endif
+     }
+   else
+     nr = zmapfd (fd, &string, 0);
+--- a/patchlevel.h
++++ b/patchlevel.h
+@@ -25,6 +25,6 @@
+    regexp `^#define[ 	]*PATCHLEVEL', since that's what support/mkversion.sh
+    looks for to find the patch level (for the sccs version string). */
+ 
+-#define PATCHLEVEL 3
++#define PATCHLEVEL 4
+ 
+ #endif /* _PATCHLEVEL_H_ */

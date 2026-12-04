@@ -1,0 +1,42 @@
+Subject: OFFICIAL upstream patch: GNU bash 5.3 patch 20 (bash53-020)
+
+This is an official patch from the bash maintainer, not a change of ours. Upstream:
+https://ftpmirror.gnu.org/gnu/bash/bash-5.3-patches/bash53-020
+SHA-256 df217ed3a9122aa2286d9b67bbe348661b6a9db262b580c29150dae55d532896, signed by Chet Ramey (bash53-020.sig, GNU keyring).
+Only its form differs: a -p1 unified diff here (src applies -p1), upstream's -p0 context
+diff there. Upstream's report:
+
+    Bug-Reported-by:	Félix Bouynot <felix.bouynot@setenforce.one>
+    Bug-Reference-ID:	<39c9472ddcf23881693380c4b895dd3799b45cec.camel@setenforce.one>
+    Bug-Reference-URL:	https://lists.gnu.org/archive/html/bug-bash/2026-05/msg00065.html
+
+    Bug-Description:
+
+    If readline handles a SIGWINCH and resizes its idea of the screen
+    dimensions, it needs to recompute the columns where the prompt wraps
+    lines every time, not just when the screen width decreases.
+
+--- a/lib/readline/display.c
++++ b/lib/readline/display.c
+@@ -3522,8 +3522,9 @@
+   else
+     rl_crlf ();
+ 
+-  if (_rl_screenwidth < prompt_visible_length)
+-    _rl_reset_prompt ();		/* update local_prompt_newlines array */
++  /* Let expand_prompt() update local_prompt_newlines and local_prompt_invis_chars
++    arrays */
++  _rl_reset_prompt ();
+ 
+   /* Redraw only the last line of a multi-line prompt. */
+   t = strrchr (rl_display_prompt, '\n');
+--- a/patchlevel.h
++++ b/patchlevel.h
+@@ -25,6 +25,6 @@
+    regexp `^#define[ 	]*PATCHLEVEL', since that's what support/mkversion.sh
+    looks for to find the patch level (for the sccs version string). */
+ 
+-#define PATCHLEVEL 19
++#define PATCHLEVEL 20
+ 
+ #endif /* _PATCHLEVEL_H_ */

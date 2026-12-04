@@ -1,0 +1,57 @@
+Subject: OFFICIAL upstream patch: GNU bash 5.3 patch 11 (bash53-011)
+
+This is an official patch from the bash maintainer, not a change of ours. Upstream:
+https://ftpmirror.gnu.org/gnu/bash/bash-5.3-patches/bash53-011
+SHA-256 0298df8f5ea2a31d3be43ed7d269c5b3c7c342dd5b570bea7f64d66dcbbe7531, signed by Chet Ramey (bash53-011.sig, GNU keyring).
+Only its form differs: a -p1 unified diff here (src applies -p1), upstream's -p0 context
+diff there. Upstream's report:
+
+    Bug-Reported-by:	Philippe Grégoire <git@pgregoire.xyz>
+    Bug-Reference-ID:
+    Bug-Reference-URL:
+
+    Bug-Description:
+
+    If a `mapfile' callback unsets the array variable `mapfile' is using to save
+    the lines it reads, `mapfile' can try to reference freed memory, which can
+    cause corruption or shell crashes.
+
+--- a/builtins/mapfile.def
++++ b/builtins/mapfile.def
+@@ -153,9 +153,7 @@
+   line_length = 0;
+   unbuffered_read = 0;
+ 
+-  /* The following check should be done before reading any lines.  Doing it
+-     here allows us to call bind_array_element instead of bind_array_variable
+-     and skip the variable lookup on every call. */
++  /* The following check should be done before reading any lines. */
+   entry = builtin_find_indexed_array (array_name, flags & MAPF_CLEARARRAY);
+   if (entry == 0)
+     return EXECUTION_FAILURE;
+@@ -201,8 +199,13 @@
+ 	  run_callback (callback, array_index, line);
+ 	}
+ 
+-      /* XXX - bad things can happen if the callback modifies ENTRY, e.g.,
+-	 unsetting it or changing it to a non-indexed-array type. */
++      /* Bad things can happen if the callback modifies ENTRY, e.g.,
++	 unsetting it or changing it to a non-indexed-array type, so we
++	 look it up again every time we need to assign something */
++      entry = bind_array_variable (array_name, array_index, line, 0);
++      if (entry == 0 || ASSIGN_DISALLOWED (entry, 0))
++	return EXECUTION_FAILURE;
++
+       bind_array_element (entry, array_index, line, 0);
+ 
+       /* Have we exceeded # of lines to store? */
+--- a/patchlevel.h
++++ b/patchlevel.h
+@@ -25,6 +25,6 @@
+    regexp `^#define[ 	]*PATCHLEVEL', since that's what support/mkversion.sh
+    looks for to find the patch level (for the sccs version string). */
+ 
+-#define PATCHLEVEL 10
++#define PATCHLEVEL 11
+ 
+ #endif /* _PATCHLEVEL_H_ */

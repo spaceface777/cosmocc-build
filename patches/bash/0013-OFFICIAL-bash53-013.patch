@@ -1,0 +1,43 @@
+Subject: OFFICIAL upstream patch: GNU bash 5.3 patch 13 (bash53-013)
+
+This is an official patch from the bash maintainer, not a change of ours. Upstream:
+https://ftpmirror.gnu.org/gnu/bash/bash-5.3-patches/bash53-013
+SHA-256 042f9cda967e24bf4211944697441e93d06ff42b4b998629a98a1b249279f200, signed by Chet Ramey (bash53-013.sig, GNU keyring).
+Only its form differs: a -p1 unified diff here (src applies -p1), upstream's -p0 context
+diff there. Upstream's report:
+
+    Bug-Reported-by:	Florian Schmaus <flo@geekplace.eu>
+    Bug-Reference-ID:
+    Bug-Reference-URL:	https://savannah.gnu.org/bugs/?67586
+
+    Bug-Description:
+
+    Comparing the value of a pointer returned from realloc/xrealloc to the
+    original pointer passed is technically undefined behavior, which matters
+    under some circumstances.
+
+--- a/builtins/read.def
++++ b/builtins/read.def
+@@ -788,8 +788,11 @@
+ 	  char *x;
+ 	  x = (char *)xrealloc (input_string, size += 128);
+ 
+-	  /* Only need to change unwind-protect if input_string changes */
++#if 0
++	  /* This is, in theory, undefined behavior, since input_string may
++	     have been freed. */
+ 	  if (x != input_string)
++#endif
+ 	    {
+ 	      input_string = x;
+ 	      remove_unwind_protect ();
+--- a/patchlevel.h
++++ b/patchlevel.h
+@@ -25,6 +25,6 @@
+    regexp `^#define[ 	]*PATCHLEVEL', since that's what support/mkversion.sh
+    looks for to find the patch level (for the sccs version string). */
+ 
+-#define PATCHLEVEL 12
++#define PATCHLEVEL 13
+ 
+ #endif /* _PATCHLEVEL_H_ */

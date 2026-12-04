@@ -1,0 +1,50 @@
+Subject: OFFICIAL upstream patch: GNU bash 5.3 patch 7 (bash53-007)
+
+This is an official patch from the bash maintainer, not a change of ours. Upstream:
+https://ftpmirror.gnu.org/gnu/bash/bash-5.3-patches/bash53-007
+SHA-256 c0976bbfffa1453c7cfdd62058f206a318568ff2d690f5d4fa048793fa3eb299, signed by Chet Ramey (bash53-007.sig, GNU keyring).
+Only its form differs: a -p1 unified diff here (src applies -p1), upstream's -p0 context
+diff there. Upstream's report:
+
+    Bug-Reported-by:	jdhedden@gmail.com
+    Bug-Reference-ID:	<689ac876.050a0220.334a3f.30fb@mx.google.com>
+    Bug-Reference-URL:	
+
+    Bug-Description:
+
+    No-fork command substitutions can perform redirections that act on the
+    enclosing command as well.
+
+--- a/subst.c
++++ b/subst.c
+@@ -206,6 +206,8 @@
+ extern int singlequote_translations;
+ extern int extended_quote;
+ 
++extern REDIRECT *exec_redirection_undo_list, *redirection_undo_list;
++
+ #if !defined (HAVE_WCSDUP) && defined (HANDLE_MULTIBYTE)
+ extern wchar_t *wcsdup (const wchar_t *);
+ #endif
+@@ -7000,6 +7002,11 @@
+       add_unwind_protect (uw_restore_pipestatus_array, psa);
+     }
+ #endif
++
++  unwind_protect_pointer (redirection_undo_list);
++  redirection_undo_list = NULL;
++  unwind_protect_pointer (exec_redirection_undo_list);
++  exec_redirection_undo_list = NULL;
+   
+   subst_assign_varlist = 0;
+ 
+--- a/patchlevel.h
++++ b/patchlevel.h
+@@ -25,6 +25,6 @@
+    regexp `^#define[ 	]*PATCHLEVEL', since that's what support/mkversion.sh
+    looks for to find the patch level (for the sccs version string). */
+ 
+-#define PATCHLEVEL 6
++#define PATCHLEVEL 7
+ 
+ #endif /* _PATCHLEVEL_H_ */
