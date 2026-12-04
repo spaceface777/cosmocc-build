@@ -9,8 +9,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 USES="gcc gmp mpfr mpc binutils"
 # compiled by the seed's clang, not this pipeline's LLVM: the gcc stage builds it right after the
-# libc, beside the LLVM chain (ci.sh)
-COMPILER=${COMPILER-}
+# libc, beside the LLVM chain (ci.sh). With BUILDER=boot, by the bootstrap's (LLVM_BUILDER, lib.sh),
+# as LLVM is: the seed's clang may generate code for another ABI than this libc's
+COMPILER=${COMPILER-${LLVM_BUILDER:-}}
 
 # Select the instrumented or the optimized build (IR PGO with the seed's clang, as tools/llvm.sh's):
 # - GCC_PGO_GENERATE=<dir>: instrumented, writing its counts to <dir> (pgo-gcc.sh, the training's

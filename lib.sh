@@ -328,7 +328,9 @@ seed_toolchain() {
   # headers, and its runtimes where it has them, in place of the release's
   if [ -n "${COMPILER:-}" ]; then
     cp -f "$COMPILER/bin/llvm" "$1/bin/llvm"
-    rm -rf "$1"/lib/clang/*/include
+    # its runtimes, never the seed's: those may be of another ABI than this libc's. A bootstrap
+    # has none, and builds its profile runtime (tool_setup)
+    rm -rf "$1"/lib/clang/*/include "$1"/lib/clang/*/lib
     cp -a "$COMPILER/lib/clang/." "$1/lib/clang/"
     if [ -d "$COMPILER/lib/clang-runtimes" ]; then
       rm -rf "$1/lib/clang-runtimes"
@@ -359,6 +361,49 @@ seed_toolchain() {
   fi
   seed_cpp_wrappers "$1"
   clang_intrinsics "$1"
+}
+
+# profile_rt <bin> <sysroot> <resource dir> <builddir> <arch>...: compiler-rt's profile runtime
+# (-fprofile-generate) for each cosmo target <arch>, built by <bin>/clang against <sysroot>'s C
+# library, into clang's <resource dir> (tools/llvm.sh, runtimes; tool_setup, for a bootstrap)
+profile_rt() {
+  local bin sysroot res build a f
+  bin=$1 sysroot=$2 res=$3 build=$4
+  shift 4
+  # The C library hides madvise() & co. without _GNU_SOURCE, which the runtime only sets itself
+  # (as _DEFAULT_SOURCE) under __linux__, which cosmo's normalize.inc undefines. The target and
+  # sysroot are in the flags too: CMake identifies the compiler with the flags alone, and only
+  # adds its own --target and --sysroot once it knows it's clang; a cosmo target without the
+  # sysroot has no normalize.inc, which it includes first, and CMake then gives up on clang
+  for a; do
+    f="--target=$a-unknown-linux-cosmo --sysroot=$sysroot"
+    rt "profile-$a" -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSROOT="$sysroot" \
+      -DCMAKE_C_COMPILER_TARGET=$a-unknown-linux-cosmo \
+      -DCMAKE_CXX_COMPILER_TARGET=$a-unknown-linux-cosmo -DCMAKE_C_FLAGS="$f -D_GNU_SOURCE" \
+      -DCMAKE_CXX_FLAGS="$f" -DCMAKE_ASM_FLAGS="$f" \
+      -DCOMPILER_RT_BUILD_PROFILE=ON -DCOMPILER_RT_INSTALL_PATH="$res"
+  done
+}
+
+# rt <name> <cmake args>...: build and install compiler-rt in <builddir>/rt-<name>, with nothing
+# but what the arguments turn on, and the tool job's flags (for the seed's compiler) left out
+rt() {
+  local d
+  d=$build/rt-$1
+  shift
+  rm -rf "$d"
+  env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS cmake -S "$SRC/llvm/compiler-rt" -B "$d" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$bin/clang" -DCMAKE_CXX_COMPILER="$bin/clang++" \
+    -DCMAKE_ASM_COMPILER="$bin/clang" -DCMAKE_AR="$bin/llvm-ar" -DCMAKE_NM="$bin/llvm-nm" \
+    -DCMAKE_RANLIB="$bin/llvm-ranlib" -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+    -DCMAKE_MAKE_PROGRAM="$(command -v make)" -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
+    -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON \
+    -DCOMPILER_RT_BUILD_BUILTINS=OFF -DCOMPILER_RT_BUILD_CRT=OFF \
+    -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF -DCOMPILER_RT_BUILD_GWP_ASAN=OFF \
+    -DCOMPILER_RT_BUILD_LIBFUZZER=OFF -DCOMPILER_RT_BUILD_MEMPROF=OFF \
+    -DCOMPILER_RT_BUILD_ORC=OFF -DCOMPILER_RT_BUILD_PROFILE=OFF \
+    -DCOMPILER_RT_BUILD_SANITIZERS=OFF -DCOMPILER_RT_BUILD_XRAY=OFF "$@"
+  env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS make -C "$d" install
 }
 
 # Keep typedefs from normalize.inc out of preprocessor-only configure probes.
@@ -646,10 +691,19 @@ seed_tools() {
 # tool_setup: what a tool job's build() starts from (job runs it first): the toolchain, its build
 # tools, and an empty deps directory
 tool_setup() {
+  local ts_res
   rm -rf "$D"
   mkdir -p "$D"
   seed_toolchain "$SEED"
   seed_tools "$SEED"
+  # a bootstrap compiler (tools/llvm.sh, LLVM_BOOT: a native program, without this libc) has no
+  # runtimes of its own: its profile runtime, for -fprofile-generate, against this libc. (Its
+  # LLVM sources are in the compiler's key)
+  if [ -n "${COMPILER:-}" ] && [ -z "${NOLIBC:-}" ] && ! [ -d "$COMPILER"/lib/clang/*/lib ]; then
+    (USES=llvm; src llvm)
+    ts_res=$SEED/lib/clang/$("$SEED/bin/clang" -dumpversion | cut -d. -f1)
+    profile_rt "$SEED/bin" "$SEED" "$ts_res" "$B" "$ARCH"
+  fi
   warm_toolchain "$SEED"
 }
 

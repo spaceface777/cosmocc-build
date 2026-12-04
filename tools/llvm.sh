@@ -109,23 +109,11 @@ BAREMETAL="thumbv8m.main_soft_nofp thumbv8m.main-unknown-none-eabi -mfloat-abi=s
 # into clang's resource directory under <prefix>, and the BAREMETAL builtins into
 # <prefix>/lib/clang-runtimes. The archives are code for the targets, not for this host.
 runtimes() {
-  local bin sysroot prefix build res a f y dir target flags t fpu
+  local bin sysroot prefix build res f y dir target flags t fpu
   bin=$1 sysroot=$2 prefix=$3 build=$4
   res=$prefix/lib/clang/$("$bin/clang" -dumpversion | cut -d. -f1)
 
-  # The C library hides madvise() & co. without _GNU_SOURCE, which the runtime only sets itself
-  # (as _DEFAULT_SOURCE) under __linux__, which cosmo's normalize.inc undefines. The target and
-  # sysroot are in the flags too: CMake identifies the compiler with the flags alone, and only
-  # adds its own --target and --sysroot once it knows it's clang; a cosmo target without the
-  # sysroot has no normalize.inc, which it includes first, and CMake then gives up on clang
-  for a in x86_64 aarch64; do
-    f="--target=$a-unknown-linux-cosmo --sysroot=$sysroot"
-    rt "profile-$a" -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSROOT="$sysroot" \
-      -DCMAKE_C_COMPILER_TARGET=$a-unknown-linux-cosmo \
-      -DCMAKE_CXX_COMPILER_TARGET=$a-unknown-linux-cosmo -DCMAKE_C_FLAGS="$f -D_GNU_SOURCE" \
-      -DCMAKE_CXX_FLAGS="$f" -DCMAKE_ASM_FLAGS="$f" \
-      -DCOMPILER_RT_BUILD_PROFILE=ON -DCOMPILER_RT_INSTALL_PATH="$res"
-  done
+  profile_rt "$bin" "$sysroot" "$res" "$build" x86_64 aarch64
 
   mkdir -p "$prefix/lib/clang-runtimes"
   y=$prefix/lib/clang-runtimes/multilib.yaml
@@ -146,27 +134,6 @@ runtimes() {
     fpu=$(echo "$f" | sed -n 's/.*\(-mfpu=[^ ]*\).*/\1/p')
     printf -- '- Dir: %s\n  Flags: [--target=%s, %s]\n' "$dir" "$target" "${fpu:--mfpu=none}" >>"$y"
   done
-}
-
-# rt <name> <cmake args>...: build and install compiler-rt in <builddir>/rt-<name>, with nothing
-# but what the arguments turn on, and the tool job's flags (for the seed's compiler) left out
-rt() {
-  local d
-  d=$build/rt-$1
-  shift
-  rm -rf "$d"
-  env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS cmake -S "$SRC/llvm/compiler-rt" -B "$d" \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$bin/clang" -DCMAKE_CXX_COMPILER="$bin/clang++" \
-    -DCMAKE_ASM_COMPILER="$bin/clang" -DCMAKE_AR="$bin/llvm-ar" -DCMAKE_NM="$bin/llvm-nm" \
-    -DCMAKE_RANLIB="$bin/llvm-ranlib" -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
-    -DCMAKE_MAKE_PROGRAM="$(command -v make)" -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
-    -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON \
-    -DCOMPILER_RT_BUILD_BUILTINS=OFF -DCOMPILER_RT_BUILD_CRT=OFF \
-    -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF -DCOMPILER_RT_BUILD_GWP_ASAN=OFF \
-    -DCOMPILER_RT_BUILD_LIBFUZZER=OFF -DCOMPILER_RT_BUILD_MEMPROF=OFF \
-    -DCOMPILER_RT_BUILD_ORC=OFF -DCOMPILER_RT_BUILD_PROFILE=OFF \
-    -DCOMPILER_RT_BUILD_SANITIZERS=OFF -DCOMPILER_RT_BUILD_XRAY=OFF "$@"
-  env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS make -C "$d" install
 }
 
 # llvm_config <cmake command>...: run it with LLVM's configuration, the packages' LLVM's and the

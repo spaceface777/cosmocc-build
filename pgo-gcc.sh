@@ -18,8 +18,8 @@
 # so configure runs what it builds.
 #
 # The profile's key: this script (the workload), its projects' sources, GCC's sources and recipe
-# (tools/gcc.sh, tools/gcc.inc) and the seed release, whose clang builds the instrumented GCC, but
-# not lib.sh, nor the libc's sources: as for LLVM's profile, a new cosmopolitan pin,
+# (tools/gcc.sh, tools/gcc.inc) and the seed release, whose clang builds the instrumented GCC (with
+# BUILDER=boot, the bootstrap's LLVM in its place, as for LLVM's profile), but not lib.sh, nor the libc's sources: as for LLVM's profile, a new cosmopolitan pin,
 # which changes the libc little, keeps the profile. Its weak input: the driver (dist/cosmocross.c)
 # and binutils, which the workload runs but which don't decide the code that GCC generates. Where
 # only they changed, a branch reuses the stored profile, and the default branch does where a
@@ -36,6 +36,8 @@ PROFILE_REV=1
 # key), so that only its processes write there. Nothing else may run in it while the workload does.
 COUNTS=/tmp/gcc-pgo-counts
 INSTR=$O/$ARCH/tools/gcc-$ARCH-instr
+# the driver's compiler (toolchain_gcc), the instrumented GCC's: with BUILDER=boot the bootstrap's
+COMPILER=${COMPILER-${LLVM_BUILDER:-}}
 PROFILE=$O/$ARCH/pgo/gcc
 
 # profdata <llvm-profdata argument>...: the seed release's llvm-profdata (pgo.sh's)
@@ -135,7 +137,8 @@ workload() {
 
 profile() {
   WEAK=$(USES=binutils KEY_NOLIB=1 key "$ROOT/dist/cosmocross.c")
-  KEY_NOLIB=1 job "$PROFILE" "$ROOT/tools/gcc.sh" "$ROOT/tools/gcc.inc"
+  KEY_NOLIB=1 job "$PROFILE" "$ROOT/tools/gcc.sh" "$ROOT/tools/gcc.inc" \
+    ${LLVM_BUILDER:+"$LLVM_BUILDER/.key"}
 }
 
 build() {

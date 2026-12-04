@@ -261,7 +261,7 @@ jobs:
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
 
   gccinstr_amd64:
-    needs: [plan, libc_amd64]
+    needs: [plan, libc_amd64, boot_amd64]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.gccinstr_amd64 != '[]' }}
     strategy:
       fail-fast: false
@@ -515,7 +515,7 @@ jobs:
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
 
   gccinstr_arm64:
-    needs: [plan, libc_arm64]
+    needs: [plan, libc_arm64, boot_arm64]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.gccinstr_arm64 != '[]' }}
     strategy:
       fail-fast: false

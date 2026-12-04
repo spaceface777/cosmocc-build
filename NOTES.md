@@ -144,7 +144,7 @@ A run by hand takes these inputs, as in `gh workflow run ci.yml -r main -f vouch
 | `no_vouch=1` | Require all inputs to match. On the default branch, also run the self-check. |
 | `force=llvm` | Rebuild LLVM with the same builder and compare. |
 | `force=selfcheck` | Build LLVM with itself and compare. The seed must have the same LLVM sources. |
-| `force=boot` | Build the alternate bootstrap with Debian's Clang 19. |
+| `force=boot` | Build LLVM with Debian's Clang 19, then build LLVM and GCC with that bootstrap instead of the seed. Use it when the libc's ABI changes. |
 
 CI builds the two native archives and the fat archive as a set. The fat archive is built on
 AArch64, which smoke-tests its AArch64 half, and the release job smoke-tests it on x86-64.

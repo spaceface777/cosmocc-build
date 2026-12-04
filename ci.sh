@@ -20,7 +20,8 @@
 #                                     profile's key> until prune deletes them (after CACHE_DAYS)
 #   <arch>/pgo/profile                their merged profile (pgo.sh profile), in job profile-amd64
 #   <arch>/tools/llvm-boot            with FORCE=boot, the bootstrap (tools/llvm.sh), in job
-#                                     boot-amd64: it builds llvm-instr and llvm instead of the seed
+#                                     boot-amd64: it builds llvm-instr, llvm and the GCCs instead
+#                                     of the seed
 #   <arch>/check/<check>              with FORCE=llvm or selfcheck, llvm built again and compared,
 #                                     in job check-amd64: [<check>]: not stored
 #   pkg/<flavor>-<amd64|arm64|fat>    package.sh --flavor <flavor> [--native]: each flavor (full,
@@ -309,11 +310,14 @@ inputs() {  # inputs pkg/<flavor>-<amd64|arm64|fat>: the outputs that the packag
 keys() {
   local a p t v
   PLAN=$O/plan
-  # the libc's GCC first
+  # the bootstraps first: the libc's GCC, and with BUILDER=boot the LLVM that builds LLVM and GCC
   for a in x86_64 aarch64; do
     for t in x86_64 aarch64; do
       O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/gcc-boot.sh" $t >/dev/null
     done
+    if [ "${BUILDER:-}" = boot ]; then
+      O=$PLAN KEY_ONLY=1 ARCH=$a LLVM_BOOT=1 sh "$ROOT/tools/llvm.sh" >/dev/null
+    fi
   done
   # each target's GCC profile, which both architectures' GCC jobs for it use
   for a in x86_64 aarch64; do
@@ -324,9 +328,6 @@ keys() {
   done
   for a in x86_64 aarch64; do
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/libc.sh" >/dev/null
-    if [ "${BUILDER:-}" = boot ]; then
-      O=$PLAN KEY_ONLY=1 ARCH=$a LLVM_BOOT=1 sh "$ROOT/tools/llvm.sh" >/dev/null
-    fi
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo.sh" instr >/dev/null
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/pgo.sh" profile >/dev/null
     # a part's key: its profile's own, as a build-cache version of its own that prune doesn't keep
@@ -664,15 +665,15 @@ plan() {
       want $a/tools/gcc-$t-boot .gccboot  # the host's compiler: nothing of this pipeline's
     done
     want $a/libc .libc $a/tools/gcc-x86_64-boot $a/tools/gcc-aarch64-boot
-    # GCC's training on this architecture, for its target, when the profile isn't stored
-    if ! stored $a/pgo/gcc; then
-      want $a/tools/gcc-$a-instr .gccinstr $a/libc
-      emit $a/pgo/gcc .gcctrain $a/libc $a/tools/gcc-$a-instr
-    fi
     boot=
     if [ "${BUILDER:-}" = boot ]; then
       boot=$a/tools/llvm-boot
       want $boot .boot  # the host's clang and libraries: nothing of this pipeline's
+    fi
+    # GCC's training on this architecture, for its target, when the profile isn't stored
+    if ! stored $a/pgo/gcc; then
+      want $a/tools/gcc-$a-instr .gccinstr $a/libc $boot
+      emit $a/pgo/gcc .gcctrain $a/libc $a/tools/gcc-$a-instr $boot
     fi
     # the training, when the profile's key isn't stored
     # (the parts that aren't stored yet, with the instrumented LLVM if any is missing)
@@ -697,7 +698,7 @@ plan() {
     for t in $TOOLS; do
       [ "$t" = llvm ] ||
         want $a/tools/$t .tool $a/libc $(for n in $(needs $t); do echo $a/tools/$n; done) \
-          $(gcc_profile $t)
+          $(gcc_profile $t) $(case $t in gcc-*) echo $boot ;; esac)
     done
     for c in $CHECKS; do
       emit $a/check/$c .check $a/libc $a/pgo/profile $a/tools/llvm $boot
@@ -801,16 +802,16 @@ build() {
       sh "$ROOT/tools/llvm.sh"
       ;;
     "$ARCH/tools/gcc-$ARCH-instr")
-      fetch "$ARCH/libc"
+      fetch "$ARCH/libc" $(boot)
       sh "$ROOT/pgo-gcc.sh" instr
       ;;
     "$ARCH"/pgo/gcc)
-      fetch "$ARCH/libc" "$ARCH/tools/gcc-$ARCH-instr"
+      fetch "$ARCH/libc" "$ARCH/tools/gcc-$ARCH-instr" $(boot)
       sh "$ROOT/pgo-gcc.sh" profile
       ;;
     "$ARCH"/tools/gcc-*)  # with the profiles, which each target's architecture trained
       t=${1##*/}
-      fetch "$ARCH/libc" $(gcc_profile "$t")
+      fetch "$ARCH/libc" $(gcc_profile "$t") $(boot)
       sh "$ROOT/tools/$t.sh"
       ;;
     "$ARCH"/tools/*)

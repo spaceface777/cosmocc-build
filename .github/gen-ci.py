@@ -63,8 +63,8 @@ CHAIN = [('gccboot', None, 'build', 300), ('libc', 'gccboot', 'build', 300),
          ('instr', 'boot', 'build', 300), ('train', 'instr', 'train', 300),
          ('profile', 'train', 'build', 300), ('llvm', 'profile', 'build', 360),
          ('tools', 'llvm', 'build', 300), ('check', 'llvm', 'check', 360),
-         # GCC: the seed's clang compiles it, beside LLVM, with the profiles that each target's
-         # own architecture trains (pgo-gcc.sh)
+         # GCC: the seed's clang (or the bootstrap's) compiles it, beside LLVM, with the profiles
+         # that each target's own architecture trains (pgo-gcc.sh)
          ('gccinstr', 'libc', 'build', 300), ('gcctrain', 'gccinstr', 'build', 300),
          ('gcc', 'gcctrain', 'build', 300),
          ('deps', 'libc', 'build', 120)]  # the tools' shared libraries: the same
@@ -74,8 +74,9 @@ ARCHS = ['amd64', 'arm64']
 WARM = ('libc', 'gccinstr', 'gcc', 'deps', 'instr', 'llvm', 'tools')
 # the stages that also need others than the one before them in CHAIN: the libc, which the
 # instrumented LLVM is built with (the bootstrap before it, which it may wait for, has no libc); the
-# deps job's libraries, which the tools and the training's tool parts link
-EXTRA_NEEDS = {'instr': ['libc'], 'tools': ['deps'], 'train': ['deps']}
+# deps job's libraries, which the tools and the training's tool parts link; and for the GCC jobs,
+# whose compiler is the bootstrap's LLVM with FORCE=boot (gcc after it through gcctrain)
+EXTRA_NEEDS = {'instr': ['libc'], 'tools': ['deps'], 'train': ['deps'], 'gccinstr': ['boot']}
 # and the other architecture's: its GCC profile, for its target
 CROSS_NEEDS = {'gcc': ['gcctrain']}
 OTHER = {'amd64': 'arm64', 'arm64': 'amd64'}
