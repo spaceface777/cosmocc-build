@@ -74,6 +74,15 @@ Use the same LLVM source path for training and the optimized build. Train each a
 separately. CI stores the training parts and merges them with `llvm-profdata`.
 Bump `PROFILE_REV` in `pgo.sh` to retrain with the same inputs.
 
+CI runs each training part in its own job (`pgo.sh list tools`, and `suite` for all the
+suite's parts). The parts are measured groups that each take 10 to 15 minutes on either
+architecture. `deps`, `python` and `git` are one tool job each. `TOOL_PARTS` must name each
+tool job once; the plan job checks this. The LLVM self-training has two parts with the
+same counts as one: `llvm-front` builds LLVM's IR and analysis libraries and clang's AST,
+and `llvm-back` builds only the libraries that `lldELF` needs in addition
+(`LLVM_TRAIN_AFTER`, `train_after` in `tools/llvm.sh`). `llvm-back` also generates the
+TableGen headers and precompiled headers that it needs, but it deletes their counts.
+
 GCC also has an IR profile from the seed's Clang. `pgo-gcc.sh` trains the GCC for each target
 on that target's own architecture: the instrumented GCC builds C and C++ projects through the
 GCC driver, so configure scripts can run their test programs. Both architectures' builds of

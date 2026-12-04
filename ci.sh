@@ -12,10 +12,10 @@
 #                                     tool-amd64: [<tool>]. The llvm job's LLVM, built by the seed
 #                                     release's, compiles every other tool
 #   <arch>/tools/llvm-instr           the instrumented LLVM (pgo.sh instr), in job instr-amd64
-#   <arch>/pgo/<part>                 one training workload's counts (tools-<n>, or a suite
-#                                     part), in jobs train-amd64: [<part>]: artifacts for the
-#                                     profile job, and stored as parts-<the profile's key> until
-#                                     prune deletes them (after CACHE_DAYS)
+#   <arch>/pgo/<part>                 the training's counts: a part of workload 1 (pgo.sh list
+#                                     tools), or suite, every suite part's, in jobs train-amd64:
+#                                     [<part>]: for the profile job, stored as parts-<the
+#                                     profile's key> until prune deletes them (after CACHE_DAYS)
 #   <arch>/pgo/profile                their merged profile (pgo.sh profile), in job profile-amd64
 #   <arch>/tools/llvm-boot            with FORCE=boot, the bootstrap (tools/llvm.sh), in job
 #                                     boot-amd64: it builds llvm-instr and llvm instead of the seed
@@ -606,6 +606,14 @@ plan() {
   local f checks a boot missing p t c all v g
   # the scripts' functions keep their variables to themselves (tests/lint-sh.py)
   python3 -I "$ROOT/tests/lint-sh.py" || { echo "ci.sh: declare these variables local" >&2; exit 1; }
+  # the training builds each tool job once (pgo.sh): all but llvm (in parts of its own), GCC's
+  # (which the seed's clang builds) and pkgconf (which python and git NEED, and build first)
+  if [ "$(sh "$ROOT/pgo.sh" list jobs | tr ' ' '\n' | sort)" != \
+      "$(for t in $TOOLS; do case $t in llvm|gcc-*|pkgconf) ;; *) echo "$t" ;; esac; done | sort)" ]
+  then
+    echo "ci.sh: pgo.sh's TOOL_PARTS must have each tool job of TOOLS once" >&2
+    exit 1
+  fi
   if [ -n "${VOUCH:-}" ] && [ -z "${VOUCH_MESSAGE:-}" ]; then
     echo "ci.sh: VOUCH needs VOUCH_MESSAGE, why the reused build still fits, which the release" \
       "notes show: git push -o ci.variable=\"VOUCH=$VOUCH\" -o ci.variable=\"VOUCH_MESSAGE=...\"" >&2
@@ -666,7 +674,7 @@ plan() {
       fi
       for p in $missing; do
         t=
-        case $p in */tools-*) t=$a/tools/deps ;; esac  # which they link (train)
+        case ${p##*/} in deps|llvm-*|suite) ;; *) t=$a/tools/deps ;; esac  # which they link (train)
         emit $p .train $a/libc $a/tools/llvm-instr $t
       done
       emit $a/pgo/profile .profile $missing $boot
@@ -788,14 +796,12 @@ build() {
       fetch "$ARCH/libc" $(for n in $(needs "${1##*/}"); do echo "$ARCH/tools/$n"; done)
       sh "$ROOT/tools/${1##*/}.sh"
       ;;
-    "$ARCH"/pgo/profile)  # the parts: this pipeline's training jobs' artifacts, else stored
+    "$ARCH"/pgo/profile)  # the parts that the training jobs stored
       fetch $(boot)
+      mkdir -p "$O/$ARCH/pgo/parts"
       for p in $(parts "$ARCH"); do
-        if [ ! -f "$O/$ARCH/pgo/parts/${p##*/}.profdata.xz" ]; then
-          fetch "$p"
-          mkdir -p "$O/$ARCH/pgo/parts"
-          cp "$O/$p/${p##*/}.profdata.xz" "$O/$ARCH/pgo/parts/"
-        fi
+        fetch "$p"
+        cp "$O/$p"/*.profdata.xz "$O/$ARCH/pgo/parts/"
       done
       sh "$ROOT/pgo.sh" profile
       ;;
@@ -1232,33 +1238,16 @@ prune() {
 
 # --- training and checks -----------------------------------------------------------------------
 
-PGO_TOOL_JOBS=4  # workload 1's tool jobs, split round robin (in $TOOLS' longest-first order)
-
-pgo_tools() {  # pgo_tools <n>: the tool jobs of the workload-1 job tools-<n>
-  local i t
-  i=0
-  for t in $(sh "$ROOT/pgo.sh" list tools); do
-    [ $((i % PGO_TOOL_JOBS + 1)) -ne "$1" ] || echo "$t"
-    i=$((i + 1))
-  done
-}
-
-# parts <arch>: the training's parts, as outputs: workload 1's tool jobs, then the suite's parts
+# parts <arch>: the training's jobs, as outputs: each part of workload 1 (pgo.sh list tools), and
+# the suite's parts in one, suite, as they share its setup: the toolchain, the suite's checkout
 parts() (
-  echo "$1/pgo/deps"  # the deps job's libraries, which the tools parts link (pgo.sh, tools)
-  i=0
-  while [ $i -lt $PGO_TOOL_JOBS ]; do
-    i=$((i + 1))
-    echo "$1/pgo/tools-$i"
-  done
-  echo "$1/pgo/llvm"  # part of the llvm job, for the profile (pgo.sh, LLVM_TRAIN_TARGETS)
-  for p in $(sh "$ROOT/pgo.sh" list parts); do
+  for p in $(sh "$ROOT/pgo.sh" list tools) suite; do
     echo "$1/pgo/$p"
   done
 )
 
-# train <arch>/pgo/<part>: its counts are an artifact for the profile job, and stored for a later
-# pipeline's, should this one's fail before it
+# train <arch>/pgo/<part>: its counts, one file for each of pgo.sh's parts that it ran, stored for
+# the profile job
 train() {
   local p
   keys
@@ -1267,17 +1256,17 @@ train() {
   fetch "$ARCH/libc" "$ARCH/tools/llvm-instr"
   p=${1##*/}
   case $p in
-    deps) sh "$ROOT/pgo.sh" tools deps deps ;;
-    tools-*)
-      fetch "$ARCH/tools/deps"  # which they link
-      sh "$ROOT/pgo.sh" tools "$p" $(pgo_tools "${p#tools-}")
-      ;;
-    llvm) sh "$ROOT/pgo.sh" tools llvm llvm ;;
-    *) sh "$ROOT/pgo.sh" suite "$p" ;;
+    deps|llvm-*|suite) ;;
+    *) fetch "$ARCH/tools/deps" ;;  # which they link
+  esac
+  rm -rf "${O:?}/$ARCH/pgo/parts"
+  case $p in
+    suite) sh "$ROOT/pgo.sh" suite $(sh "$ROOT/pgo.sh" list parts) ;;
+    *) sh "$ROOT/pgo.sh" tools "$p" ;;
   esac
   rm -rf "${O:?}/$1"
   mkdir -p "$O/$1"
-  cp "$O/$ARCH/pgo/parts/$p.profdata.xz" "$O/$1/"
+  cp "$O/$ARCH/pgo/parts/"*.profdata.xz "$O/$1/"
   store "$1"
 }
 

@@ -4,20 +4,19 @@
 #
 #   pgo.sh instr                the instrumented LLVM: $O/$ARCH/tools/llvm-instr (tools/llvm.sh
 #                               with LLVM_PGO_GENERATE)
-#   pgo.sh tools <part> <tool>...  workload 1: the instrumented LLVM builds those tool jobs from
-#                               scratch, as their compiler, linker and binutils (COMPILER),
-#                               linking the deps job's output ($O/$ARCH/tools/deps), which the
-#                               part deps (the tool deps) builds itself, for its counts;
-#                               the tool llvm: LLVM_TRAIN_TARGETS of the llvm job
+#   pgo.sh tools <part>...      workload 1: those parts (TOOL_PARTS, deps, and LLVM's two): the
+#                               instrumented LLVM builds their tool jobs from scratch, as their
+#                               compiler, linker and binutils (COMPILER), linking the deps job's
+#                               output ($O/$ARCH/tools/deps), which the part deps (the tool deps)
+#                               builds itself, for its counts
 #   pgo.sh suite <part>...      workload 2: those parts of the quercus training suite (its
 #                               train.sh), with the instrumented LLVM in the seed toolchain
 #   pgo.sh profile              every part merged into the profile, the output
 #                               $O/$ARCH/pgo/profile (llvm.profdata)
-#   pgo.sh list tools|parts     the tool jobs of workload 1, or the suite parts of workload 2
-#   pgo.sh train                all of the above (workload 1: the part "deps", every other tool
-#                               job but llvm, as the part "tools", and the part "llvm"; workload
-#                               2: every suite part),
-#                               then tools/llvm.sh
+#   pgo.sh list tools|parts|jobs  the parts of workload 1, or of workload 2 (the suite's), or
+#                               the tool jobs that workload 1's parts build (but their NEEDS)
+#   pgo.sh train                all of the above (every part of both workloads), then
+#                               tools/llvm.sh
 #
 # Each workload's counts become one part, $O/$ARCH/pgo/parts/<part>.profdata.xz, with the suite's
 # weights applied; the profile sums the parts. The suite is $PGO_SUITE, a checkout with its
@@ -38,14 +37,22 @@ PROFILE_REV=1
 SUITE_URL=https://gitlab.tue.nl/20223853/quercus-train-suite.git
 SUITE_COMMIT=cdaafebfebcedeadfdcb909cdc2f826f13128294
 SUITE_PARTS="sim simlto world simnolto pico picolto pgo"
-# The tool jobs of workload 1: all but llvm, which is too slow instrumented to build whole
-PGO_TOOLS="cmake git python coreutils bsdtar ccache findutils bash diffutils grep sed patch gzip
-  gawk file xz make ninja dash"
-# Workload 1's part llvm: these targets of the llvm job, with its recipe (tools/llvm.sh,
-# LLVM_TRAIN), so that the profile also covers what rebuilding LLVM itself takes: LLVM's and
-# clang's C++, their precompiled headers, and with the TableGen programs that they need first,
-# ThinLTO links by lld. (About a quarter of the llvm job's compiles.)
-LLVM_TRAIN_TARGETS="LLVMSupport LLVMCore LLVMAnalysis clangAST lldELF"
+# Workload 1's parts but deps and LLVM's, as <part>:<tool>,...: every tool job but llvm, which is
+# too slow instrumented to build whole, grouped so that each part takes about as long as one of
+# LLVM's on either architecture (CI runs each part in a job of its own): the interpreter (with
+# pkgconf, which it NEEDS), git (the same), the build tools and archivers, and the POSIX userland.
+# A part builds a tool's NEEDS first, once in the part, so python's and git's both train pkgconf.
+TOOL_PARTS="python:python git:git build:cmake,ninja,make,ccache,bsdtar,xz,gzip
+  posix:coreutils,findutils,grep,sed,gawk,diffutils,patch,bash,dash,file"
+# Workload 1's parts llvm-front and llvm-back: these targets of the llvm job, with its recipe
+# (tools/llvm.sh, LLVM_TRAIN), so that the profile also covers what rebuilding LLVM itself takes:
+# LLVM's and clang's C++, their precompiled headers, and with the TableGen programs that they need
+# first, ThinLTO links by lld. (About a quarter of the llvm job's compiles.) llvm-front is LLVM's
+# IR and analyses and clang's AST (and the TableGen programs); llvm-back is what lld's ELF linker
+# needs beyond them: the three targets' code generators, LTO and lld, each library's objects alone
+# (LLVM_TRAIN_AFTER). The two take about as long, and together build what the targets build.
+LLVM_FRONT="LLVMSupport LLVMCore LLVMAnalysis clangAST"
+LLVM_BACK="lldELF"
 
 # The instrumented LLVM writes its counts here. The directory is in the binary (and so in its
 # key), so that only LLVM's processes write there, not, say, Python's instrumented interpreter
@@ -100,52 +107,86 @@ instr() {
   LLVM_PGO_GENERATE=$COUNTS sh "$ROOT/tools/llvm.sh"
 }
 
+# part_tools <part>: the tool jobs that workload 1's part <part> builds: deps's and LLVM's parts
+# are one each, of their own name
+part_tools() {
+  local g
+  case $1 in
+    deps|llvm-front|llvm-back) echo "$1"; return ;;
+  esac
+  for g in $TOOL_PARTS; do
+    if [ "${g%%:*}" = "$1" ]; then
+      echo "${g#*:}" | tr , ' '
+    fi
+  done
+}
+
 tools() {
   local name raw f t n built
-  name=$1
-  shift
   [ -x "$INSTR/bin/llvm" ] || { echo "pgo.sh: no instrumented LLVM in $INSTR" >&2; exit 1; }
-  raw=$O/$ARCH/pgo/raw/$name
-  rm -rf "$raw"
-  mkdir -p "$raw/tools"
-  echo 1 >"$raw/tools/weight"
-  # the deps job's libraries, which the tool jobs link: the part deps compiles them, once, and the
-  # other parts link the deps job's output (CI fetches it), as the tool jobs do
-  case $name in
-    llvm | deps) ;;
-    *) [ -f "$O/$ARCH/tools/deps/.key" ] ||
-         { echo "pgo.sh: $name links the deps job's output, and $O/$ARCH/tools/deps has none" >&2
-           exit 1; } ;;
-  esac
-  built=
-  for t; do
-    counts_clear
-    # the other tools that it NEEDS (python: pkgconf), which this part builds first unless an
-    # earlier tool of the part needed them too, as it builds deps for all: their counts count
-    # with the tool's
-    if [ "$t" != llvm ]; then
-      for n in $(sed -n 's/^NEEDS="\(.*\)".*/\1/p' "$ROOT/tools/$t.sh"); do
-        case " deps llvm $built " in *" $n "*) continue ;; esac
-        rm -f "$O/$ARCH/tools/$n/.key"
-        COMPILER=$INSTR sh "$ROOT/tools/$n.sh"
-        built="$built $n"
-      done
+  for name; do
+    if [ -z "$(part_tools "$name")" ]; then
+      echo "pgo.sh: workload 1 has no part '$name' ($(list_tools))" >&2
+      exit 1
     fi
-    # every tool is built from scratch: its output's key covers the instrumented LLVM, but not
-    # this training
-    if [ "$t" = llvm ]; then  # LLVM_TRAIN_TARGETS, not the whole llvm job
-      rm -f "$O/$ARCH/tools/llvm-train/.key"
-      COMPILER=$INSTR LLVM_TRAIN=$LLVM_TRAIN_TARGETS sh "$ROOT/tools/llvm.sh"
-    else
-      rm -f "$O/$ARCH/tools/$t/.key"
-      COMPILER=$INSTR sh "$ROOT/tools/$t.sh"
-    fi
-    for f in "$COUNTS"/*.profraw; do
-      [ -f "$f" ] || { echo "pgo.sh: building $t wrote no counts to $COUNTS" >&2; exit 1; }
-      mv "$f" "$raw/tools/$t-${f##*/}"
-    done
   done
-  part "$name" "$raw"
+  for name; do
+    raw=$O/$ARCH/pgo/raw/$name
+    rm -rf "$raw"
+    mkdir -p "$raw/tools"
+    echo 1 >"$raw/tools/weight"
+    # the deps job's libraries, which the tool jobs link: the part deps compiles them, once, and
+    # the other parts link the deps job's output (CI fetches it), as the tool jobs do
+    case $name in
+      llvm-* | deps) ;;
+      *) [ -f "$O/$ARCH/tools/deps/.key" ] ||
+           { echo "pgo.sh: $name links the deps job's output, and $O/$ARCH/tools/deps has none" >&2
+             exit 1; } ;;
+    esac
+    built=
+    for t in $(part_tools "$name"); do
+      counts_clear
+      # the other tools that it NEEDS (python: pkgconf), which this part builds first unless an
+      # earlier tool of the part needed them too, as it builds deps for all: their counts count
+      # with the tool's
+      case $t in
+        llvm-*) ;;
+        *)
+          for n in $(sed -n 's/^NEEDS="\(.*\)".*/\1/p' "$ROOT/tools/$t.sh"); do
+            case " deps llvm $built " in *" $n "*) continue ;; esac
+            rm -f "$O/$ARCH/tools/$n/.key"
+            COMPILER=$INSTR sh "$ROOT/tools/$n.sh"
+            built="$built $n"
+          done
+          ;;
+      esac
+      # every tool is built from scratch: its output's key covers the instrumented LLVM, but not
+      # this training
+      case $t in
+        llvm-*) rm -f "$O/$ARCH/tools/llvm-train/.key" ;;
+        *) rm -f "$O/$ARCH/tools/$t/.key" ;;
+      esac
+      case $t in
+        llvm-front) COMPILER=$INSTR LLVM_TRAIN=$LLVM_FRONT sh "$ROOT/tools/llvm.sh" ;;
+        llvm-back)
+          COMPILER=$INSTR LLVM_TRAIN=$LLVM_BACK LLVM_TRAIN_AFTER=$LLVM_FRONT \
+            sh "$ROOT/tools/llvm.sh"
+          ;;
+        *) COMPILER=$INSTR sh "$ROOT/tools/$t.sh" ;;
+      esac
+      for f in "$COUNTS"/*.profraw; do
+        [ -f "$f" ] || { echo "pgo.sh: building $t wrote no counts to $COUNTS" >&2; exit 1; }
+        mv "$f" "$raw/tools/$t-${f##*/}"
+      done
+    done
+    part "$name" "$raw"
+  done
+}
+
+# list_tools: workload 1's parts, deps first: the others link its output
+list_tools() {
+  local g
+  echo deps $(for g in $TOOL_PARTS; do echo "${g%%:*}"; done) llvm-front llvm-back
 }
 
 suite() {
@@ -208,16 +249,14 @@ build() {
 train() {
   sh "$ROOT/libc.sh"
   instr
-  tools deps deps
-  tools tools $PGO_TOOLS
-  tools llvm llvm
+  tools $(list_tools)
   suite $SUITE_PARTS
   profile
   sh "$ROOT/tools/llvm.sh"
 }
 
 usage() {
-  echo "usage: $0 instr | tools <part> <tool>... | suite <part>... | profile | list tools|parts |" \
+  echo "usage: $0 instr | tools <part>... | suite <part>... | profile | list tools|parts |" \
     "train" >&2
   exit 2
 }
@@ -228,11 +267,12 @@ case $cmd in
   instr|profile|train) "$cmd" ;;
   list)
     case ${1:-} in
-      tools) echo $PGO_TOOLS ;;
+      tools) list_tools ;;
       parts) echo $SUITE_PARTS ;;
+      jobs) for t in $(list_tools); do part_tools "$t"; done | grep -v '^llvm-' ;;
       *) usage ;;
     esac ;;
-  tools) [ $# -ge 2 ] || usage; tools "$@" ;;
+  tools) [ $# -ge 1 ] || usage; tools "$@" ;;
   suite) [ $# -ge 1 ] || usage; suite "$@" ;;
   *) usage ;;
 esac
