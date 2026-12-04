@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       vouch:
-        description: "reuse a stored llvm and/or profile whose weak inputs changed: llvm, profile or llvm,profile"
+        description: "reuse a stored llvm or profile whose weak inputs changed: llvm, profile (LLVM's), gcc (GCC's), or a list such as llvm,profile"
         default: ""
       vouch_message:
         description: "why the reused build still fits, for the release notes (with vouch)"
@@ -53,7 +53,8 @@ jobs:
 
 BOOT = 'clang-19 lld-19 libstdc++-14-dev zlib1g-dev libzstd-dev'
 # (stage, the stage it follows in the chain, ci.sh command, timeout in minutes)
-CHAIN = [('libc', None, 'build', 300), ('boot', 'libc', 'build', 300),
+# (the bootstrap: the host's clang and libraries, nothing of the pipeline's)
+CHAIN = [('libc', None, 'build', 300), ('boot', None, 'build', 300),
          ('instr', 'boot', 'build', 300), ('train', 'instr', 'train', 300),
          ('profile', 'train', 'build', 300), ('llvm', 'profile', 'build', 360),
          ('tools', 'llvm', 'build', 300), ('check', 'llvm', 'check', 360),
@@ -66,8 +67,9 @@ ARCHS = ['amd64', 'arm64']
 # the stages whose jobs keep warm caches (ci.sh warm-put): their compiles' ccache and ThinLTO cache.
 # Not the training's, whose every compile and link must run the instrumented compiler
 WARM = ('libc', 'gccinstr', 'gcc', 'deps', 'instr', 'llvm', 'tools')
-# the stages that also need others than the one before them in CHAIN: the deps job's libraries
-EXTRA_NEEDS = {'tools': ['deps']}
+# the stages that also need others than the one before them in CHAIN: the deps job's libraries,
+# which the tools and the training's tool parts link
+EXTRA_NEEDS = {'tools': ['deps'], 'train': ['deps']}
 # and the other architecture's: its GCC profile, for its target
 CROSS_NEEDS = {'gcc': ['gcctrain']}
 OTHER = {'amd64': 'arm64', 'arm64': 'amd64'}
@@ -85,14 +87,14 @@ for a in ARCHS:
         needs += [f'{n}_{OTHER[a]}' for n in CROSS_NEEDS.get(s, [])]
         jobs.append((f'{s}_{a}', needs, cmd, t, env))
 # each runner's packages: its tools and GCCs (gcc_<arch>, beside the LLVM chain), and the other's
-# libc; the fat ones, everything. A matrix of the flavors (full, gcc, clang), one runner each
+# libc; the fat ones, everything. A matrix of the flavors (full, gcc, clang), one runner each. The
+# checks run beside them: only the release waits for them
 for a in ARCHS:
-    jobs.append((f'package_{a}', [f'tools_{a}', f'gcc_{a}', f'check_{a}', f'libc_{OTHER[a]}'],
-                 'package', 120, []))
-jobs.append(('package_fat', [f'{s}_{a}' for a in ARCHS for s in ('tools', 'gcc', 'check')],
-             'package', 120, []))
-jobs.append(('release', ['package_amd64', 'package_arm64', 'package_fat'], 'release', 120,
-             ['PUBLISH: ${{ matrix.publish }}']))
+    jobs.append((f'package_{a}', [f'tools_{a}', f'gcc_{a}', f'libc_{OTHER[a]}'], 'package', 120, []))
+jobs.append(('package_fat', [f'{s}_{a}' for a in ARCHS for s in ('tools', 'gcc')], 'package', 120,
+             []))
+jobs.append(('release', ['package_amd64', 'package_arm64', 'package_fat']
+             + [f'check_{a}' for a in ARCHS], 'release', 120, ['PUBLISH: ${{ matrix.publish }}']))
 jobs.append(('prune', ['release'], 'prune', 30, []))
 
 out = [HEAD, '''  plan:
