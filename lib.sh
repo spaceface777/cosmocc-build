@@ -11,7 +11,6 @@ O=${O:-$ROOT/o}
 DL=$O/dl
 SRC=$O/src
 B=$O/$ARCH/build
-BOOT=$SRC/cosmocc  # cosmocc 4.0.2 (fat APE, runs anywhere): its GCC 14 builds the libc
 LIBC=$O/$ARCH/libc  # the libc job's output: this pipeline's libc, headers and cosmo tools
 SEED=$B/seed       # the tool jobs' compiler: the pinned seed release with $LIBC (seed_toolchain)
 LTO="-flto=thin"   # tool objects are linked with ThinLTO
@@ -459,9 +458,10 @@ cmake_() {
 
 # --- cosmopolitan libc ------------------------------------------------------------------------
 
-# cosmo <toolchain> <make target>...: run cosmopolitan's own build with <toolchain>'s compiler.
-# V=0 prints one line per build step (full output on failure). Its make would import CFLAGS & co.
-# from the environment, overriding cosmo's per-file flags.
+# cosmo <toolchain> <make target>...: run cosmopolitan's own build with <toolchain>'s compiler and
+# the build helpers in its bin/ (the Makefile's $(COSMOCC)/bin: zipobj, ar.ape, ...), with
+# $COSMO_MAKE, a seed release's make. V=0 prints one line per build step (full output on failure).
+# Its make would import CFLAGS & co. from the environment, overriding cosmo's per-file flags.
 cosmo() {
   local cosmo_tc cosmo_w cosmo_f cosmo_h
   cosmo_tc=$1
@@ -495,8 +495,8 @@ cosmo() {
     warm_compiler gcc "$(cat "$cosmo_w/id")"
     cosmo_tc=$cosmo_w
   fi
-  env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS V=0 "$BOOT/bin/make" -C "$SRC/cosmopolitan" \
-    COSMOCC="$BOOT" TOOLCHAIN="$cosmo_tc/bin/$ARCH-linux-cosmo-" CONFIG_TARGET_ARCH= CCFLAGS="-Wno-error $GZFLAGS" "$@"
+  env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS V=0 "${COSMO_MAKE:?}" -C "$SRC/cosmopolitan" \
+    COSMOCC="$cosmo_tc" TOOLCHAIN="$cosmo_tc/bin/$ARCH-linux-cosmo-" CONFIG_TARGET_ARCH= CCFLAGS="-Wno-error $GZFLAGS" "$@"
 }
 
 # libc_src: fresh cosmopolitan sources, with current time zone data
@@ -508,7 +508,8 @@ libc_src() {
 
 # tz_zoneinfo: cosmopolitan's zone files, which programs embed as /zip/usr/share/zoneinfo, are a
 # subset of the IANA data. Compile the pinned tzdata with its own release's zic, built by
-# the bootstrap compiler, install every zone and link, and list them all for cosmo's build
+# the host's cc (the Debian gcc that the jobs which run this install: zic only runs here),
+# install every zone and link, and list them all for cosmo's build
 # (cosmopolitan change 0021): third_party/tz/zoneinfo.mk embeds them, and zoneinfo.inc yoinks
 # them into every program that uses localtime().
 tz_zoneinfo() {
@@ -518,8 +519,7 @@ tz_zoneinfo() {
   mkdir -p "$B/tz/out"
   cp -R "$SRC/tzcode/." "$SRC/tzdata/." "$B/tz/"
   # cosmo has mempcpy(), which tzcode would otherwise define itself
-  make -C "$B/tz" CC="$BOOT/bin/$ARCH-unknown-cosmo-cc" CFLAGS="-Os -DHAVE_MEMPCPY=1" \
-    CPPFLAGS= LDFLAGS= zic
+  make -C "$B/tz" CC=cc CFLAGS=-O2 CPPFLAGS= LDFLAGS= zic
   (cd "$B/tz" && ./zic -b slim -d out africa antarctica asia australasia europe northamerica \
     southamerica etcetera backward factory)
 

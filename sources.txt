@@ -5,13 +5,13 @@
 
 # seed: a native package of an earlier release of ours, whose LLVM builds LLVM and whose layout
 # every tool job's toolchain has (its version is the release that ci.sh prune always keeps; both
-# lines name the same release). Bump the seed when LLVM or its bootstrap libc needs to change.
+# lines name the same release). Its make and build helpers (zipobj, ...) start the libc's build
+# (libc.sh). Bump the seed when LLVM or its bootstrap libc needs to change.
 seed-x86_64  https://github.com/spaceface777/cosmocc-build/releases/download/2026.12.01-40/cosmocc-amd64.tar.xz c1f368be2e1c8c7a5bd52ff7da6b452a6a0298a184d4450dd6de88894023d6af
 seed-aarch64 https://github.com/spaceface777/cosmocc-build/releases/download/2026.12.01-40/cosmocc-arm64.tar.xz a6c5ef8a6d667b6b938c2367773e510701a900863024f8d8aa6473c28f6852b8
 
-# libc: cosmocc 4.0.2's GCC builds it
-cosmocc      https://github.com/jart/cosmopolitan/releases/download/4.0.2/cosmocc-4.0.2.zip                            85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44
-cosmopolitan https://github.com/spaceface777/cosmopolitan/archive/ddebcbbbadacddabeafafce739bbccedd2d6df5c.tar.gz      924e41f983502dab1653f0202ce467a5bd85cb7d099d110953ec61ab0add70c0
+# libc: the bootstrap GCC (gcc-boot.sh) builds it, with the seed's make and build helpers
+cosmopolitan https://github.com/spaceface777/cosmopolitan/archive/eecccafabbccdfaecffe80fc293ab711dc085d27.tar.gz      53a7d5d76d84ed29593f24146a8f06eb8da9e99cc81fda1787eeb49cac856d31
 tzcode       https://data.iana.org/time-zones/releases/tzcode2026f.tar.gz                                              5a18da01393679ef2559214dc687563f7f3d05691f6f58b7fbc0166f3e796cd6
 tzdata       https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz                                              01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d
 

@@ -8,6 +8,8 @@
 #
 # Outputs are named by their path under o/, and their jobs by jobname (arch x86_64 or aarch64,
 # jobs for amd64 or arm64):
+#   <arch>/tools/gcc-<target>-boot    the bootstrap GCC for <target> (gcc-boot.sh), which
+#                                     compiles the libc, in job gccboot-amd64: [<target>]
 #   <arch>/libc, <arch>/tools/<tool>  libc.sh and tools/<tool>.sh, in jobs libc-amd64 and
 #                                     tool-amd64: [<tool>]. The llvm job's LLVM, built by the seed
 #                                     release's, compiles every other tool
@@ -242,6 +244,7 @@ jobname() {
   case $1 in
     */libc) echo "libc-$a" ;;
     */tools/llvm-boot) echo "boot-$a" ;;
+    */tools/gcc-*-boot) echo "gccboot-$a: [$(echo "${1##*/}" | sed 's/^gcc-//; s/-boot$//')]" ;;
     */tools/llvm-instr) echo "instr-$a" ;;
     */tools/gcc-*-instr) echo "gccinstr-$a" ;;
     */pgo/gcc) echo "gcctrain-$a" ;;
@@ -306,6 +309,12 @@ inputs() {  # inputs pkg/<flavor>-<amd64|arm64|fat>: the outputs that the packag
 keys() {
   local a p t v
   PLAN=$O/plan
+  # the libc's GCC first
+  for a in x86_64 aarch64; do
+    for t in x86_64 aarch64; do
+      O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/gcc-boot.sh" $t >/dev/null
+    done
+  done
   # each target's GCC profile, which both architectures' GCC jobs for it use
   for a in x86_64 aarch64; do
     O=$PLAN KEY_ONLY=1 ARCH=$a sh "$ROOT/libc.sh" >/dev/null
@@ -585,7 +594,7 @@ stage() {
   esac
 }
 
-STAGES="libc gccinstr gcctrain gcc deps boot instr train profile llvm tools check"  # each architecture's, in this order
+STAGES="gccboot libc gccinstr gcctrain gcc deps boot instr train profile llvm tools check"  # each architecture's, in this order
 
 # emit <output> <template> <output>...: add <output>'s job to its stage. The outputs after
 # <template> are the ones it needs, which come from the stages before its own (ci.yml)
@@ -651,7 +660,10 @@ plan() {
   JOBS=
   checks=
   for a in x86_64 aarch64; do
-    want $a/libc .libc
+    for t in x86_64 aarch64; do
+      want $a/tools/gcc-$t-boot .gccboot  # the host's compiler: nothing of this pipeline's
+    done
+    want $a/libc .libc $a/tools/gcc-x86_64-boot $a/tools/gcc-aarch64-boot
     # GCC's training on this architecture, for its target, when the profile isn't stored
     if ! stored $a/pgo/gcc; then
       want $a/tools/gcc-$a-instr .gccinstr $a/libc
@@ -764,12 +776,19 @@ build() {
   local t p
   keys
   case $1 in
-    */tools/llvm-boot|*/pgo/profile) ;;  # Debian's clang, and no compiles
+    */tools/llvm-boot|*/tools/gcc-*-boot|*/pgo/profile) ;;  # the host's compiler, and no compiles
     */pgo/gcc) ;;  # the training must run its every compile
     *) warm_get "$1" ;;
   esac
   case $1 in
-    "$ARCH"/libc) sh "$ROOT/libc.sh" ;;
+    "$ARCH"/tools/gcc-*-boot)
+      t=${1##*/gcc-}
+      sh "$ROOT/gcc-boot.sh" "${t%-boot}"
+      ;;
+    "$ARCH"/libc)
+      fetch "$ARCH/tools/gcc-x86_64-boot" "$ARCH/tools/gcc-aarch64-boot"
+      sh "$ROOT/libc.sh"
+      ;;
     "$ARCH"/tools/llvm-boot)
       LLVM_BOOT=1 sh "$ROOT/tools/llvm.sh"
       ;;
@@ -1018,8 +1037,7 @@ release() {
 # packages hold, beside them, as the GPL asks (GPLv2's "from the same place"), however long
 # upstream keeps it. Only the files that it lacks are downloaded and uploaded, so a release
 # transfers only the sources of new pins. Never pruned: older releases point to it too. Not the
-# compilers that build the packages, which are programs, not sources: the seed (a release of ours)
-# and cosmocc (upstream's cosmocc 4.0.2, whose programs the packages don't contain).
+# compilers that build the packages, which are programs, not sources: the seed (a release of ours).
 MIRROR=sources
 mirror_name() {  # mirror_name <source> <url>: its file in the mirror: the URL's, with the name
   set -- "$1" "${2##*/}"
@@ -1045,7 +1063,7 @@ gives these files and their SHA-256, and whose patches/ and scripts build them i
   up=$(jq -r '.upload_url' "$O/mirror.json" | sed 's/{.*//')
   pages "$GH/repos/$REPO/releases/$(jq -r .id "$O/mirror.json")/assets?per_page=100" |
     jq -r '.[] | "\(.name) \(.digest // "")"' >"$O/mirror.have"
-  grep -v -e '^#' -e '^seed-' -e '^cosmocc ' -e '^ *$' "$ROOT/sources.txt" | while read -r n u s; do
+  grep -v -e '^#' -e '^seed-' -e '^ *$' "$ROOT/sources.txt" | while read -r n u s; do
     f=$(mirror_name "$n" "$u")
     have=$(sed -n "s|^$f ||p" "$O/mirror.have")
     if [ -n "$have" ]; then

@@ -162,17 +162,20 @@ For an offline install, supply it with `--bsdtar FILE`.
 ## Build from source
 
 Use a Debian or Ubuntu host for each architecture. Install `ca-certificates curl xz-utils
-bzip2 unzip patch m4 make perl cmake python3 meson ninja-build`.
+bzip2 unzip patch m4 make perl cmake python3 meson ninja-build g++`.
 Run these commands from the repository root:
 
 ```sh
+./gcc-boot.sh x86_64
+./gcc-boot.sh aarch64
 ./libc.sh
 ./pgo.sh train
 ./tools/NAME.sh
 ./package.sh --flavor full --native
 ```
 
-`libc.sh` builds the runtime and APE tools with GCC from cosmocc 4.0.2. `pgo.sh train`
+`gcc-boot.sh` builds our GCC for one target with the host's compiler. `libc.sh` builds the
+runtime and APE tools with those GCCs and the pinned seed release's build tools. `pgo.sh train`
 trains the native LLVM profile and builds LLVM with the pinned seed release's Clang.
 Repeat the tool step for each recipe in `tools/` except `llvm.sh`, including `gcc-x86_64.sh`
 and `gcc-aarch64.sh`, which build GCC for each target. Run `./tools/llvm.sh`
@@ -189,7 +192,7 @@ Run `./package.sh` with both complete builds to create `cosmocc.tar.xz`. `--flav
 |---|---|
 | [sources.txt](sources.txt) | Source URLs, checksums, and seed release pins |
 | [patches/](patches/) | Numbered source patches and build sidecars |
-| [libc.sh](libc.sh), [tools/](tools/), [pgo.sh](pgo.sh) | Libc, tool, and profile build recipes |
+| [gcc-boot.sh](gcc-boot.sh), [libc.sh](libc.sh), [tools/](tools/), [pgo.sh](pgo.sh) | Bootstrap GCC, libc, tool, and profile build recipes |
 | [ci.sh](ci.sh), [package.sh](package.sh) | CI planning, caching, packaging, and release |
 | [dist/](dist/), [tests/](tests/) | Drivers, installers, and tests |
 

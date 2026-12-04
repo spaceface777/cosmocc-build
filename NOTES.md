@@ -65,7 +65,16 @@ Useful inputs for submission preparation:
 
 ## Seed and PGO
 
-Cosmocc 4.0.2 builds libc and the APE tools. The pinned native seed release supplies
+`gcc-boot.sh` builds our GCC and binutils for each target with the host's g++, as programs
+for the host. It uses the same sources, patches and `build_gcc` configuration
+(`tools/gcc.inc`) as the shipped GCC, so both generate the same code. Each runner builds it
+for both targets, because each libc job also builds the other target's loaders. Its key has
+no `lib.sh` and no seed: only a change to GCC or binutils rebuilds it.
+
+`libc.sh` builds libc and the APE tools with those GCCs and the seed release's `make`, in
+two stages. The first stage uses the seed's build helpers (`zipobj`, `ar.ape`, ...) to build
+the tree's own helpers and `fixupobj`. The second stage builds every library mode from a
+fresh tree with those programs. The pinned native seed release supplies
 Clang to build LLVM. CI uses the new LLVM to build the other tools against this checkout's
 libc. The seed overlay replaces headers, libraries, and native helpers while retaining
 the seed's Clang drivers. On Linux, it converts the helper APEs to ELF for callers that

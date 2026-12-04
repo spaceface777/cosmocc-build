@@ -303,8 +303,8 @@ EOF
   check "$o/unions $a.com" "$a" 0
   ok "$comp $a: {0} zeroes whole unions"
 
-  # the compiler's own intrinsic headers: cosmo's vendored GCC 14 ones call builtins that GCC 16
-  # lacks (package.sh, dist/gcc-intrinsics.py)
+  # the libc's vendored intrinsic headers must be the compiler's: GCC 14's call builtins that
+  # GCC 16 lacks
   case $a in
     x86_64) printf '%s\n' '#include <immintrin.h>' \
       '__attribute__((target("avx2"))) int f(int x) {' \

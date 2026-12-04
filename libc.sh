@@ -1,14 +1,18 @@
 #!/bin/sh
 # libc job: this architecture's Cosmopolitan libc, in all of its library modes, with its headers,
 # time zone data, APE loaders and cosmo's own tools, into $LIBC (cosmocc layout, no compilers).
-# cosmocc 4.0.2's GCC 14 builds it: the compiler that cosmopolitan master expects (it pins
-# .cosmocc/3.9.2, also GCC 14). The tool jobs then build with the pinned seed release's clang
-# against this libc (lib.sh, seed_toolchain).
+# The bootstrap GCC (gcc-boot.sh: our GCC, built by the host's compiler) compiles it, for both
+# targets, as each libc has loaders of the other target. The tool jobs then build with the pinned
+# seed release's clang against this libc (lib.sh, seed_toolchain).
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 
-USES="cosmocc cosmopolitan tzcode tzdata"
+USES="cosmopolitan tzcode tzdata seed-$ARCH"
 LICENSES="cosmopolitan tzdata"  # what the output holds: not the compiler, nor tzcode's zic
+
+# The programs that cosmo's make runs from $(COSMOCC)/bin (its Makefile's BOOTSTRAP): the seed
+# release's first, then the tree's own (build)
+HELPERS="ar chmod compile cp echo gzip mkdir package rm touch objbincopy pecheck zipcopy zipobj"
 
 # The shipped library modes. The empty mode is the default.
 MODES=" tiny sysv optlinux tinylinux"
@@ -19,18 +23,21 @@ COSMO_TOOLS="apelink assimilate fixupobj mkdeps mktemper march-native objbincopy
 
 # Install headers, wrappers, loaders, and tools. Use the default mode for
 # shipped tools so they support tracing. apelink leaves DWARF in the build tree.
+# Each build names the toolchain's fixupobj: the Makefile's default, the tree's prebuilt
+# build/bootstrap/fixupobj, breaks x86-64 programs with ifuncs (cp, echo, assimilate: see stage 1).
 install_cosmo() {
-  local t dest m d x y
+  local t dest m d x f
   t=$1 dest=$2 m=$3
   d=$ARCH
-  cosmo "$t" m=$d o/cosmocc.h.txt o/$d/ape/ape.elf
+  f=FIXUPOBJ=$t/bin/fixupobj
+  cosmo "$t" m=$d "$f" o/cosmocc.h.txt o/$d/ape/ape.elf
   # macOS's loaders, for either architecture's libc: the arm64 clang driver links bin/ape.macho
   # into its APEs (patches/llvm/0006), as the tool jobs' toolchain does on AArch64 too
-  (ARCH=x86_64; cosmo "$t" m=x86_64 o/x86_64/ape/ape.macho o/x86_64/ape/ape.universal)
+  (ARCH=x86_64; cosmo "$t" m=x86_64 "$f" o/x86_64/ape/ape.macho o/x86_64/ape/ape.universal)
   # Windows on ARM64's loader, for either architecture's libc: apelink -W makes it the PE image of
   # an AArch64 APE, and stores it in a fat one for the x86-64 program to start it with
-  (ARCH=aarch64; cosmo "$t" m=aarch64 o/aarch64/ape/ape-arm64.exe)
-  cosmo "$t" m=$m o/$m/third_party/ctags/ctags.dbg \
+  (ARCH=aarch64; cosmo "$t" m=aarch64 "$f" o/aarch64/ape/ape-arm64.exe)
+  cosmo "$t" m=$m "$f" o/$m/third_party/ctags/ctags.dbg \
     $(for x in $COSMO_TOOLS; do echo o/$m/tool/build/$x.dbg; done)
   cd "$SRC/cosmopolitan"
 
@@ -62,11 +69,7 @@ install_cosmo() {
   cp -f o/x86_64/ape/ape.universal "$dest/bin/ape.macho"
   cp -f o/aarch64/ape/ape-arm64.exe "$dest/bin/ape-arm64.exe"
   for x in $COSMO_TOOLS; do
-    case $x in
-      ar|chmod|compile|cp|echo|gzip|mkdir|package|rm|sha256sum|touch) y=$x.ape ;;
-      *) y=$x ;;
-    esac
-    cp -f o/$m/tool/build/$x.dbg "$dest/bin/$y"
+    cp -f o/$m/tool/build/$x.dbg "$dest/bin/$(helper $x)"
   done
   cp -f o/$m/third_party/ctags/ctags.dbg "$dest/bin/ctags"
   # upstream's cosmoar, cosmoranlib and cosmoaddr2line run binutils' <arch>-linux-cosmo-*; the
@@ -80,25 +83,42 @@ install_cosmo() {
   done
 }
 
-build() {
-  local mode
-  # 4.0.2's compilers without 4.0.2's libc, so that nothing can link it by accident
-  TC=$B/gcc
-  src cosmocc
-  rm -rf "$TC"
-  mkdir -p "$B"
-  cp -a "$BOOT" "$TC"
-  rm -rf "$TC"/*-linux-cosmo/lib
+# helper <name>: a helper's name in bin/, as cosmo's tool/cosmocc/package.sh names it
+helper() {
+  case $1 in
+    ar|chmod|compile|cp|echo|gzip|mkdir|package|rm|sha256sum|touch) echo "$1.ape" ;;
+    *) echo "$1" ;;
+  esac
+}
 
-  # Our fixupobj first, which then post-processes every library mode: the source tree's
-  # bootstrap fixupobj still writes x86-64 ifunc code and hides the IRELATIVE relocations that
-  # the libc now applies (cosmopolitan change 0115). Ours is built with the bootstrap fixupobj,
-  # not 4.0.2's, which rewrites x86-64 %fs TLS accesses to %gs: the new Linux libc sets up %fs.
-  # A fresh source tree afterwards, so that no object that the bootstrap fixupobj processed ends
-  # up in a library.
+build() {
+  local mode t x
+  # the bootstrap GCC for both targets, with the seed release's make and build helpers
+  TC=$B/gcc
+  rm -rf "$TC"
+  mkdir -p "$TC"
+  for t in x86_64 aarch64; do
+    cp -a "$O/$ARCH/tools/gcc-$t-boot/." "$TC/"
+  done
+  rm -f "$TC/.key"
+  src seed-$ARCH
+  COSMO_MAKE=$SRC/seed-$ARCH/bin/make
+  for x in $HELPERS; do
+    cp -f "$SRC/seed-$ARCH/bin/$(helper $x)" "$TC/bin/"
+  done
+
+  # Stage 1: the tree's own helpers, and our fixupobj, which then post-processes every library
+  # mode: the source tree's bootstrap fixupobj still writes x86-64 ifunc code and hides the
+  # IRELATIVE relocations that the libc now applies (cosmopolitan change 0115). Stage 2, a fresh
+  # source tree with them, builds what the job installs: nothing of it comes from the seed's
+  # helpers, or from an object that the bootstrap fixupobj processed.
   libc_src
-  cosmo "$TC" m=$ARCH-optlinux FIXUPOBJ=build/bootstrap/fixupobj o/$ARCH-optlinux/tool/build/fixupobj.dbg
+  cosmo "$TC" m=$ARCH-optlinux FIXUPOBJ=build/bootstrap/fixupobj \
+    $(for x in fixupobj $HELPERS; do echo o/$ARCH-optlinux/tool/build/$x.dbg; done)
   cp -f "$SRC/cosmopolitan/o/$ARCH-optlinux/tool/build/fixupobj.dbg" "$TC/bin/fixupobj"
+  for x in $HELPERS; do
+    cp -f "$SRC/cosmopolitan/o/$ARCH-optlinux/tool/build/$x.dbg" "$TC/bin/$(helper $x)"
+  done
 
   libc_src
   for mode in "" $MODES; do
@@ -107,4 +127,4 @@ build() {
   install_cosmo "$TC" "$P" $ARCH
 }
 
-job "$LIBC"
+job "$LIBC" "$O/$ARCH/tools/gcc-x86_64-boot/.key" "$O/$ARCH/tools/gcc-aarch64-boot/.key"

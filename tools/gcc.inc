@@ -1,5 +1,7 @@
-# tools/gcc.inc: GCC's configuration, sourced after lib.sh by tools/gcc.sh, and in its key and its
-# PGO profile's (pgo-gcc.sh).
+# tools/gcc.inc: GCC's configuration, sourced after lib.sh by the scripts that build a GCC: the
+# shipped one (tools/gcc.sh) and the bootstrap that compiles the libc (gcc-boot.sh). Both build
+# GCC with build_gcc, so they generate the same code. This file is in their keys, and gcc-boot.sh's
+# key has no lib.sh (a change there would otherwise rebuild the bootstrap, before the libc).
 
 COMMON="--disable-nls --disable-werror --disable-shared --enable-static"
 

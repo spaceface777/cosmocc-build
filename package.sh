@@ -479,12 +479,7 @@ fi
 
 rm -f "$OUT/.key"
 [ "$flavor" = gcc ] || clang_intrinsics "$OUT"
-# GCC's own intrinsic headers in place of cosmo's GCC 14 ones (dist/gcc-intrinsics.py)
 if [ "$flavor" != clang ]; then
-  for a in x86_64:intel aarch64:aarch64; do
-    python3 -I "$ROOT/dist/gcc-intrinsics.py" "$OUT/include/third_party/${a#*:}" \
-      "$OUT"/lib/gcc/${a%%:*}-linux-cosmo/*/include
-  done
   # -fopenmp reads libgomp.spec for its link flags: none, since the C library has the OpenMP
   # runtime (LLVM's, which answers GCC's GOMP_ calls too), and libgomp.a is an empty stand-in
   : >"$OUT/lib/gcc/libgomp.spec"
