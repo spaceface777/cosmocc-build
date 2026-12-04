@@ -60,7 +60,7 @@ diffutils    https://ftpmirror.gnu.org/gnu/diffutils/diffutils-3.12.tar.xz      
 findutils    https://ftpmirror.gnu.org/gnu/findutils/findutils-4.11.0.tar.xz                                        bfd19cb06cc71f3352d567e90284d8cdac02ac89774bbeadf0b533b0c11432fd
 patch        https://ftpmirror.gnu.org/gnu/patch/patch-2.8.1.tar.xz                                                3240c7959c5347c8ed347e3c4201c0337bf4240d5cf09d68889e58eeaba30e17
 gzip         https://ftpmirror.gnu.org/gnu/gzip/gzip-1.15.tar.xz                                                   9aa0cc780dec156b8282844833b342ab7cb08c25d2cd9a1869cdd0df31deff48
-file         https://astron.com/pub/file/file-5.46.tar.gz                                                          c9cc77c7c560c543135edc555af609d5619dbef011997e988ce40a3d75d86088
+file         https://astron.com/pub/file/file-5.48.tar.gz                                                          ed14656883b23a364b4057c05595d93252da9bc473d30106519519d0da141283
 
 # Python (tools/python.sh) and the pinned pure-Python packages that west build -b native_sim
 # imports. jsonschema's rpds-py is Rust: patches/python/rpds.py stands in for it.
