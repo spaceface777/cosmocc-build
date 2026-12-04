@@ -57,7 +57,7 @@ sed          https://ftpmirror.gnu.org/gnu/sed/sed-4.10.tar.xz                  
 grep         https://ftpmirror.gnu.org/gnu/grep/grep-3.12.tar.xz                                                    2649b27c0e90e632eadcd757be06c6e9a4f48d941de51e7c0f83ff76408a07b9
 gawk         https://ftpmirror.gnu.org/gnu/gawk/gawk-5.3.2.tar.xz                                                   f8c3486509de705192138b00ef2c00bbbdd0e84c30d5c07d23fc73a9dc4cc9cc
 diffutils    https://ftpmirror.gnu.org/gnu/diffutils/diffutils-3.12.tar.xz                                          7c8b7f9fc8609141fdea9cece85249d308624391ff61dedaf528fcb337727dfd
-findutils    https://ftpmirror.gnu.org/gnu/findutils/findutils-4.10.0.tar.xz                                        1387e0b67ff247d2abde998f90dfbf70c1491391a59ddfecb8ae698789f0a4f5
+findutils    https://ftpmirror.gnu.org/gnu/findutils/findutils-4.11.0.tar.xz                                        bfd19cb06cc71f3352d567e90284d8cdac02ac89774bbeadf0b533b0c11432fd
 patch        https://ftpmirror.gnu.org/gnu/patch/patch-2.8.tar.xz                                                  f87cee69eec2b4fcbf60a396b030ad6aa3415f192aa5f7ee84cad5e11f7f5ae3
 gzip         https://ftpmirror.gnu.org/gnu/gzip/gzip-1.13.tar.xz                                                   7454eb6935db17c6655576c2e1b0fabefd38b4d0936e0f87f48cd062ce91a057
 file         https://astron.com/pub/file/file-5.46.tar.gz                                                          c9cc77c7c560c543135edc555af609d5619dbef011997e988ce40a3d75d86088
