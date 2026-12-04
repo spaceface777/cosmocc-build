@@ -18,7 +18,7 @@ tzdata       https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz       
 # tools
 make         https://ftpmirror.gnu.org/gnu/make/make-4.4.1.tar.gz                                                      dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3
 ninja        https://github.com/ninja-build/ninja/archive/refs/tags/v1.13.2.tar.gz                                     974d6b2f4eeefa25625d34da3cb36bdcebe7fbce40f4c16ac0835fd1c0cbae17
-ccache       https://github.com/ccache/ccache/releases/download/v4.14.3/ccache-4.14.3.tar.xz                           e1999132cf7dbce48de7d946b767f3e26ea09adcb5daa4a7103a8fa09ee0637d
+ccache       https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4.tar.xz                           0f07db5da857f9aec867069799f643c8c44f11318521bfcaeb5633159f57310b
 cmake        https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5.tar.gz                              a0c54c88abb8078dd8eccadb717fc6bb194bf18e7d44c86309910288886e04e2
 git          https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz                                    f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
 binutils     https://ftpmirror.gnu.org/gnu/binutils/binutils-2.47.tar.xz                                               154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff
