@@ -1,0 +1,19 @@
+Subject: Compute ATDIR_SET_ERROR at run time
+
+gzip 1.15 defines ATDIR_SET_ERROR as an enum constant from AT_FDCWD, which
+Cosmopolitan selects at run time, so clang rejects the enum ("expression is
+not an integer constant expression"). Make it a macro with the same value.
+Test: gzip -r on a directory (its atdir_set path) compresses each file.
+
+--- a/gzip.c
++++ b/gzip.c
+@@ -858,7 +858,8 @@
+   return memcmp (dfname, dir, dirlen) == 0 && !dfname[dirlen];
+ }
+ 
+-enum { ATDIR_SET_ERROR = -1 - (AT_FDCWD == -1) };
++/* Cosmopolitan selects AT_FDCWD at run time.  */
++#define ATDIR_SET_ERROR (-1 - (AT_FDCWD == -1))
+ 
+ /* Return the directory used for calls to openat etc., given the directory
+    with file descriptor PARENTFD (if PARENTFD is nonnegative) and with name
