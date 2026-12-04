@@ -503,8 +503,10 @@ warm_get() {  # warm_get <output>: its job's last warm caches into $O/warm, and 
     rm "$O/warm.tar.zst"
   fi
   export WARM=$O/warm
-  # as unused, until this job uses them (warm_put)
-  find "$O/warm" -type f -exec touch -d @0 {} +
+  # as unused, until this job uses them (warm_put): dated an hour before the job, not much
+  # earlier, as every ThinLTO link prunes lld's cache of the entries that nothing read for a week
+  # (its default prune_after): dated 1970, the job's first link deleted them all
+  find "$O/warm" -type f -exec touch -d "@$(($(date +%s) - 3600))" {} +
   # ccache keeps its statistics in the cache: this job's only, from here
   if [ -d "$O/warm/ccache" ]; then
     CCACHE_DIR=$O/warm/ccache "$(warm_ccache)" --zero-stats >/dev/null
@@ -518,7 +520,7 @@ warm_put() {
   local start c t
   [ -d "$O/warm" ] || return 0
   # only what this job used: ccache sets the modification time of the entries that it hits
-  # or stores, and lld the access time of its ThinLTO objects (warm_get set both to 1970)
+  # or stores, and lld the access time of its ThinLTO objects (warm_get dated both before the job)
   start=$(($(cat "$O/warm.start") - 1))
   if [ -d "$O/warm/ccache" ]; then
     c=$(warm_ccache)
