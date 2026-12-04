@@ -145,7 +145,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   train_amd64:
-    needs: [plan, instr_amd64]
+    needs: [plan, instr_amd64, deps_amd64]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.train_amd64 != '[]' }}
     strategy:
       fail-fast: false
@@ -379,7 +379,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   train_arm64:
-    needs: [plan, instr_arm64]
+    needs: [plan, instr_arm64, deps_arm64]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.train_arm64 != '[]' }}
     strategy:
       fail-fast: false

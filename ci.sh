@@ -659,7 +659,9 @@ plan() {
         want $a/tools/llvm-instr .instr $a/libc $boot
       fi
       for p in $missing; do
-        emit $p .train $a/libc $a/tools/llvm-instr
+        t=
+        case $p in */tools-*) t=$a/tools/deps ;; esac  # which they link (train)
+        emit $p .train $a/libc $a/tools/llvm-instr $t
       done
       emit $a/pgo/profile .profile $missing $boot
     fi
@@ -1237,6 +1239,7 @@ pgo_tools() {  # pgo_tools <n>: the tool jobs of the workload-1 job tools-<n>
 
 # parts <arch>: the training's parts, as outputs: workload 1's tool jobs, then the suite's parts
 parts() (
+  echo "$1/pgo/deps"  # the deps job's libraries, which the tools parts link (pgo.sh, tools)
   i=0
   while [ $i -lt $PGO_TOOL_JOBS ]; do
     i=$((i + 1))
@@ -1258,7 +1261,11 @@ train() {
   fetch "$ARCH/libc" "$ARCH/tools/llvm-instr"
   p=${1##*/}
   case $p in
-    tools-*) sh "$ROOT/pgo.sh" tools "$p" $(pgo_tools "${p#tools-}") ;;
+    deps) sh "$ROOT/pgo.sh" tools deps deps ;;
+    tools-*)
+      fetch "$ARCH/tools/deps"  # which they link
+      sh "$ROOT/pgo.sh" tools "$p" $(pgo_tools "${p#tools-}")
+      ;;
     llvm) sh "$ROOT/pgo.sh" tools llvm llvm ;;
     *) sh "$ROOT/pgo.sh" suite "$p" ;;
   esac
