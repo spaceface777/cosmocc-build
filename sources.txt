@@ -30,7 +30,7 @@ libarchive   https://github.com/libarchive/libarchive/releases/download/v3.8.11/
 
 # tool dependencies (built static, per job)
 zlib         https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.xz                                     4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c
-zstd         https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz                               eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+zstd         https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz                               2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8
 openssl      https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz                   cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
 curl         https://github.com/curl/curl/releases/download/curl-8_23_0/curl-8.23.0.tar.xz                             8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
 xz           https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.xz                            4ce24038fd4221e0d13bc1a2de7a4db56e90b92b3bf75321f6c14be73f65de4b
