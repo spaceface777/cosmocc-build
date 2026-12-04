@@ -41,7 +41,7 @@ libffi       https://github.com/libffi/libffi/releases/download/v3.8.2/libffi-3.
 ncurses      https://ftpmirror.gnu.org/gnu/ncurses/ncurses-6.6.tar.gz                                                  355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11
 libedit      https://thrysoee.dk/editline/libedit-20260512-3.1.tar.gz                                                  432d5e7ea8b0116dd39f2eca7bc11d0eed77faa6b77ea526ace89907c23ea4a0
 pkgconf      https://distfiles.ariadne.space/pkgconf/pkgconf-3.0.11.tar.xz                                             d0cd841bc8e55b9da888106c00dc256d05b7d1d8e5a46f4be4eb4c5125bd2dc4
-cacert       https://curl.se/ca/cacert-2026-11-05.pem                                                                  427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285
+cacert       https://curl.se/ca/cacert-2026-12-03.pem                                                                  e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12
 # git's TLS stack (tools/git.sh: GPL-2.0-only git can't link OpenSSL), with gmp below
 nettle       https://ftpmirror.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz                                                 fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5
 libtasn1     https://ftpmirror.gnu.org/gnu/libtasn1/libtasn1-4.21.0.tar.gz                                             1d8a444a223cc5464240777346e125de51d8e6abf0b8bac742ac84609167dc87
