@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-[ "$#" -eq 1 ] || { echo "usage: $0 reloc|orphans|provide|comdat|relocatable" >&2; exit 2; }
+[ "$#" -eq 1 ] || { echo "usage: $0 reloc|orphans|provide|comdat|relocatable|ltocache" >&2; exit 2; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -103,6 +103,19 @@ ASM
     llvm-objcopy input.o output.o
     llvm-readelf --section-groups output.o > groups
     grep -F 'COMDAT group section' groups
+    ;;
+  ltocache)
+    # Upstream lld keeps in its ThinLTO cache the object of a code generation that failed (an
+    # inline asm instruction the target doesn't know, as configure tests try): the same link
+    # again takes it from there and succeeds without the instruction.
+    printf 'int main(void) { __asm__ volatile("fmove.l %%fpcr,%%d0"); return 0; }\n' > input.c
+    clang --target=x86_64-linux-gnu -O2 -flto=thin -c input.c -o input.o
+    for n in 1 2; do
+      if ld.lld -e main --thinlto-cache-dir=cache input.o -o result.elf; then
+        echo "link $n succeeded" >&2
+        exit 1
+      fi
+    done
     ;;
   *) echo "unknown ELF test: $1" >&2; exit 2 ;;
 esac

@@ -263,6 +263,21 @@ EOF
     ok "$comp $a: LTO objects without -flto, from archives"
   fi
 
+  # a failed ThinLTO code generation (an instruction the target doesn't know, in inline asm, as
+  # configure tests try) leaves nothing in lld's cache, from which the same link again would
+  # succeed without it (llvm 0019)
+  if [ "$comp" = clang ]; then
+    printf 'int main(void) { __asm__ volatile("fmove.l %%fpcr,%%d0"); }\n' >"$d/badasm.c"
+    "$cc" -O2 -flto=thin -c -o "$o/badasm $a.o" "$d/badasm.c"
+    for n in 1 2; do
+      if "$cc" -O2 -flto=thin "-Wl,--thinlto-cache-dir=$o/ltocache $a" -o "$o/badasm $a.com" \
+          "$o/badasm $a.o"; then
+        exit 1
+      fi
+    done
+    ok "$comp $a: a failed ThinLTO codegen leaves nothing in the cache"
+  fi
+
   # section names with a space (from __FILE__, as Zephyr builds them) and other characters
   # that need quoting when LLVM emits assembly or uses its integrated assembler.
   for lto in "" -flto; do

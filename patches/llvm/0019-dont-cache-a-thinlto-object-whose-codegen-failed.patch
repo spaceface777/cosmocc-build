@@ -1,0 +1,34 @@
+Subject: Don't cache an LTO object whose codegen failed
+
+An error in codegen, such as an instruction that the target's assembler
+doesn't know in inline asm, is reported through the context's diagnostic
+handler, and codegen carries on: the object lacks what failed, and the link
+fails. But with a cache (lld's --thinlto-cache-dir), codegen committed that
+object to it, and the next link of the same module took it from there and
+succeeded, without the error and without the inline asm. Autoconf tests
+inline asm with a link, so a configure run with a warm cache found what the
+cold one had not: Python's configure, after one run, took the mc68881 fpcr
+test's object on x86-64 and then failed to build floatobject.c. The stream
+is aborted instead, which deletes the temporary file. Upstream main has the
+same code.
+Test: tests/driver.sh, "a failed ThinLTO codegen leaves nothing in the cache".
+
+diff --git a/llvm/lib/LTO/LTOBackend.cpp b/llvm/lib/LTO/LTOBackend.cpp
+--- a/llvm/lib/LTO/LTOBackend.cpp
++++ b/llvm/lib/LTO/LTOBackend.cpp
+@@ -509,6 +509,15 @@
+       DwoOut->keep();
+   }
+ 
++  // An error in codegen, such as in inline asm, leaves an object without what
++  // failed. The link fails, but a cache would keep that object, and the next
++  // link of the same module would take it from there and succeed without it.
++  if (Mod.getContext().getDiagHandlerPtr()->HasErrors) {
++    if (Error Err = Stream->abort())
++      report_fatal_error(std::move(Err));
++    return;
++  }
++
+   if (Error Err = Stream->commit())
+     report_fatal_error(std::move(Err));
+ }

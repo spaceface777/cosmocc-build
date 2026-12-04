@@ -10,6 +10,7 @@ Each case works on a small ELF object and requires no Cosmopolitan sysroot.
 | `provide` | lld defines both linker-script symbols after it extracts a libcall for LTO. |
 | `comdat` | llvm-objcopy preserves a COMDAT group whose signature starts out local. |
 | `relocatable` | A relocatable lld link keeps an AArch64 branch in a non-allocated section, with its R_AARCH64_JUMP26. |
+| `ltocache` | A ThinLTO link whose code generation fails (bad inline asm) fails again with the same cache: lld keeps nothing of it there. Needs `clang`. |
 
 Run `sh tests/llvm/target.sh DIR` against the installed bundle. Clang must
 accept run-time constants where Cosmopolitan needs them and lower thread pointers
@@ -29,6 +30,7 @@ Each case passed after rebuilding the affected tool with only its patch on that 
 | 0012 | lld reports its internal symbol and string tables as orphans. |
 | 0013 | `symbol not found: second` |
 | 0017 | Not yet run on its own. LLVM 23.1.6's lld, in CI run 46333504681, failed the training suite's AArch64 prelink with `unknown relocation (282) against symbol cosmo_demangle`; LLVM 22.1.8's linked it. |
+| 0019 | `elf.sh ltocache`: LLVM 23.1.6's lld (the seed release's, 0001-0018) failed the first link and linked the second, from the cache. LLVM main's `codegen` (`LTOBackend.cpp`, 2026-12-04) commits the same way. With 0019 on 23.1.6 (a native lld, X86 only), both links fail and the cache stays empty; a good module still caches. |
 | 0018 | Run "strip and objcopy leave an APE as it is" in [driver.sh](../driver.sh) with `llvm-strip` and `llvm-objcopy`. Before the patch, `llvm-strip` wrote the PE file alone (on x86-64 Linux, it crashed). |
 
 Build the ELF linker and objcopy in a clean llvm-project checkout:
@@ -62,3 +64,4 @@ other commands in `elf.sh`. Repeat after applying each patch on its own.
 | 0014 | On Apple Silicon, compile a macro-heavy C translation unit with `-g`. Compare code generation for `SourceManager::getFileIDLocal` and measure compile time across repeated runs. |
 | 0015 | Run both source-based coverage in the package smoke test and the gcov case in [driver.sh](../driver.sh). |
 | 0016 | Run the `--coverage` program in [driver.sh](../driver.sh). Its constructors and main must run, and it must produce a `.gcda`. |
+| 0019 | Run `elf.sh ltocache`, and "a failed ThinLTO codegen leaves nothing in the cache" in [driver.sh](../driver.sh). |
