@@ -85,7 +85,7 @@ struct file {
 };
 static struct file *paths;
 static size_t npaths, cpaths;
-static size_t next_path;
+static size_t next_path, end_path;  // the workers take paths[next_path..end_path)
 static pthread_mutex_t lock;
 static long long total_before, total_after;
 static size_t changed_files, changed_libraries;
@@ -420,9 +420,9 @@ static void *worker(void *arg) {
   (void)arg;
   for (;;) {
     pthread_mutex_lock(&lock);
-    size_t i = next_path++;
+    size_t i = next_path < end_path ? next_path++ : end_path;
     pthread_mutex_unlock(&lock);
-    if (i >= npaths)
+    if (i >= end_path)
       return 0;
     long long before = 0, after = 0;
     bool library = is_library(paths[i].path);
@@ -439,6 +439,23 @@ static void *worker(void *arg) {
     }
     pthread_mutex_unlock(&lock);
   }
+}
+
+// runs the workers over paths[next_path..end) and waits for them
+static void run_workers(size_t end) {
+  long cpus = sysconf(_SC_NPROCESSORS_ONLN);
+  int nthreads = cpus < 1 ? 1 : cpus > 16 ? 16 : cpus;
+  pthread_t th[16];
+  end_path = end;
+  for (int i = 0; i < nthreads; ++i)
+    if (pthread_create(th + i, 0, worker, 0)) {
+      nthreads = i;
+      break;
+    }
+  if (!nthreads)
+    worker(0);
+  for (int i = 0; i < nthreads; ++i)
+    pthread_join(th[i], 0);
 }
 
 int main(int argc, char *argv[]) {
@@ -472,18 +489,13 @@ int main(int argc, char *argv[]) {
     else
       free(f);
   }
-  long cpus = sysconf(_SC_NPROCESSORS_ONLN);
-  int nthreads = cpus < 1 ? 1 : cpus > 16 ? 16 : cpus;
-  pthread_t th[16];
-  for (int i = 0; i < nthreads; ++i)
-    if (pthread_create(th + i, 0, worker, 0)) {
-      nthreads = i;
-      break;
-    }
-  if (!nthreads)
-    worker(0);
-  for (int i = 0; i < nthreads; ++i)
-    pthread_join(th[i], 0);
+  // the libraries, then the programs: objcopy is one of the programs (a name of the bundle's
+  // multicall binutils or llvm), and Windows can't write a program while it runs
+  size_t nlibraries = 0;
+  while (nlibraries < npaths && is_library(paths[nlibraries].path))
+    ++nlibraries;
+  run_workers(nlibraries);
+  run_workers(npaths);
   clock_gettime(CLOCK_MONOTONIC, &t1);
   if (failed)
     return 1;
