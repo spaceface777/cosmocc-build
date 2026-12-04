@@ -5,6 +5,7 @@
 # target's as/ld, so those can't be split: each job builds binutils, whose two are the same.)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
+. "$ROOT/tools/gcc.inc"
 
 USES="gcc gmp mpfr mpc binutils"
 # compiled by the seed's clang, not this pipeline's LLVM: the gcc stage builds it right after the
@@ -26,11 +27,11 @@ if [ -n "${GCC_PGO_GENERATE:-}" ]; then
   TOOL=gcc-$target-instr
   GCC_PGO="-fprofile-generate=$GCC_PGO_GENERATE"
   echo "$GCC_PGO" >"$B/gcc-$target-instr.pgo"  # the directory is in the binary, so in its key
-  KEY_FILES=$B/gcc-$target-instr.pgo
+  KEY_FILES="$B/gcc-$target-instr.pgo $ROOT/tools/gcc.inc"
 else
   GCC_PGO="-fprofile-use=$O/$target/pgo/gcc/gcc.profdata -Wno-profile-instr-out-of-date"
   GCC_PGO="$GCC_PGO -Wno-profile-instr-unprofiled -Wno-profile-instr-missing"
-  KEY_FILES="$O/x86_64/pgo/gcc/.key $O/aarch64/pgo/gcc/.key"
+  KEY_FILES="$O/x86_64/pgo/gcc/.key $O/aarch64/pgo/gcc/.key $ROOT/tools/gcc.inc"
 fi
 
 # build_binutils_mc <prefix>: binutils for both targets as one program, bin/cosmo-binutils, and

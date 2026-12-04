@@ -18,7 +18,7 @@
 # so configure runs what it builds.
 #
 # The profile's key: this script (the workload), its projects' sources, GCC's sources and recipe
-# (tools/gcc.sh), its intrinsic headers and the seed release, whose clang builds the instrumented
+# (tools/gcc.sh, tools/gcc.inc), its intrinsic headers and the seed release, whose clang builds the instrumented
 # GCC, but not lib.sh, nor the libc's sources: as for LLVM's profile, a new cosmopolitan pin,
 # which changes the libc little, keeps the profile. Its weak input: the driver (dist/cosmocross.c)
 # and binutils, which the workload runs but which don't decide the code that GCC generates. Where
@@ -149,7 +149,8 @@ workload() {
 
 profile() {
   WEAK=$(USES=binutils KEY_NOLIB=1 key "$ROOT/dist/cosmocross.c")
-  KEY_NOLIB=1 job "$PROFILE" "$ROOT/tools/gcc.sh" "$ROOT/dist/gcc-intrinsics.py"
+  KEY_NOLIB=1 job "$PROFILE" "$ROOT/tools/gcc.sh" "$ROOT/tools/gcc.inc" \
+    "$ROOT/dist/gcc-intrinsics.py"
 }
 
 build() {
