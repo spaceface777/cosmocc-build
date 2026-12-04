@@ -55,7 +55,7 @@ coreutils    https://ftpmirror.gnu.org/gnu/coreutils/coreutils-9.12.tar.xz      
 dash         https://deb.debian.org/debian/pool/main/d/dash/dash_0.5.13.5.orig.tar.gz                              40090101a2a491f13e901d3d48e90414f26634628b9bfff35ff540363c227a7d
 sed          https://ftpmirror.gnu.org/gnu/sed/sed-4.10.tar.xz                                                     b8e72182b2ec96a3574e2998c47b7aaa64cc20ce000d8e9ac313cc07cecf28c7
 grep         https://ftpmirror.gnu.org/gnu/grep/grep-3.12.tar.xz                                                    2649b27c0e90e632eadcd757be06c6e9a4f48d941de51e7c0f83ff76408a07b9
-gawk         https://ftpmirror.gnu.org/gnu/gawk/gawk-5.3.2.tar.xz                                                   f8c3486509de705192138b00ef2c00bbbdd0e84c30d5c07d23fc73a9dc4cc9cc
+gawk         https://ftpmirror.gnu.org/gnu/gawk/gawk-5.4.2.tar.xz                                                   b95e4909533b5f988c6b5e5539b3b3ddf76e7d7df02ca2e5b5b7d6f62db78e6a
 diffutils    https://ftpmirror.gnu.org/gnu/diffutils/diffutils-3.12.tar.xz                                          7c8b7f9fc8609141fdea9cece85249d308624391ff61dedaf528fcb337727dfd
 findutils    https://ftpmirror.gnu.org/gnu/findutils/findutils-4.11.0.tar.xz                                        bfd19cb06cc71f3352d567e90284d8cdac02ac89774bbeadf0b533b0c11432fd
 patch        https://ftpmirror.gnu.org/gnu/patch/patch-2.8.1.tar.xz                                                3240c7959c5347c8ed347e3c4201c0337bf4240d5cf09d68889e58eeaba30e17

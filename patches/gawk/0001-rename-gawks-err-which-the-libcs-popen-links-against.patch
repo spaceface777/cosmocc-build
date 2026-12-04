@@ -1,0 +1,22 @@
+Subject: Rename gawk's err, which the libc's popen links against
+
+gawk 5.4's do_dump_node calls popen(), the first popen() that gawk compiles on
+a Unix (the others are for simulated pipes, VMS and MinGW). Cosmopolitan's
+popen() runs commands through its built-in shell, which links its built-in sed,
+which calls BSD's err() and errx() from the libc's err.o. gawk's own global
+err(), with another signature, then clashes: "ld.lld: error: duplicate symbol:
+err". Name gawk's function gawk_err in every file, through awk.h, which each
+includes. Test: the gawk job links, and gawk 'BEGIN { print "x" | "cat" }'
+prints x.
+
+--- a/awk.h
++++ b/awk.h
+@@ -1791,6 +1791,8 @@
+ /* msg.c */
+ extern void gawk_exit(int status);
+ extern void final_exit(int status) ATTRIBUTE_NORETURN;
++/* not err: the libc has an err(), which its popen() links */
++#define err gawk_err
+ extern void err(bool isfatal, const char *s, const char *emsg, va_list argp) ATTRIBUTE_PRINTF(3, 0);
+ extern void msg (const char *mesg, ...) ATTRIBUTE_PRINTF_1;
+ extern void error (const char *mesg, ...) ATTRIBUTE_PRINTF_1;
