@@ -18,7 +18,8 @@ USES="llvm zlib zstd picolibc"
 #   compares with the stored llvm output and never stores
 # - LLVM_TRAIN=<target>...: the llvm job's recipe (without its profile), building only those
 #   targets, as PGO training (pgo.sh, with the instrumented LLVM as COMPILER): the output
-#   llvm-train, which installs nothing
+#   llvm-train, which installs nothing. With LLVM_TRAIN_AFTER=<target>...: only what those
+#   targets don't build (train_after), which another training job builds
 # The seed release's LLVM compiles every variant but the bootstrap ($LLVM_BUILDER in its place:
 # the bootstrap's, or for the self-check the llvm output itself; lib.sh, tool).
 PGO=
@@ -222,6 +223,90 @@ seed_sources() {
   fi
 }
 
+# train_after: the training's LLVM_TRAIN targets after LLVM_TRAIN_AFTER's, which another part of
+# the training builds: only the libraries that LLVM_TRAIN's targets need and the other part's
+# don't, each library's objects without its dependencies (as make <library>/fast, at once), once the
+# headers that TableGen generates are there, and the precompiled headers that they reuse (LLVM's
+# libraries reuse a dependency's). Everything else that this job compiles or links (the configure
+# probes, zlib, zstd, the TableGen programs and what they generate, and the other part's
+# precompiled headers) is the other part's workload: its counts go to $B/llvm-train-setup, which is
+# deleted (build exported LLVM_PROFILE_FILE, which the instrumented LLVM writes to in place of its
+# own directory). CMake's file API gives each target's type and dependencies, and each library's
+# build.make the precompiled header that its objects need.
+train_after() {
+  cd "$B/llvm"
+  mkdir -p .cmake/api/v1/query
+  : >.cmake/api/v1/query/codemodel-v2
+  cmake . >/dev/null
+  python3 -I - "$LLVM_TRAIN" "$LLVM_TRAIN_AFTER" >"$B/llvm-train.mk" <<'PY'
+import glob, json, os, re, sys
+train, after = sys.argv[1].split(), sys.argv[2].split()
+reply = ".cmake/api/v1/reply"
+index = json.load(open(max(glob.glob(os.path.join(reply, "index-*.json")))))
+model = json.load(open(os.path.join(reply, index["reply"]["codemodel-v2"]["jsonFile"])))
+targets = {}  # name: (type, the targets that it depends on, its CMakeFiles/<name>.dir)
+for t in model["configurations"][0]["targets"]:
+    j = json.load(open(os.path.join(reply, t["jsonFile"])))
+    d = j["paths"]["build"]
+    targets[t["name"]] = (j["type"], [x["id"].split("::")[0] for x in j.get("dependencies", [])],
+                          ("" if d == "." else d + "/") + "CMakeFiles/%s.dir" % t["name"])
+def closure(names):
+    seen, todo = set(), list(names)
+    while todo:
+        n = todo.pop()
+        if n not in seen:
+            seen.add(n)
+            todo += targets[n][1]
+    return seen
+need = closure(train)
+gens = sorted(n for n in need if targets[n][0] == "UTILITY")
+libs = sorted(need - closure(after) - set(gens))
+setup = closure(gens)
+pch = {}  # library: the precompiled header that its objects need, as (its owner, its file)
+for n in libs:
+    if targets[n][0] not in ("STATIC_LIBRARY", "OBJECT_LIBRARY"):
+        sys.exit("llvm.sh: %s, which only %s needs, is a %s, not a library" % (n, train, targets[n][0]))
+    if n in setup:
+        sys.exit("llvm.sh: generating the headers builds %s, which only %s needs" % (n, train))
+    # (the rules that make an object wait for one, in paths from the top of the build)
+    for f in set(re.findall(r"^\S+\.o: (\S+)/cmake_pch\.hxx\.pch$",
+                            open(targets[n][2] + "/build.make").read(), re.M)):
+        owner = [m for m in targets if targets[m][2] == f]
+        if len(owner) != 1:
+            sys.exit("llvm.sh: %s needs %s/cmake_pch.hxx.pch, of no target" % (n, f))
+        if owner[0] != n:
+            pch[n] = (owner[0], f)
+def make_pch(owner, f):
+    return "\t+$(MAKE) -f %s/build.make %s/cmake_pch.hxx.pch\n" % (f, f)
+# gen: the headers, with what generates them (CMake's own rules, with each target's dependencies),
+# and the other part's precompiled headers that these libraries reuse
+print("gen:\n\t+$(MAKE) -f CMakeFiles/Makefile2 %s" % " ".join(targets[n][2] + "/all" for n in gens))
+for o, f in sorted(set(pch.values())):
+    if o not in libs:
+        print(make_pch(o, f), end="")
+# all: each library alone (what CMake's <library>/all runs, without its dependencies: depend
+# generates the library's own sources, such as lld's VCSVersion.inc), after the object libraries
+# whose objects it archives and the precompiled header that it reuses, which its owner builds first
+print("all: %s" % " ".join(libs))
+owners = sorted(set(o for o, f in pch.values() if o in libs))
+for o in owners:
+    print("pch.%s:\n%s" % (o, make_pch(o, targets[o][2])), end="")
+for n in libs:
+    pre = [d for d in targets[n][1] if d in libs and targets[d][0] == "OBJECT_LIBRARY"]
+    pre += ["pch." + o for o in owners if o == n or pch.get(n, ("",))[0] == o]
+    d = targets[n][2]
+    print("%s: %s\n\t+$(MAKE) -f %s/build.make %s/depend\n\t+$(MAKE) -f %s/build.make %s/build"
+          % (n, " ".join(pre), d, d, d, d))
+print(".PHONY: gen all %s" % " ".join(libs + ["pch." + o for o in owners]))
+sys.stderr.write("llvm.sh: %d libraries after %s, with %d generators and %d precompiled headers\n"
+                 % (len(libs), " ".join(after), len(gens), len(set(pch.values()))))
+PY
+  make -f "$B/llvm-train.mk" gen
+  unset LLVM_PROFILE_FILE
+  rm -rf "$B/llvm-train-setup"
+  make -f "$B/llvm-train.mk" all
+}
+
 build() {
   local tools f t v
   if [ -n "${LLVM_BOOT:-}" ]; then
@@ -230,6 +315,10 @@ build() {
   fi
   if [ "${LLVM_CHECK:-}" = selfcheck ]; then
     seed_sources
+  fi
+  if [ -n "${LLVM_TRAIN_AFTER:-}" ]; then
+    # (train_after: this job's own compiles and links are the other part's)
+    export LLVM_PROFILE_FILE=$B/llvm-train-setup/default_%m.profraw
   fi
 
   # lld reads the x86-64 libc's debug sections, which are zlib-compressed
@@ -255,7 +344,10 @@ build() {
   llvm_config cmake_ "$SRC/llvm/llvm" -DLLVM_HOST_TRIPLE=$ARCH-unknown-linux-cosmo \
     -DLLVM_ENABLE_PIC=OFF
   no_crashes "$B/zlib/configure.log" "$B/llvm/CMakeFiles/CMakeConfigureLog.yaml"
-  if [ -n "${LLVM_TRAIN:-}" ]; then
+  if [ -n "${LLVM_TRAIN_AFTER:-}" ]; then
+    train_after
+    return
+  elif [ -n "${LLVM_TRAIN:-}" ]; then
     make $LLVM_TRAIN
     return
   fi
