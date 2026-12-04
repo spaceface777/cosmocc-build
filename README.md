@@ -102,20 +102,21 @@ The generic compilers link Actually Portable Executables (APEs) for the CPU that
 with `NAME.dbg` beside each, the ELF with its debug information. Programs are linked with their
 debug information zlib-compressed, which halves it; `-gz=none` keeps it uncompressed. Name the
 output `*.elf` for an ELF instead. On Windows, which starts only programs with an extension, a name without one gets
-`.exe`, as with MinGW's GCC: `cc -o hello hello.c` writes `hello.exe`, which `hello` runs. To
-build for a given architecture, use `x86_64-unknown-cosmo-cc` or `aarch64-unknown-cosmo-cc`, and
-the matching `-c++` command for C++. They make an APE only for an output named `*.com` or
-`*.exe`, and an ELF otherwise, as build systems expect of a cross compiler. These commands, and
-`cc`, use GCC where the flavor has it. Pass `-mclang` to use Clang instead, or run
-`x86_64-unknown-cosmo-clang` and `aarch64-unknown-cosmo-clang` (`-clang++` for C++). In the
-clang flavor, every command uses Clang. `fatcosmocc` and `fatcosmoc++` (upstream's `cosmocc`)
+`.exe`, as with MinGW's GCC: `cc -o hello hello.c` writes `hello.exe`, which `hello` runs. To build
+for a given architecture, use `x86_64-unknown-cosmo-cc` or `aarch64-unknown-cosmo-cc`, and the
+matching `-c++` command for C++. They make an APE only for an output named `*.com` or `*.exe`, and
+an ELF otherwise, as build systems expect of a cross compiler. The generic names also take Apple's
+`-arch x86_64` or `-arch arm64` (or `amd64`, `aarch64`) and build APEs for that architecture. The
+per-architecture commands and `cc` use GCC where the flavor has it. Pass `-mclang` to use Clang
+instead, or run `x86_64-unknown-cosmo-clang` and `aarch64-unknown-cosmo-clang` (`-clang++` for C++).
+In the clang flavor, every command uses Clang. `fatcosmocc` and `fatcosmoc++` (upstream's `cosmocc`)
 link fat APEs, with both architectures' programs. A link to `foo` also leaves `foo.com.dbg` and
-`foo.aarch64.elf`, the ELF programs. Each object has an AArch64 twin in `.aarch64/` beside it:
-make archives of them with `cosmoar` and `cosmoranlib` (in CMake, set `CMAKE_AR` and
-`CMAKE_RANLIB` to them). With `-MD` or `-MMD`, the dependency file lists both architectures'
-headers. Don't use ccache with `fatcosmocc`: it keeps only the x86-64 object. On Windows, use the
-`.exe` aliases, or run `fatcosmocc` from the bundle's `sh`.
-On Unix, use `#!/usr/bin/env COMMAND` to invoke an APE from a script's shebang.
+`foo.aarch64.elf`, the ELF programs. Each object has an AArch64 twin in `.aarch64/` beside it: make
+archives of them with `cosmoar` and `cosmoranlib` (in CMake, set `CMAKE_AR` and `CMAKE_RANLIB` to
+them). With `-MD` or `-MMD`, the dependency file lists both architectures' headers. Don't use ccache
+with `fatcosmocc`: it keeps only the x86-64 object. On Windows, use the `.exe` aliases, or run
+`fatcosmocc` from the bundle's `sh`. On Unix, use `#!/usr/bin/env COMMAND` to invoke an APE from a
+script's shebang.
 
 The compilers find the bundle's libraries without flags: link one with `-lNAME`, such as `cc -o
 get get.c -lcurl -lssl -lcrypto -lzstd -lz`. `pkg-config` lists what each needs, for the CPU

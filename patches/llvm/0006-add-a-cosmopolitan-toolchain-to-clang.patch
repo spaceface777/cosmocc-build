@@ -23,6 +23,9 @@ makes the PE image), so that the per-architecture drivers make programs that sta
 and Windows too. --coverage links the profile runtime, as -fprofile-generate does:
 upstream's Linux toolchain asks needsGCovInstrumentation() as well as needsProfileRT().
 -pthread is claimed: threads are part of the C library.
+-arch arm64 or -arch x86_64 (or aarch64, amd64), as Apple's compilers and CMake on macOS
+spell the target, picks the architecture for a generic name; with a target in the name or
+--target, it has to be that one.
 
 diff --git a/clang/include/clang/Basic/DiagnosticDriverKinds.td b/clang/include/clang/Basic/DiagnosticDriverKinds.td
 index ae3eecc60..4876c8102 100644
@@ -121,7 +124,45 @@ index e606cdc4c..e1e2208c1 100644
  #include "ToolChains/Haiku.h"
  #include "ToolChains/Hexagon.h"
  #include "ToolChains/Hurd.h"
-@@ -7102,6 +7103,8 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
+@@ -649,6 +650,37 @@
+     return Target;
+   }
+ 
++  // Cosmopolitan: -arch arm64 or -arch x86_64 (or aarch64, amd64), as Apple's
++  // compilers spell it, picks the architecture of a generic name (clang, cc),
++  // or agrees with the one in the name or --target. An -arch that does
++  // neither stays unclaimed, which is an error for a target-specific option.
++  if (Target.isOSCosmo()) {
++    auto ArchOf = [](StringRef V) {
++      return llvm::StringSwitch<llvm::Triple::ArchType>(V)
++          .Case("arm64", llvm::Triple::aarch64)
++          .Case("aarch64", llvm::Triple::aarch64)
++          .Case("x86_64", llvm::Triple::x86_64)
++          .Case("amd64", llvm::Triple::x86_64)
++          .Default(llvm::Triple::UnknownArch);
++    };
++    llvm::Triple::ArchType Want = llvm::Triple::UnknownArch;
++    bool Ok = true;
++    for (const Arg *A : Args.filtered(options::OPT_arch)) {
++      llvm::Triple::ArchType T = ArchOf(A->getValue());
++      Ok &= T != llvm::Triple::UnknownArch &&
++            (Want == llvm::Triple::UnknownArch || Want == T);
++      Want = T;
++    }
++    bool Named = !D.ClangNameParts.TargetPrefix.empty() ||
++                 Args.hasArg(options::OPT_target);
++    if (Want != llvm::Triple::UnknownArch && Ok &&
++        (!Named || Want == Target.getArch())) {
++      Target.setArch(Want);
++      for (Arg *A : Args.filtered(options::OPT_arch))
++        A->claim();
++    }
++  }
++
+   // Handle pseudo-target flags '-mlittle-endian'/'-EL' and
+   // '-mbig-endian'/'-EB'.
+   if (Arg *A = Args.getLastArgNoClaim(options::OPT_mlittle_endian,
+@@ -7102,6 +7134,8 @@
                                        const llvm::Triple &Target) const {
  
    auto &TC = ToolChains[Target.str()];

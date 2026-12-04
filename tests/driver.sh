@@ -327,6 +327,23 @@ EOF
   grep -q "AddressSanitizer isn't supported" "$o/asan $a.err"
   ok "$comp $a: -mdbg and AddressSanitizer fail at once"
 
+  # -arch, as Apple's compilers (and CMake on macOS) spell the target: the generic name builds
+  # for it, an APE by default; a per-architecture name takes only its own
+  case $comp:$compilers in
+    clang:gcc*) gen=$bin/clang ;;
+    *) gen=$bin/cc ;;
+  esac
+  case $a in x86_64) mine=x86_64 other=arm64 ;; *) mine=arm64 other=x86_64 ;; esac
+  "$gen" -arch "$mine" -o "$o/arch $a" "$d/main.c" -include "$d/inc dir/pre.h" \
+    -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir"
+  [ "$(head -c6 "$o/arch $a")" = MZqFpD ]
+  check "$o/arch $a" "$a"
+  "$cc" -arch "$mine" -arch "$a" -c -o "$o/arch $a.o" "$d/main.c" -include "$d/inc dir/pre.h" \
+    -imacros "$d/inc dir/mac.h" -isystem "$d/sys dir"
+  if "$cc" -arch "$other" -c -o "$o/arch other $a.o" "$d/main.c" 2>/dev/null; then exit 1; fi
+  if "$gen" -arch i386 -c -o "$o/arch i386 $a.o" "$d/main.c" 2>/dev/null; then exit 1; fi
+  ok "$comp $a: -arch"
+
   # -E alone leaves normalize.inc out, as upstream's cosmocross did: build systems read its
   # output as text, which its typedefs broke (gnulib's configure, dash's mkbuiltins). A compile
   # includes it, also -save-temps', whose preprocessed file then compiles without it.

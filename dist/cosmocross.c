@@ -82,6 +82,46 @@ static bool WantsAsan(const char *a) {
   return false;
 }
 
+// -arch's names for our two targets: Apple's and the GNU triples' spellings
+static const char *ArchName(const char *a) {
+  if (!strcmp(a, "arm64") || !strcmp(a, "aarch64"))
+    return "aarch64";
+  if (!strcmp(a, "x86_64") || !strcmp(a, "amd64"))
+    return "x86_64";
+  Fatal(Cat3("-arch ", a,
+             ": the targets are arm64 (aarch64) and x86_64 (amd64)"));
+  return 0;
+}
+
+// Takes the -arch flags out of argv, and returns the target that they name:
+// the generic names' (cc, gcc, ...) choice, or else the driver's own <arch>.
+// One target per compiler: fatcosmocc builds both.
+static const char *ArchFlags(int *argc, char **argv, const char *arch,
+                             bool generic) {
+  const char *want = 0;
+  int n = 1;
+  for (int i = 1; i < *argc; ++i) {
+    if (strcmp(argv[i], "-arch")) {
+      argv[n++] = argv[i];
+      continue;
+    }
+    if (i + 1 == *argc)
+      Fatal("-arch needs a target: arm64 or x86_64");
+    const char *a = ArchName(argv[++i]);
+    if (want && strcmp(want, a))
+      Fatal("one -arch per compiler: fatcosmocc builds programs for both");
+    want = a;
+  }
+  argv[n] = 0;
+  *argc = n;
+  if (!want)
+    return arch;
+  if (!generic && strcmp(want, arch))
+    Fatal(Cat3(Cat3("this compiler builds ", arch, " programs: for -arch "),
+               want, ", run cc or its <arch>-unknown-cosmo- name"));
+  return want;
+}
+
 int main(int argc, char *argv[]) {
   const char *argv0 = argc > 0 && argv[0] ? argv[0] : "cosmocross";
   prog = BaseName(argv0);
@@ -128,8 +168,7 @@ int main(int argc, char *argv[]) {
     Fatal("run this as <arch>-unknown-cosmo-cc or -c++, or as cc, c++, gcc "
           "or g++");
   }
-  bool x86 = !strcmp(arch, "x86_64");
-  if (!x86 && strcmp(arch, "aarch64"))
+  if (strcmp(arch, "x86_64") && strcmp(arch, "aarch64"))
     Fatal("unsupported architecture");
   bool cplusplus = EndsWith(name, "++");
 
@@ -152,6 +191,11 @@ int main(int argc, char *argv[]) {
 
   if (argc > 1 && !strcmp(argv[1], "--help"))
     Help();
+
+  // -arch ARCH, as Apple's compilers spell the target (CMake passes it on a
+  // Mac): the generic names build for it, the others check it's theirs
+  arch = ArchFlags(&argc, argv, arch, generic);
+  bool x86 = !strcmp(arch, "x86_64");
 
   // the library mode, the language and the startup file
   const char *mode = "", *x = 0, *crt = "crt";
