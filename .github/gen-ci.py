@@ -138,7 +138,7 @@ for j, needs, cmd, t, env in jobs:
     lines += [f'          {e}\n' for e in env]
     if j.split('_')[0] in WARM:  # also after a failure, and not for a cancelled run
       lines.append('''      - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 ''')

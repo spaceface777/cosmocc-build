@@ -512,7 +512,9 @@ warm_get() {  # warm_get <output>: its job's last warm caches into $O/warm, and 
   date +%s >"$O/warm.start"
 }
 
-warm_put() {  # warm_put <output>: save the warm caches that its job used, if any
+# warm_put <output> <status>: save the warm caches that its job used, if any. A job that failed
+# (<status> isn't success) may have stopped before it used them: it keeps the ones it didn't use too
+warm_put() {
   local start c t
   [ -d "$O/warm" ] || return 0
   # only what this job used: ccache sets the modification time of the entries that it hits
@@ -521,13 +523,17 @@ warm_put() {  # warm_put <output>: save the warm caches that its job used, if an
   if [ -d "$O/warm/ccache" ]; then
     c=$(warm_ccache)
     CCACHE_DIR=$O/warm/ccache "$c" --show-stats || :
-    CCACHE_DIR=$O/warm/ccache "$c" --evict-older-than "$(($(date +%s) - start))s" >/dev/null
+    if [ "$2" = success ]; then
+      CCACHE_DIR=$O/warm/ccache "$c" --evict-older-than "$(($(date +%s) - start))s" >/dev/null
+    fi
   fi
   if [ -d "$O/warm/thinlto" ]; then
     # hits: restored objects that lld read; misses: the ones that it wrote
     log "ThinLTO cache: $(find "$O/warm/thinlto" -type f ! -newermt "@$start" -newerat "@$start" |
       wc -l) hits, $(find "$O/warm/thinlto" -type f -newermt "@$start" | wc -l) misses"
-    find "$O/warm/thinlto" -type f ! -newerat "@$start" -delete
+    if [ "$2" = success ]; then
+      find "$O/warm/thinlto" -type f ! -newerat "@$start" -delete
+    fi
   fi
   tar -C "$O/warm" -cf - . | zstd -T0 -3 -q >"$O/warm.tar.zst"
   t=$(warm_tag "$1" "$(warm_branch)")
@@ -1307,9 +1313,9 @@ case ${1:-} in
   prune) prune ;;
   train) train "$2" ;;
   check) check "$2" ;;
-  warm-put) warm_put "$2" ;;
-  *) echo "usage: $0 plan | build|train|check|package|warm-put <output> | release | mirror |" \
-       "prune" >&2
+  warm-put) warm_put "$2" "$3" ;;
+  *) echo "usage: $0 plan | build|train|check|package <output> | warm-put <output> <status> |" \
+       "release | mirror | prune" >&2
      exit 2 ;;
 esac
 if [ -n "${WARNED:-}" ]; then

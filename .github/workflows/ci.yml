@@ -101,7 +101,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
@@ -140,7 +140,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
@@ -196,7 +196,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
@@ -217,7 +217,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
@@ -255,7 +255,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
@@ -293,7 +293,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
@@ -314,7 +314,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
@@ -335,7 +335,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
@@ -374,7 +374,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
@@ -430,7 +430,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
@@ -451,7 +451,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
@@ -489,7 +489,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
@@ -527,7 +527,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
@@ -548,7 +548,7 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
       - if: ${{ !cancelled() }}
-        run: sh .github/run.sh warm-put ${{ matrix.output }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
