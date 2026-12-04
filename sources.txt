@@ -1,5 +1,7 @@
 # Pinned sources: <name> <url> <sha256>. src() unpacks each into $O/src/<name> and applies
 # the series patches/<name>/*.patch. Bumping a line only invalidates the jobs whose USES list it.
+# GNU sources come through ftpmirror.gnu.org, which redirects each download to a nearby mirror
+# (ftp.gnu.org itself is often slow or down); src's retries re-resolve one that lags a release.
 
 # seed: a native package of an earlier release of ours, whose LLVM builds LLVM and whose layout
 # every tool job's toolchain has (its version is the release that ci.sh prune always keeps; both
@@ -14,16 +16,16 @@ tzcode       https://data.iana.org/time-zones/releases/tzcode2026f.tar.gz       
 tzdata       https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz                                              01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d
 
 # tools
-make         https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz                                                            dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3
+make         https://ftpmirror.gnu.org/gnu/make/make-4.4.1.tar.gz                                                      dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3
 ninja        https://github.com/ninja-build/ninja/archive/refs/tags/v1.13.2.tar.gz                                     974d6b2f4eeefa25625d34da3cb36bdcebe7fbce40f4c16ac0835fd1c0cbae17
 ccache       https://github.com/ccache/ccache/releases/download/v4.14.3/ccache-4.14.3.tar.xz                           e1999132cf7dbce48de7d946b767f3e26ea09adcb5daa4a7103a8fa09ee0637d
 cmake        https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5.tar.gz                              a0c54c88abb8078dd8eccadb717fc6bb194bf18e7d44c86309910288886e04e2
 git          https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz                                    f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
-binutils     https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz                                                     154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff
-gcc          https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz                                                  e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e
+binutils     https://ftpmirror.gnu.org/gnu/binutils/binutils-2.47.tar.xz                                               154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff
+gcc          https://ftpmirror.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz                                            e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e
 llvm         https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/llvm-project-23.1.6.src.tar.xz      d3b86ab29cfb4445a6652e5c2642ccc75e04e38084dde3701d323320f35a31da
 picolibc     https://github.com/picolibc/picolibc/releases/download/1.8.12/picolibc-1.8.12.tar.xz                      64e8c412e1c40fa6eb1a72d2b5cdbcbfe6ceca4cbea454edbad54557ffc747fa
-bash         https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz                                                              0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba
+bash         https://ftpmirror.gnu.org/gnu/bash/bash-5.3.tar.gz                                                        0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba
 libarchive   https://github.com/libarchive/libarchive/releases/download/v3.8.11/libarchive-3.8.11.tar.xz               a3dc0872b1b39da34dc18ef1b944f0f11ffd37425d70ae04be679279f1cf43d2
 
 # tool dependencies (built static, per job)
@@ -36,28 +38,28 @@ pcre2        https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49
 bzip2        https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz                                                       ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269
 sqlite       https://sqlite.org/2026/sqlite-autoconf-3540100.tar.gz                                                    926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e
 libffi       https://github.com/libffi/libffi/releases/download/v3.8.2/libffi-3.8.2.tar.gz                             a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92
-ncurses      https://ftp.gnu.org/gnu/ncurses/ncurses-6.6.tar.gz                                                        355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11
+ncurses      https://ftpmirror.gnu.org/gnu/ncurses/ncurses-6.6.tar.gz                                                  355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11
 libedit      https://thrysoee.dk/editline/libedit-20260512-3.1.tar.gz                                                  432d5e7ea8b0116dd39f2eca7bc11d0eed77faa6b77ea526ace89907c23ea4a0
 pkgconf      https://distfiles.ariadne.space/pkgconf/pkgconf-3.0.11.tar.xz                                             d0cd841bc8e55b9da888106c00dc256d05b7d1d8e5a46f4be4eb4c5125bd2dc4
 cacert       https://curl.se/ca/cacert-2026-11-05.pem                                                                  427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285
 # git's TLS stack (tools/git.sh: GPL-2.0-only git can't link OpenSSL), with gmp below
-nettle       https://ftp.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz                                                       fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5
-libtasn1     https://ftp.gnu.org/gnu/libtasn1/libtasn1-4.21.0.tar.gz                                                   1d8a444a223cc5464240777346e125de51d8e6abf0b8bac742ac84609167dc87
+nettle       https://ftpmirror.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz                                                 fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5
+libtasn1     https://ftpmirror.gnu.org/gnu/libtasn1/libtasn1-4.21.0.tar.gz                                             1d8a444a223cc5464240777346e125de51d8e6abf0b8bac742ac84609167dc87
 gnutls       https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.14.tar.xz                                         7e2d258071f5db9620aa7ff34259331d004f7beafa3eb18560cfaf60acfbf02a
 gmp          https://gcc.gnu.org/pub/gcc/infrastructure/gmp-6.3.0.tar.bz2                                              ac28211a7cfb609bae2e2c8d6058d66c8fe96434f740cf6fe2e47b000d1c20cb
 mpfr         https://gcc.gnu.org/pub/gcc/infrastructure/mpfr-4.2.2.tar.bz2                                             9ad62c7dc910303cd384ff8f1f4767a655124980bb6d8650fe62c815a231bb7b
 mpc          https://gcc.gnu.org/pub/gcc/infrastructure/mpc-1.3.1.tar.gz                                               ab642492f5cf882b74aa0cb730cd410a81edcdbec895183ce930e706c1c759b8
 
 # POSIX userland (xz uses the pin above)
-coreutils    https://ftp.gnu.org/gnu/coreutils/coreutils-9.4.tar.xz                                                ea613a4cf44612326e917201bbbcdfbd301de21ffc3b59b6e5c07e040b275e52
+coreutils    https://ftpmirror.gnu.org/gnu/coreutils/coreutils-9.4.tar.xz                                          ea613a4cf44612326e917201bbbcdfbd301de21ffc3b59b6e5c07e040b275e52
 dash         https://deb.debian.org/debian/pool/main/d/dash/dash_0.5.12.orig.tar.gz                                6a474ac46e8b0b32916c4c60df694c82058d3297d8b385b74508030ca4a8f28a
-sed          https://ftp.gnu.org/gnu/sed/sed-4.9.tar.xz                                                            6e226b732e1cd739464ad6862bd1a1aba42d7982922da7a53519631d24975181
-grep         https://ftp.gnu.org/gnu/grep/grep-3.11.tar.xz                                                          1db2aedde89d0dea42b16d9528f894c8d15dae4e190b59aecc78f5a951276eab
-gawk         https://ftp.gnu.org/gnu/gawk/gawk-5.3.2.tar.xz                                                         f8c3486509de705192138b00ef2c00bbbdd0e84c30d5c07d23fc73a9dc4cc9cc
-diffutils    https://ftp.gnu.org/gnu/diffutils/diffutils-3.10.tar.xz                                                90e5e93cc724e4ebe12ede80df1634063c7a855692685919bfe60b556c9bd09e
-findutils    https://ftp.gnu.org/gnu/findutils/findutils-4.10.0.tar.xz                                              1387e0b67ff247d2abde998f90dfbf70c1491391a59ddfecb8ae698789f0a4f5
-patch        https://ftp.gnu.org/gnu/patch/patch-2.8.tar.xz                                                        f87cee69eec2b4fcbf60a396b030ad6aa3415f192aa5f7ee84cad5e11f7f5ae3
-gzip         https://ftp.gnu.org/gnu/gzip/gzip-1.13.tar.xz                                                         7454eb6935db17c6655576c2e1b0fabefd38b4d0936e0f87f48cd062ce91a057
+sed          https://ftpmirror.gnu.org/gnu/sed/sed-4.9.tar.xz                                                      6e226b732e1cd739464ad6862bd1a1aba42d7982922da7a53519631d24975181
+grep         https://ftpmirror.gnu.org/gnu/grep/grep-3.11.tar.xz                                                    1db2aedde89d0dea42b16d9528f894c8d15dae4e190b59aecc78f5a951276eab
+gawk         https://ftpmirror.gnu.org/gnu/gawk/gawk-5.3.2.tar.xz                                                   f8c3486509de705192138b00ef2c00bbbdd0e84c30d5c07d23fc73a9dc4cc9cc
+diffutils    https://ftpmirror.gnu.org/gnu/diffutils/diffutils-3.10.tar.xz                                          90e5e93cc724e4ebe12ede80df1634063c7a855692685919bfe60b556c9bd09e
+findutils    https://ftpmirror.gnu.org/gnu/findutils/findutils-4.10.0.tar.xz                                        1387e0b67ff247d2abde998f90dfbf70c1491391a59ddfecb8ae698789f0a4f5
+patch        https://ftpmirror.gnu.org/gnu/patch/patch-2.8.tar.xz                                                  f87cee69eec2b4fcbf60a396b030ad6aa3415f192aa5f7ee84cad5e11f7f5ae3
+gzip         https://ftpmirror.gnu.org/gnu/gzip/gzip-1.13.tar.xz                                                   7454eb6935db17c6655576c2e1b0fabefd38b4d0936e0f87f48cd062ce91a057
 file         https://astron.com/pub/file/file-5.46.tar.gz                                                          c9cc77c7c560c543135edc555af609d5619dbef011997e988ce40a3d75d86088
 
 # Python (tools/python.sh) and the pinned pure-Python packages that west build -b native_sim
