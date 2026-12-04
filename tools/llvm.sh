@@ -171,10 +171,16 @@ rt() {
 
 # llvm_config <cmake command>...: run it with LLVM's configuration, the packages' LLVM's and the
 # bootstrap's: clang and lld, the three targets, one multicall program targeting cosmo by default,
-# no tests, docs or unused tools, and no version control revision in clang's version (the sources
-# are in this repository's checkout, whose commit would make every build differ)
+# no tests, docs or unused tools. Its revision (clang --version: "(cosmocc-<hash>)") is LLVM's
+# source key: the pinned release and our patches, not this checkout's commit, which would make
+# every build differ. LLVM's caches compare it: without one, lld's ThinLTO cache reused objects
+# that an LLVM with other patches but the same version had generated (its key has the bitcode,
+# the options, the version and the revision, not the compiler), as clang reuses precompiled
+# headers and modules
 llvm_config() {
-  "$@" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \
+  local rev
+  rev=$(USES=llvm; KEY_NOLIB=1; key /dev/null)  # (key reads its files: none, but the sources)
+  "$@" -DLLVM_FORCE_VC_REVISION="cosmocc-$(echo "$rev" | cut -c1-12)" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \
     -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DLLVM_ENABLE_PROJECTS="clang;lld" \
     -DLLVM_TARGETS_TO_BUILD="X86;AArch64;ARM" -DLLVM_TOOL_LLVM_DRIVER_BUILD=ON \
     -DLLVM_DEFAULT_TARGET_TRIPLE=$ARCH-unknown-linux-cosmo -DCLANG_DEFAULT_LINKER=lld \
