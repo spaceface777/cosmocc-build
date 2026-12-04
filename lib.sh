@@ -360,7 +360,9 @@ seed_toolchain() {
     done
   fi
   seed_cpp_wrappers "$1"
-  clang_intrinsics "$1"
+  if [ -z "${NOLIBC:-}" ]; then  # (the libc's headers: none in a NOLIBC job's)
+    clang_intrinsics "$1"
+  fi
 }
 
 # profile_rt <bin> <sysroot> <resource dir> <builddir> <arch>...: compiler-rt's profile runtime
