@@ -43,7 +43,7 @@ libedit      https://thrysoee.dk/editline/libedit-20260512-3.1.tar.gz           
 pkgconf      https://distfiles.ariadne.space/pkgconf/pkgconf-3.0.11.tar.xz                                             d0cd841bc8e55b9da888106c00dc256d05b7d1d8e5a46f4be4eb4c5125bd2dc4
 cacert       https://curl.se/ca/cacert-2026-12-03.pem                                                                  e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12
 # git's TLS stack (tools/git.sh: GPL-2.0-only git can't link OpenSSL), with gmp below
-nettle       https://ftpmirror.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz                                                 fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5
+nettle       https://ftpmirror.gnu.org/gnu/nettle/nettle-4.0.tar.gz                                                    3addbc00da01846b232fb3bc453538ea5468da43033f21bb345cb1e9073f5094
 libtasn1     https://ftpmirror.gnu.org/gnu/libtasn1/libtasn1-4.21.0.tar.gz                                             1d8a444a223cc5464240777346e125de51d8e6abf0b8bac742ac84609167dc87
 gnutls       https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.14.tar.xz                                         7e2d258071f5db9620aa7ff34259331d004f7beafa3eb18560cfaf60acfbf02a
 gmp          https://gcc.gnu.org/pub/gcc/infrastructure/gmp-6.3.0.tar.bz2                                              ac28211a7cfb609bae2e2c8d6058d66c8fe96434f740cf6fe2e47b000d1c20cb
