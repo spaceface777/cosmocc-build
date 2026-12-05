@@ -28,10 +28,10 @@ on:
         description: "why the reused build still fits, for the release notes (with vouch)"
         default: ""
       no_vouch:
-        description: "1: build everything from this commit's inputs"
+        description: "1: require all inputs to match, without requesting checks"
         default: ""
       force:
-        description: "also run: boot, llvm (rebuild and compare) and/or selfcheck"
+        description: "also run: boot, llvm (rebuild and compare) and/or selfcheck (requires matching seed); checks imply no_vouch"
         default: ""
 
 name: ci

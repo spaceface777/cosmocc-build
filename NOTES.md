@@ -141,10 +141,14 @@ A run by hand takes these inputs, as in `gh workflow run ci.yml -r main -f vouch
 | Workflow input | Effect |
 |---|---|
 | `vouch=llvm`, `profile`, `gcc`, or a list such as `llvm,profile` | Reuse a result whose weak input changed: LLVM, its profile, or GCC's profile. Supply `vouch_message` with the reason. |
-| `no_vouch=1` | Require all inputs to match. On the default branch, also run the self-check. |
+| `no_vouch=1` | Require all inputs to match, without requesting any checks. |
 | `force=llvm` | Rebuild LLVM with the same builder and compare. |
 | `force=selfcheck` | Build LLVM with itself and compare. The seed must have the same LLVM sources. |
 | `force=boot` | Build LLVM with Debian's Clang 19, then build LLVM, GCC and the deps job's libraries with that bootstrap instead of the seed. Use it when the libc's ABI changes. |
+
+Both `force=llvm` and `force=selfcheck` imply `no_vouch=1`. When LLVM's sources change,
+use `no_vouch=1` to build a release from the new inputs, pin that release as the seed, then
+request `force=selfcheck`.
 
 ### Object ABI
 

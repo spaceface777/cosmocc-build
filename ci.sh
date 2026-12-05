@@ -42,8 +42,8 @@
 #
 # FORCE (a workflow input, a comma-separated list) adds: boot (the bootstrap, which then builds
 # LLVM: a new profile and llvm), llvm (build llvm again and compare it with the stored one) and
-# selfcheck (build llvm again with itself, and compare). A NO_VOUCH=1 pipeline on the default
-# branch has the self-check too, and the release waits for the checks. A check implies NO_VOUCH=1.
+# selfcheck (build llvm again with itself, and compare). The release waits for the requested
+# checks. A check implies NO_VOUCH=1, but NO_VOUCH=1 alone requests no checks.
 #
 # Each package archive has a BUILD_INFO: the release's name, commit, pipeline, tool versions and
 # how its LLVM was built (notes). Its pipeline is the one that built the packages. A release
@@ -640,14 +640,13 @@ plan() {
   if forced boot; then
     export BUILDER=boot
   fi
-  # the checks: llvm built again by its builder (FORCE=llvm), or by itself (FORCE=selfcheck, and
-  # every NO_VOUCH=1 pipeline of the default branch); the release waits for them
+  # the checks: llvm built again by its builder (FORCE=llvm), or by itself (FORCE=selfcheck);
+  # the release waits for them
   CHECKS=
   if forced llvm; then
     CHECKS=repro
   fi
-  if forced selfcheck ||
-    { [ -n "${NO_VOUCH:-}" ] && [ "$BRANCH" = "$DEFAULT_BRANCH" ]; }; then
+  if forced selfcheck; then
     CHECKS="${CHECKS:+$CHECKS }selfcheck"
   fi
   # a check builds llvm from this pipeline's inputs, so llvm must be built from them too
