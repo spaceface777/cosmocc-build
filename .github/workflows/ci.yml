@@ -74,6 +74,7 @@ jobs:
       package_amd64: ${{ steps.plan.outputs.package_amd64 }}
       package_arm64: ${{ steps.plan.outputs.package_arm64 }}
       package_fat: ${{ steps.plan.outputs.package_fat }}
+      compress: ${{ steps.plan.outputs.compress }}
       release: ${{ steps.plan.outputs.release }}
       prune: ${{ steps.plan.outputs.prune }}
       vars: ${{ steps.plan.outputs.vars }}
@@ -627,6 +628,46 @@ jobs:
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-base-${{ matrix.name }}
+          path: o/raw/part-base/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-metadata-amd64-${{ matrix.name }}
+          path: o/raw/part-metadata-amd64/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-userspace-amd64-${{ matrix.name }}
+          path: o/raw/part-userspace-amd64/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-gcc-amd64-${{ matrix.name }}
+          path: o/raw/part-gcc-amd64/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-llvm-amd64-${{ matrix.name }}
+          path: o/raw/part-llvm-amd64/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
 
   package_arm64:
     needs: [plan, tools_arm64, gcc_arm64, libc_amd64]
@@ -644,6 +685,46 @@ jobs:
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-base-${{ matrix.name }}
+          path: o/raw/part-base/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-metadata-arm64-${{ matrix.name }}
+          path: o/raw/part-metadata-arm64/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-userspace-arm64-${{ matrix.name }}
+          path: o/raw/part-userspace-arm64/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-gcc-arm64-${{ matrix.name }}
+          path: o/raw/part-gcc-arm64/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-llvm-arm64-${{ matrix.name }}
+          path: o/raw/part-llvm-arm64/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
 
   package_fat:
     needs: [plan, tools_amd64, gcc_amd64, tools_arm64, gcc_arm64]
@@ -661,9 +742,71 @@ jobs:
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-base-${{ matrix.name }}
+          path: o/raw/part-base/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-metadata-fat-${{ matrix.name }}
+          path: o/raw/part-metadata-fat/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-userspace-fat-${{ matrix.name }}
+          path: o/raw/part-userspace-fat/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-gcc-fat-${{ matrix.name }}
+          path: o/raw/part-gcc-fat/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-part-llvm-fat-${{ matrix.name }}
+          path: o/raw/part-llvm-fat/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+
+  compress:
+    needs: [plan, package_amd64, package_arm64, package_fat]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.compress != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.compress) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: raw-${{ matrix.output }}-*
+          path: o/raw
+          merge-multiple: true
+      - run: sh .github/run.sh compress ${{ matrix.output }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
+          COMMIT_TITLE: ${{ needs.plan.outputs.title }}
 
   release:
-    needs: [plan, package_amd64, package_arm64, package_fat, check_amd64, check_arm64]
+    needs: [plan, compress, check_amd64, check_arm64]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.release != '[]' }}
     strategy:
       fail-fast: false

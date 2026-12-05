@@ -395,7 +395,9 @@ fat_or_copy() {
       -W "$O/aarch64/libc/bin/ape-arm64.exe"
     # with the symbol tables, which symtabs.tar.xz also gets
     "$APELINK" -0 "$@" -o "$OUT/$name" "$x" "$a"
-    save_symtabs "$OUT/$name" "$name"
+    if [ -z "${PACKAGE_PARTS:-}" ] || [ "$flavor" = full ]; then
+      save_symtabs "$OUT/$name" "$name"
+    fi
   else
     echo "package: no x86_64 slice for $1" >&2
     exit 1
@@ -579,22 +581,29 @@ tracing
 rm -rf "$O/test"
 OUT=$PKG
 
-# xz: BCJ filters for both architectures' code (about 7% smaller); one thread, so one block,
-# with a 256 MiB dictionary, which reaches the repeats between programs and between the libc's
-# modes: 7.8% smaller than -T0's 9e (64 MiB, 192 MiB blocks), in about twice the time, 2.7 GB
-# to compress and 264 MB to decompress. No memory limit:
-# xz would shrink the dictionary to meet one, and the archive would depend on the runner.
-export XZ_OPT="-T1 $filters --lzma2=preset=9,dict=256MiB"
-tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cJf "$O/$archive" cosmocc
-if tar -tvf "$O/$archive" | grep '^[hl]'; then
-  echo "package: the archive holds links" >&2
-  exit 1
+# CI hands the exact tested tar records to independent compression jobs. Keep the local
+# package.sh interface (a complete archive) unchanged.
+if [ -n "${PACKAGE_PARTS:-}" ]; then
+  tar -C "$O" --format=gnu --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+    -cf "$O/$archive.tar" cosmocc
+  python3 -I "$ROOT/dist/package-parts.py" split "$O/$archive.tar" "$PACKAGE_VARIANT" "$PACKAGE_PARTS"
+  rm "$O/$archive.tar"
+else
+  # BCJ filters for the architectures' code (about 7% smaller), one thread and a 256 MiB
+  # dictionary to reach repeats between programs and the libc's modes. About 2.7 GB to
+  # compress and 264 MB to decompress. Don't impose a memory limit that shrinks the dictionary.
+  export XZ_OPT="-T1 $filters --lzma2=preset=9,dict=256MiB"
+  tar -C "$O" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cJf "$O/$archive" cosmocc
+  if tar -tvf "$O/$archive" | grep '^[hl]'; then
+    echo "package: the archive holds links" >&2
+    exit 1
+  fi
 fi
 
 # The symbol tables of the programs that the package still has. They are not code: no BCJ filter.
 # One xz block (-T1), with one window over all the tables, e.g. a program's two slices; the
 # zip assets were each DEFLATE-compressed on their own.
-if [ "$variant" = fat ]; then
+if [ "$variant" = fat ] && { [ -z "${PACKAGE_PARTS:-}" ] || [ "$flavor" = full ]; }; then
   find "$SYMTABS" -type f -name 'symtab.*' | while read -r f; do
     d=${f%/*}
     if [ ! -f "$OUT/${d#"$SYMTABS"/}" ]; then
@@ -613,8 +622,8 @@ if [ "$variant" = fat ]; then
 fi
 
 
-if [ "$variant" = fat ]; then
+if [ "$variant" = fat ] && { [ -z "${PACKAGE_PARTS:-}" ] || [ "$flavor" = full ]; }; then
   cp "$OUT/bin/bsdtar" "$O/bsdtar"
   ls -l "$O/symtabs.tar.xz"
 fi
-ls -l "$O/$archive"
+[ -n "${PACKAGE_PARTS:-}" ] || ls -l "$O/$archive"

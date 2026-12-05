@@ -2,7 +2,7 @@
 # gen-ci.py: writes .github/workflows/ci.yml, whose jobs are the stages of ci.sh's plan: each
 # architecture's chain (the bootstrap GCC, libc, boot, instr, train, profile, llvm, then tools and
 # check, and GCC after the libc, beside the rest), so that neither waits for the other's, then the packages, each after only what it's made from (a
-# native package has its own architecture's tools and the other's libc), then the release and
+# native package has its own architecture's tools and the other's libc), shared compression, then the release and
 # the pruning. Run it after changing the stages: python3 .github/gen-ci.py
 import os
 
@@ -96,13 +96,15 @@ for a in ARCHS:
         jobs.append((f'{s}_{a}', needs, cmd, t, env))
 # each runner's packages: its tools and GCCs (gcc_<arch>, beside the LLVM chain), and the other's
 # libc; the fat ones, everything. A matrix of the flavors (full, gcc, clang), one runner each. The
-# checks run beside them: only the release waits for them
+# checks run beside them: only the release waits for them. The compression matrix receives the
+# tested, deterministic tar records via short-lived workflow artifacts.
 for a in ARCHS:
     jobs.append((f'package_{a}', [f'tools_{a}', f'gcc_{a}', f'libc_{OTHER[a]}'], 'package', 120, []))
 jobs.append(('package_fat', [f'{s}_{a}' for a in ARCHS for s in ('tools', 'gcc')], 'package', 120,
              []))
-jobs.append(('release', ['package_amd64', 'package_arm64', 'package_fat']
-             + [f'check_{a}' for a in ARCHS], 'release', 120, ['PUBLISH: ${{ matrix.publish }}']))
+jobs.append(('compress', ['package_amd64', 'package_arm64', 'package_fat'], 'compress', 120, []))
+jobs.append(('release', ['compress'] + [f'check_{a}' for a in ARCHS],
+             'release', 120, ['PUBLISH: ${{ matrix.publish }}']))
 jobs.append(('prune', ['release'], 'prune', 30, []))
 
 out = [HEAD, '''  plan:
@@ -137,12 +139,32 @@ for j, needs, cmd, t, env in jobs:
     timeout-minutes: {t}
     steps:
       - uses: actions/checkout@v4
-      - run: sh .github/run.sh {cmd}{arg}
+''']
+    if j == 'compress':
+        lines.append('''      - uses: actions/download-artifact@v4
+        with:
+          pattern: raw-${{ matrix.output }}-*
+          path: o/raw
+          merge-multiple: true
+''')
+    lines.append(f'''      - run: sh .github/run.sh {cmd}{arg}
         env:
           PLAN_VARS: ${{{{ needs.plan.outputs.vars }}}}
           COMMIT_TITLE: ${{{{ needs.plan.outputs.title }}}}
-''']
+''')
     lines += [f'          {e}\n' for e in env]
+    if j.startswith('package_'):
+        arch = j.split('_')[1]
+        for group in ['part-base'] + [f'part-{k}-{arch}' for k in ('metadata', 'userspace', 'gcc', 'llvm')]:
+            lines.append(f'''      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-{group}-${{{{ matrix.name }}}}
+          path: o/raw/{group}/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+''')
     if j.split('_')[0] in WARM:  # also after a failure, and not for a cancelled run
       lines.append('''      - if: ${{ !cancelled() }}
         run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}

@@ -1,8 +1,9 @@
 #!/bin/sh
 # CI driver for .github/workflows/ci.yml (through .github/run.sh). Each job output is stored
 # once, in the build cache: the container package ghcr.io/<owner>/cosmocc-build-cache, as the tag
-# <output>.<key> (ctag) of an OCI artifact whose one layer is the output's .tar.xz, where <key>
-# is the output's .key (lib.sh). Keys depend only on the repository, so the plan job computes
+# <output>.<key> (ctag) of an OCI artifact whose one layer is the output's .tar.xz (or a raw
+# tar of already-compressed parts), where <key> is the output's .key (lib.sh). Keys depend
+# only on the repository, so the plan job computes
 # all of them first. It then lists, for each stage of the workflow, only the jobs whose outputs
 # are missing; a stage with none is skipped.
 #
@@ -27,6 +28,7 @@
 #   pkg/<flavor>-<amd64|arm64|fat>    package.sh --flavor <flavor> [--native]: each flavor (full,
 #                                     both compilers; gcc; clang) natively on each runner, and fat,
 #                                     in jobs package-<flavor>-<variant>
+#   part-<class>[-<variant>]          compressed shared tar records and their manifests
 #   release                           the tag of the release that has these packages' files
 # The training jobs run only when the profile's key isn't stored, and only for the parts that
 # aren't stored: a pipeline that failed in the training trains only what it lacked.
@@ -53,9 +55,10 @@
 #   ci.sh build <output>    build a libc, a tool, llvm-instr or the profile, and store it
 #   ci.sh train <output>    run one workload of the training (<arch>/pgo/<part>)
 #   ci.sh check <output>    build llvm again and compare it with the stored one (<arch>/check/*)
-#   ci.sh package <output>  build a package from the stored libcs and tools, and store it
-#   ci.sh release           smoke-test the fat package. With PUBLISH set, also publish all
-#                           packages, unless the latest release has identical files.
+#   ci.sh package <output>  prepare and test a package, then split its tar records
+#   ci.sh compress <group>  compress the prepared tar records once per exact variant subset
+#   ci.sh release           assemble the archives, smoke-test the fat package and, with PUBLISH,
+#                           publish all packages unless the latest release has identical files.
 #   ci.sh mirror            upload the pinned sources that the release $MIRROR lacks (mirror;
 #                           release does it before it publishes)
 #   ci.sh prune             delete old releases and stale build-cache tags
@@ -71,6 +74,12 @@ TOOLS="pkgconf deps llvm gcc-x86_64 gcc-aarch64 cmake git python coreutils bsdta
 # and fat. All or none of them (plan), and the release has every one
 PACKAGES="full-amd64 full-arm64 full-fat gcc-amd64 gcc-arm64 gcc-fat clang-amd64 clang-arm64
   clang-fat"
+PARTS="part-base"
+for a in amd64 arm64 fat; do
+  for k in metadata userspace gcc llvm; do
+    PARTS="$PARTS part-$k-$a"
+  done
+done
 
 # pkg_archive <flavor>-<variant>: its archive, as package.sh names it: cosmocc[-<flavor>][-<arch>]
 # .tar.xz, the full flavor without a name of its own, the fat variant without an architecture
@@ -241,6 +250,7 @@ jobname() {
     x86_64/*) a=amd64 ;;
     aarch64/*) a=arm64 ;;
     pkg/*) echo "package-${1#pkg/}"; return ;;
+    part-*) echo "compress-${1#part-}"; return ;;
     *) echo "$1"; return ;;
   esac
   case $1 in
@@ -262,7 +272,7 @@ jobname() {
 # release: it smoke-tests the fat package on x86-64, whose packaging job ran its arm64 half
 runner() {
   case $1 in
-    x86_64/*|pkg/*-amd64|release|prune) echo ubuntu-24.04 ;;
+    x86_64/*|pkg/*-amd64|part-*-amd64|release|prune) echo ubuntu-24.04 ;;
     *) echo ubuntu-24.04-arm ;;
   esac
 }
@@ -306,10 +316,10 @@ inputs() {  # inputs pkg/<flavor>-<amd64|arm64|fat>: the outputs that the packag
 # keys: write each output's .key under $O/plan without building anything. The libc, tool and
 # training keys come from their own scripts (KEY_ONLY, lib.sh), in the order in which they use
 # each other's keys, the profile's and llvm's settled first (settle). A package's key covers
-# package.sh, dist/, tests/ and the keys of its inputs. The release key is a hash of the three
-# package keys.
+# package.sh, dist/, tests/ and the keys of its inputs. The release key includes the package
+# and compressed-group keys.
 keys() {
-  local a p t v
+  local a p t v g
   PLAN=$O/plan
   # the bootstraps first: the libc's GCC, and with BUILDER=boot the LLVM that builds LLVM and GCC
   for a in x86_64 aarch64; do
@@ -349,8 +359,19 @@ keys() {
     key "$ROOT/package.sh" $(find "$ROOT/dist" "$ROOT/tests" -type f | sort) \
       $(for i in $(inputs pkg/$v); do echo "$PLAN/$i/.key"; done) >"$PLAN/pkg/$v/.key"
   done
+  # Every group depends on the package trees it can receive. The release-specific BUILD_INFO
+  # record is stored separately, with the package metadata.
+  for g in $PARTS; do
+    mkdir -p "$PLAN/$g"
+    { echo "$g"; for v in $PACKAGES; do
+        case $g:$v in part-base:*|*-amd64:*-amd64|*-arm64:*-arm64|*-fat:*-fat)
+          cat "$PLAN/pkg/$v/.key" ;;
+        esac
+      done; } | sha256sum | cut -d' ' -f1 >"$PLAN/$g/.key"
+  done
   mkdir -p "$PLAN/release"
-  cat "$PLAN"/pkg/*/.key | sha256sum | cut -d' ' -f1 >"$PLAN/release/.key"
+  cat "$PLAN"/pkg/*/.key $(for g in $PARTS; do echo "$PLAN/$g/.key"; done) |
+    sha256sum | cut -d' ' -f1 >"$PLAN/release/.key"
 }
 
 # settle <output>: the key that <output> is fetched by, in place of its own where the plan took
@@ -458,30 +479,41 @@ fetch() {  # fetch <output>...: replace o/<output> with its stored copy
     log "fetch $x"
     rm -rf "${O:?}/$x"
     mkdir -p "$O/$x"
-    get "$(ref "$x")" "$O/fetch.tar.xz"
-    tar -C "$O/$x" -xJf "$O/fetch.tar.xz"
-    rm "$O/fetch.tar.xz"
+    case $x in
+      part-*)
+        get "$(ref "$x")" "$O/fetch.tar"
+        tar -C "$O/$x" -xf "$O/fetch.tar"
+        rm "$O/fetch.tar" ;;
+      *)
+        get "$(ref "$x")" "$O/fetch.tar.xz"
+        tar -C "$O/$x" -xJf "$O/fetch.tar.xz"
+        rm "$O/fetch.tar.xz" ;;
+    esac
   done
 }
 
 # store <output>: upload o/<output>, with its .key, to the build cache, unless a pipeline that
 # ran beside this one stored it first: the first stays, and the jobs after this one fetch it
 store() {
+  local file
   if stored "$1"; then
     case $1 in
-      pkg/*) ;;
+      pkg/*|part-*) ;;
       *) log "$1 is stored already: $(ref "$1")"; return ;;
     esac
-    # A package names the pipeline that built it (BUILD_INFO), and a release takes all three from
-    # one pipeline: the plan builds all three again when one is missing, so this one replaces a
-    # stored copy, which another pipeline made (one that stored it and failed in another package)
+    # The plan rebuilds the package set together. Replace an earlier pipeline's copy; the
+    # release checks every group's record fingerprint against its package metadata.
     warn "$1 was stored already, by another pipeline: replacing it with this one's"
     unstore "$1"
   fi
   log "store $1"
-  XZ_OPT=-T0 tar -C "$O/$1" -cJf "$O/store.tar.xz" .
-  put "$(ref "$1")" "$O/store.tar.xz" "$(cat "$O/plan/$1/.key")"
-  rm "$O/store.tar.xz"
+  case $1 in
+    # The expensive XZ compression has already happened; store its blocks as they are.
+    part-*) file=$O/store.tar; tar -C "$O/$1" -cf "$file" . ;;
+    *) file=$O/store.tar.xz; XZ_OPT=-T0 tar -C "$O/$1" -cJf "$file" . ;;
+  esac
+  put "$(ref "$1")" "$file" "$(cat "$O/plan/$1/.key")"
+  rm "$file"
 }
 
 # --- warm caches (lib.sh: ccache and lld's ThinLTO cache) ---------------------------------------
@@ -635,6 +667,7 @@ plan() {
   local f checks a boot missing p t c all v g
   # the scripts' functions keep their variables to themselves (tests/lint-sh.py)
   python3 -I "$ROOT/tests/lint-sh.py" || { echo "ci.sh: declare these variables local" >&2; exit 1; }
+  python3 -I "$ROOT/tests/package-parts.py"
   # the training builds each tool job once (pgo.sh): all but llvm (in parts of its own), GCC's
   # (which the seed's clang builds) and pkgconf (which python and git NEED, and build first)
   if [ "$(sh "$ROOT/pgo.sh" list jobs | tr ' ' '\n' | sort)" != \
@@ -721,15 +754,21 @@ plan() {
       checks="$checks $a/check/$c"
     done
   done
-  # All packages or none: each names the pipeline that built it in its BUILD_INFO, and a
-  # release must not mix packages of two pipelines (one that stored some and then failed).
+  # All packages and groups or none: each package names the pipeline that built it, and
+  # the compression jobs require the raw handoffs from all variants in their group.
   all=
   for v in $PACKAGES; do
     stored pkg/$v || all=1
   done
+  for g in $PARTS; do
+    stored "$g" || all=1
+  done
   if [ -n "$all" ]; then
     for v in $PACKAGES; do
       emit pkg/$v .package $(inputs pkg/$v)
+    done
+    for g in $PARTS; do
+      emit "$g" .compress
     done
   fi
   # The default branch publishes each new set of packages once. Other branches smoke-test
@@ -740,12 +779,12 @@ plan() {
       fetch release
       published "$(cat "$O/release/tag")" || unstore release
     fi
-    want release .publish $(for v in $PACKAGES; do echo pkg/$v; done) $checks
+    want release .publish $(for v in $PACKAGES; do echo pkg/$v; done) $PARTS $checks
     if [ -n "$JOBS" ]; then
       emit prune .prune release
     fi
   elif planned pkg/full-fat; then
-    emit release .release pkg/full-fat
+    emit release .release pkg/full-fat $PARTS
   fi
   if [ -z "$JOBS" ]; then
     log "Every output is stored already."
@@ -755,7 +794,7 @@ plan() {
   # RESOLVED, the notes on all of them. A release's tag is the day this run started (UTC) and
   # its number, the same in every job (release_version)
   { for g in $(for s in $STAGES; do echo ${s}_amd64 ${s}_arm64; done) package_amd64 \
-        package_arm64 package_fat release prune; do
+        package_arm64 package_fat compress release prune; do
       echo "$g=$(if [ -f "$O/stage-$g" ]; then jq -sc . "$O/stage-$g"; else echo '[]'; fi)"
     done
     printf 'vars=%s\n' "$(printf 'BUILDER=%s\nRESOLVED=%s\nCHECKS=%s\nRELEASE_VERSION=%s\n' \
@@ -922,28 +961,38 @@ release_version() {
   echo "${RELEASE_VERSION:?the plan sets RELEASE_VERSION}"
 }
 
-package() {  # package pkg/<flavor>-<amd64|arm64|fat>
-  local v f
-  keys  # first: its variables are the caller's (it sets v, a, t and the plan's RESOLVED)
+package() {  # package pkg/<flavor>-<amd64|arm64|fat>: prepare and test, no slow XZ yet
+  local v f archive
+  keys
   v=${1#pkg/}
   fetch $(inputs "$1")
-  # The archive's BUILD_INFO, and the hash of its other contents (package.sh), are kept beside
-  # it as dot files, which are not release assets
+  rm -rf "$O/pkg/$v"
   mkdir -p "$O/pkg/$v"
   { echo "# cosmocc $(release_version)"; echo; notes; } >"$O/pkg/$v/.build-info"
   export BUILD_INFO="$O/pkg/$v/.build-info"
-  # the release's bsdtar and symbol tables are the full fat package's, whose programs are every
-  # other package's too
+  export PACKAGE_VARIANT="$v" PACKAGE_PARTS="$O/raw"
+  archive=$(pkg_archive "$v")
   case $v in
-    full-fat) sh "$ROOT/package.sh" --flavor full; set -- cosmocc.tar.xz bsdtar symtabs.tar.xz ;;
-    *-fat) sh "$ROOT/package.sh" --flavor "${v%-*}"; set -- "$(pkg_archive "$v")" ;;
-    *) sh "$ROOT/package.sh" --flavor "${v%-*}" --native; set -- "$(pkg_archive "$v")" ;;
+    full-fat) sh "$ROOT/package.sh" --flavor full; set -- bsdtar symtabs.tar.xz ;;
+    *-fat) sh "$ROOT/package.sh" --flavor "${v%-*}"; set -- ;;
+    *) sh "$ROOT/package.sh" --flavor "${v%-*}" --native; set -- ;;
   esac
-  mv "$O/$1.content" "$O/pkg/$v/.content"
+  mv "$O/$archive.content" "$O/pkg/$v/.content"
+  mv "$O/raw/build-info.tarpart" "$O/pkg/$v/.build-info.tarpart"
+  mv "$O/raw/parts.json" "$O/pkg/$v/.parts.json"
   for f; do
     mv "$O/$f" "$O/pkg/$v/"
   done
+  # Only metadata and the full-fat auxiliary assets are stored here. The workflow uploads
+  # the zstd handoffs separately, one artifact per class, for the compression matrix.
   store "pkg/$v"
+}
+
+compress() {  # compress part-<class>[-<variant>]
+  keys
+  rm -rf "$O/$1"
+  python3 -I "$ROOT/dist/package-parts.py" compress "$1" "$O/raw" "$O/$1"
+  store "$1"
 }
 
 published() {  # published <tag>: has GitHub release <tag> every asset? (SHA256SUMS is the last)
@@ -960,11 +1009,15 @@ mark() {  # mark <tag>: record that release <tag> has the current packages' file
 release() {
   local d r v latest id up f x
   keys
-  fetch $(for v in $PACKAGES; do echo pkg/$v; done)
+  fetch $(for v in $PACKAGES; do echo pkg/$v; done) $PARTS
   d=$O/publish
   rm -rf "$d"
   mkdir -p "$d"
-  cp "$O"/pkg/*/* "$ROOT/dist/install.sh" "$ROOT/dist/install.ps1" "$ROOT/dist/ape-arm64.macho" "$d/"
+  cp "$O/pkg/full-fat/bsdtar" "$O/pkg/full-fat/symtabs.tar.xz" \
+    "$ROOT/dist/install.sh" "$ROOT/dist/install.ps1" "$ROOT/dist/ape-arm64.macho" "$d/"
+  for v in $PACKAGES; do
+    python3 -I "$ROOT/dist/package-parts.py" assemble "$O" "$v" "$d/$(pkg_archive "$v")"
+  done
   (cd "$d" && sha256sum -- *) >"$O/SHA256SUMS"
   mv "$O/SHA256SUMS" "$d/"
 
@@ -1335,13 +1388,14 @@ case ${1:-} in
   plan) plan ;;
   build) build "$2" ;;
   package) package "$2" ;;
+  compress) compress "$2" ;;
   release) release ;;
   mirror) mirror ;;
   prune) prune ;;
   train) train "$2" ;;
   check) check "$2" ;;
   warm-put) warm_put "$2" "$3" ;;
-  *) echo "usage: $0 plan | build|train|check|package <output> | warm-put <output> <status> |" \
+  *) echo "usage: $0 plan | build|train|check|package|compress <output> | warm-put <output> <status> |" \
        "release | mirror | prune" >&2
      exit 2 ;;
 esac

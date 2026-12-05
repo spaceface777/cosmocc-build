@@ -198,8 +198,23 @@ x86-64 code calls `__get_tls_<reg>` (GCC 0003, LLVM 0005), and AArch64 code call
 leave every other register and the flags alone, except x16, x17 and x30 on AArch64. AArch64's
 ABI 1 also reserves x28, which the libc still sets to the thread pointer; ABI 2 frees it.
 
-CI builds the two native archives and the fat archive as a set. The fat archive is built on
-AArch64, which smoke-tests its AArch64 half, and the release job smoke-tests it on x86-64.
+CI prepares the nine package trees as a set (full, GCC and Clang, each for amd64, arm64 and
+fat), and smoke-tests each before it splits the deterministic GNU tar records. The fat trees
+are built on AArch64, and the release job smoke-tests the assembled full-fat archive on x86-64.
+The preparation jobs upload fast zstd handoffs as workflow artifacts (three-day retention).
+Thirteen compression jobs receive these: one target-library/header group for both architectures,
+and userspace, GCC, LLVM and metadata groups for each host variant. Within each group,
+`dist/package-parts.py` compares hashes of complete tar records, including modes and names,
+and compresses each exact subset of variants once. Different bytes at the same path (e.g.
+Clang's intrinsics) remain separate. Each large fragment uses one xz thread, the BCJ filters
+and a 256 MiB dictionary. Compressed groups and their manifests are cached in GHCR as raw tar
+layers, not recompressed. The package metadata stores the original record-set fingerprints,
+content hash and BUILD_INFO record. The release validates the fingerprints and copies the
+compressed blocks into a single XZ stream with a rebuilt index and a single tar terminator.
+BUILD_INFO is compressed separately with the terminator. The public archive names, extraction
+and installation are unchanged. `package.sh` without the CI's PACKAGE_PARTS still emits a
+complete archive as before. If a compression retry outlives its handoffs, rerun the preparation
+jobs (or the workflow).
 On the default branch, it publishes changed package contents, `symtabs.tar.xz`, `bsdtar`, and
 `SHA256SUMS`, as a GitHub release that it makes the latest. `BUILD_INFO` records tool versions,
 build keys, vouches, and checks. Pruning keeps the seed and the latest two releases.
@@ -225,8 +240,9 @@ name that a program runs as selects the tool:
   from a front end. If a new GCC changes those names, the job fails. Update the lists in
   `multicall.c` and `build_gcc_mc`.
 
-The release stores program zip assets without DEFLATE so xz can compress the whole archive
-together. The default runtime libraries keep uncompressed debug information.
+The release stores program zip assets without DEFLATE so xz can compress related files
+together within each shared component. The default runtime libraries keep uncompressed
+debug information.
 Executables retain symbols for backtraces and tracing. The bundle has no debug build of the
 C library: `-mdbg` fails at once, saying so, in both drivers, as does AddressSanitizer, whose
 runtime Cosmopolitan removed. `dist/readme.py` takes `-mdbg` out of the README that the
@@ -280,6 +296,8 @@ hash of its source, which `libc.sh` checks. The release publishes that file as
 
 ## Tests and current limits
 
+- `python3 -I tests/package-parts.py` tests all nine archive compositions and XZ index assembly
+  with small fixtures; the plan runs it.
 - `package.sh --smoke-test DIR` checks a packaged toolchain, including the compiler,
   Python, HTTPS, tracing, and coverage. The package build also checks PE images.
 - `dist/test.sh` checks installation and activation on Unix, including a Mac test for
