@@ -219,8 +219,16 @@ compares the complete tar records, including mode and path, against its early ca
 A precompressed block is reused only when every one of its records exactly matches and
 none was already selected. A block that changed (e.g. clang's intrinsics or an alias choice
 made by final layout) is not used; the remaining records are compressed once per exact
-variant subset. Logs report raw bytes reused and records left for late compression. This
-preserves the original tested trees without forcing their integration to wait for early
+variant subset. The early and residual GitHub job summaries (also in the logs, prefixed
+`package-metrics:`) report adoption per variant, raw and compressed bytes per emitted block,
+and separate elapsed times for XZ compression and `xz -t`. Residual totals count each shared
+block once, not once per package. Empty variants report n/a; zero late blocks means no XZ
+compression at all. Skipped candidates are logged with their sizes and exact-record counts,
+distinguishing record mismatches from harmless overlaps. Zstd unpack, record hashing,
+matching, and total Python-stage timings help distinguish compression from handoff overhead.
+These timings are diagnostic only and never enter a cache manifest or release asset. Use
+workflow step/job times for runner startup, artifact transfer and end-to-end critical paths;
+cache-hit jobs are skipped and have no fresh timing report. This preserves the original tested trees without forcing their integration to wait for early
 compression. The temporary raw handoffs and repeat preparation are retained intentionally
 as a correctness baseline; the early cache hit rate and residual time should be monitored.
 

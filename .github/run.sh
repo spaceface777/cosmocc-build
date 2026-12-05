@@ -32,6 +32,14 @@ echo $? >"$RUNNER_TEMP/rc"
 } 2>&1 | tee "$RUNNER_TEMP/job.log"
 rc=$(cat "$RUNNER_TEMP/rc")
 rm -f "$env"
+# The container writes metrics to stdout, not to the cache or GitHub's host-only
+# summary path. Keep the same data in the logs for CLI inspection.
+case $1 in
+  early|compress)
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+      sed -n 's/^package-metrics: //p' "$RUNNER_TEMP/job.log" >>"$GITHUB_STEP_SUMMARY"
+    fi ;;
+esac
 # A failed job ends with its errors, each once, in the order of the log (make -k went on after
 # the first): `gh run view --log-failed` shows them all. The first ten become annotations.
 if [ $rc -ne 0 ] && [ $rc -ne 3 ]; then

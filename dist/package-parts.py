@@ -20,6 +20,7 @@ import struct
 import subprocess
 import tarfile
 import tempfile
+import time
 import zlib
 
 ARCHES = ('amd64', 'arm64', 'fat')
@@ -135,14 +136,27 @@ def split(archive, variant, dest):
             subprocess.run(['zstd', '-q', '-1', '-T1', '-f', str(paths[k]), '-o', str(out)], check=True)
 
 
+def metric(line):
+    # The host-side CI wrapper copies these lines to the GitHub job summary. Keep
+    # timings out of the manifests and payloads so cache contents stay deterministic.
+    print(f'package-metrics: {line}', flush=True)
+
+
+def adoption(reused, total):
+    return f'{100 * reused / total:.1f}%' if total else 'n/a (empty)'
+
+
 def xz_compress(src, dest, arch, dictionary):
     filters = {'amd64': ['--x86'], 'arm64': ['--arm64'], 'fat': ['--x86', '--arm64']}[arch]
     env = {k: v for k, v in os.environ.items() if k not in ('XZ_OPT', 'XZ_DEFAULTS')}
+    start = time.perf_counter()
     with open(dest, 'wb') as out:
         subprocess.run(['xz', '-T1', '--check=crc64', '--no-adjust', *filters,
                         f'--lzma2=preset=9,dict={dictionary}', '-c', str(src)], stdout=out,
                        env=env, check=True)
+    compressed = time.perf_counter()
     subprocess.run(['xz', '-t', str(dest)], env=env, check=True)
+    return compressed - start, time.perf_counter() - compressed
 
 
 def early_groups(group):
@@ -190,6 +204,7 @@ def early(archive, kind, arch, dest, dictionary):
     """Compress a producer's candidate records before any final package is available."""
     require(kind in ('libc', 'deps', 'gcc', 'llvm', 'userspace'), 'invalid producer')
     dest.mkdir(parents=True, exist_ok=True)
+    start = time.perf_counter()
     buckets = collections.defaultdict(list)
     with archive.open('rb') as src, tempfile.TemporaryDirectory(dir=dest) as tmp:
         for m, offset, size in records(archive):
@@ -199,7 +214,14 @@ def early(archive, kind, arch, dest, dictionary):
                 for b in chunks(src, offset, size):
                     h.update(b)
                 buckets[bucket].append((m.name, h.hexdigest(), offset, size))
+        scanned = time.perf_counter() - start
         manifest = []
+        xz_seconds = check_seconds = 0.0
+        raw_bytes = compressed_bytes = 0
+        metric(f'### Early compression: {kind}-{arch}')
+        metric('')
+        metric('| Block / bucket | Raw bytes | XZ bytes | XZ (s) | Check (s) |')
+        metric('| --- | ---: | ---: | ---: | ---: |')
         for i, ((cls, bucket), entries) in enumerate(sorted(buckets.items())):
             part = Path(tmp) / 'part'
             with part.open('wb') as out:
@@ -208,7 +230,13 @@ def early(archive, kind, arch, dest, dictionary):
                         out.write(b)
             name = f'{i:02d}.xz'
             # Target libraries can contain either ISA regardless of the host that built them.
-            xz_compress(part, dest / name, 'fat' if cls == 'base' else arch, dictionary)
+            xz_s, check_s = xz_compress(part, dest / name, 'fat' if cls == 'base' else arch, dictionary)
+            xz_seconds += xz_s
+            check_seconds += check_s
+            raw_bytes += part.stat().st_size
+            compressed_bytes += (dest / name).stat().st_size
+            metric(f'| {name}: {cls}/{bucket} | {part.stat().st_size} | {(dest / name).stat().st_size} '
+                   f'| {xz_s:.2f} | {check_s:.2f} |')
             with (dest / name).open('rb') as f:
                 digest = hashlib.file_digest(f, 'sha256').hexdigest()
             manifest.append(dict(part=name, cls=cls, bucket=bucket, sha256=digest,
@@ -217,6 +245,11 @@ def early(archive, kind, arch, dest, dictionary):
             print(f'early {kind}-{arch}/{name}: {bucket}: {part.stat().st_size} -> '
                   f'{(dest / name).stat().st_size} bytes', flush=True)
         (dest / 'manifest.json').write_text(json.dumps(manifest, sort_keys=True) + '\n')
+    elapsed = time.perf_counter() - start
+    metric(f'| **Total ({len(manifest)} blocks)** | {raw_bytes} | {compressed_bytes} '
+           f'| {xz_seconds:.2f} | {check_seconds:.2f} |')
+    metric('')
+    metric(f'Candidate scan/hash: {scanned:.2f}s; total early Python stage: {elapsed:.2f}s.')
 
 
 def candidates(group, root):
@@ -250,14 +283,19 @@ def compress(group, source, dest, dictionary, early_root=None):
     dest.mkdir(parents=True, exist_ok=True)
     arch = 'fat' if group == 'part-base' else group.rsplit('-', 1)[1]
     manifest = {v: {'parts': [], 'early': []} for v in variants}
+    start = time.perf_counter()
     with tempfile.TemporaryDirectory(dir=dest) as tmp, contextlib.ExitStack() as stack:
         # (path, record digest) -> (source variant, offset, length, membership)
         unique = {}
         raw = {}
+        zstd_seconds = hash_seconds = 0.0
         for v in variants:
+            phase = time.perf_counter()
             path = Path(tmp) / v
             with path.open('wb') as out:
                 subprocess.run(['zstd', '-qdc', str(source / (v + '.tar.zst'))], stdout=out, check=True)
+            zstd_seconds += time.perf_counter() - phase
+            phase = time.perf_counter()
             f = raw[v] = stack.enter_context(path.open('rb'))
             fingerprints = []
             for m, offset, size in records(path):
@@ -270,11 +308,16 @@ def compress(group, source, dest, dictionary, early_root=None):
                     unique[key] = (v, offset, size, [])
                 unique[key][3].append(v)
             manifest[v]['sha256'] = fingerprint(fingerprints)
+            hash_seconds += time.perf_counter() - phase
+        phase = time.perf_counter()
         # Reuse precompressed blocks only if all their records are exact members of this
         # tested tar. If a final alias/overlay changed even one record, leave that block's
         # records to the normal exact-subset compressor. No duplicate paths or overwrites.
         remaining = {v: {key for key, entry in unique.items() if v in entry[3]} for v in variants}
         totals = {v: sum(unique[key][2] for key in remaining[v]) for v in variants}
+        available = {v: remaining[v].copy() for v in variants}
+        paths = {v: {name for name, _ in available[v]} for v in variants}
+        rejected = collections.Counter()
         for size, producer, name, digest, keys in candidates(group, early_root):
             for v in variants:
                 if keys <= remaining[v]:
@@ -282,16 +325,42 @@ def compress(group, source, dest, dictionary, early_root=None):
                             f'{producer}/{name}: wrong early raw size')
                     remaining[v].difference_update(keys)
                     manifest[v]['early'].append(dict(group=producer, part=name, sha256=digest))
+                elif any(path in paths[v] for path, _ in keys):
+                    # No payload is downloaded for this diagnostic. Distinguish a changed
+                    # or missing record from a block overlapping a previously selected one.
+                    reason = 'overlap' if keys <= available[v] else 'record mismatch'
+                    rejected[v, reason] += 1
+                    print(f'{group}/{v}: skipped {producer}/{name} ({size} raw bytes, '
+                          f'{reason}; {len(keys & available[v])}/{len(keys)} exact records)', flush=True)
+        matching = time.perf_counter() - phase
+        metric(f'### Residual compression: {group}')
+        metric('')
+        metric('| Variant | Total raw bytes | Adopted raw bytes | Adoption | Late raw bytes | '
+               'Late records | Adopted blocks | Mismatch / overlap blocks |')
+        metric('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |')
         for v in variants:
             late = sum(unique[key][2] for key in remaining[v])
             reused = totals[v] - late
             print(f'{group}/{v}: reused {reused}/{totals[v]} raw bytes; '
                   f'{late} bytes ({len(remaining[v])} records) left for late compression', flush=True)
+            metric(f'| {v} | {totals[v]} | {reused} | {adoption(reused, totals[v])} | {late} '
+                   f'| {len(remaining[v])} | {len(manifest[v]["early"])} '
+                   f'| {rejected[v, "record mismatch"]} / {rejected[v, "overlap"]} |')
+        metric('')
+        metric('Mismatch/overlap counts include only candidates with a path in that variant; '
+               'overlaps need not cause any late compression.')
+        phase = time.perf_counter()
         subsets = collections.defaultdict(list)
         for key, (v, offset, size, members) in unique.items():
             members = tuple(m for m in members if key in remaining[m])
             if members:
                 subsets[members].append((key[0], v, offset, size))
+        partitioning = time.perf_counter() - phase
+        xz_seconds = check_seconds = 0.0
+        raw_bytes = compressed_bytes = 0
+        metric('')
+        metric('| Late block | Variants | Unique raw bytes | XZ bytes | XZ (s) | Check (s) |')
+        metric('| --- | --- | ---: | ---: | ---: | ---: |')
         # Common records first, then variant-specific records. Every original path occurs once
         # in its variant; directories are in the metadata class, before the other classes.
         for i, members in enumerate(sorted(subsets, key=lambda x: (-len(x), x))):
@@ -301,11 +370,27 @@ def compress(group, source, dest, dictionary, early_root=None):
                     for b in chunks(raw[v], offset, size):
                         out.write(b)
             name = f'{i:02d}.xz'
-            xz_compress(part, dest / name, arch, dictionary)
+            xz_s, check_s = xz_compress(part, dest / name, arch, dictionary)
+            xz_seconds += xz_s
+            check_seconds += check_s
+            raw_bytes += part.stat().st_size
+            compressed_bytes += (dest / name).stat().st_size
+            metric(f'| {name} | {", ".join(members)} | {part.stat().st_size} '
+                   f'| {(dest / name).stat().st_size} | {xz_s:.2f} | {check_s:.2f} |')
             print(f'{group}/{name}: {part.stat().st_size} -> {(dest / name).stat().st_size} bytes ({", ".join(members)})', flush=True)
             for v in members:
                 manifest[v]['parts'].append(name)
     (dest / 'manifest.json').write_text(json.dumps(manifest, sort_keys=True) + '\n')
+    elapsed = time.perf_counter() - start
+    metric(f'| **Total ({len(subsets)} blocks)** | | {raw_bytes} | {compressed_bytes} '
+           f'| {xz_seconds:.2f} | {check_seconds:.2f} |')
+    metric('')
+    metric(f'Zstd unpack: {zstd_seconds:.2f}s; record scan/hash: {hash_seconds:.2f}s; '
+           f'candidate matching: {matching:.2f}s; residual partition: {partitioning:.2f}s; '
+           f'total residual Python stage: {elapsed:.2f}s.')
+    metric('')
+    metric('Late totals count each shared record once per emitted block, not once per variant. '
+           'Zero late blocks means no XZ compression was invoked.')
 
 
 def crc(b):

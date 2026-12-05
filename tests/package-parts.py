@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise all nine package compositions and the XZ index assembler without tool builds."""
+import contextlib
 import importlib.util
 import io
 import json
@@ -12,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
@@ -118,7 +120,11 @@ class Packaging(unittest.TestCase):
                 for kind in ('gcc', 'llvm', 'userspace'):
                     source = root / 'candidate.tar'
                     fixture(source, 'full-' + arch, kind)
-                    parts.early(source, kind, arch, root / f'early-{kind}-{arch}', '1MiB')
+                    log = io.StringIO()
+                    with contextlib.redirect_stdout(log):
+                        parts.early(source, kind, arch, root / f'early-{kind}-{arch}', '1MiB')
+                    self.assertIn(f'### Early compression: {kind}-{arch}', log.getvalue())
+                    self.assertIn('Candidate scan/hash:', log.getvalue())
             for arch in parts.ARCHES[:2]:
                 for kind in ('libc', 'deps'):
                     source = root / 'candidate.tar'
@@ -136,7 +142,24 @@ class Packaging(unittest.TestCase):
                 (raw / 'build-info.tarpart').replace(meta / '.build-info.tarpart')
                 (meta / '.build-info').write_bytes(v.encode())
             for g in sorted({g for v in parts.VARIANTS for g in parts.groups(v)}):
-                parts.compress(g, raw / g, root / g, '1MiB', early_root=root)
+                log = io.StringIO()
+                with contextlib.redirect_stdout(log), mock.patch.object(
+                        parts, 'xz_compress', wraps=parts.xz_compress) as xz:
+                    parts.compress(g, raw / g, root / g, '1MiB', early_root=root)
+                report = log.getvalue()
+                self.assertIn(f'### Residual compression: {g}', report)
+                self.assertIn('Zstd unpack:', report)
+                if g.startswith(('part-gcc-', 'part-llvm-')):
+                    self.assertEqual(xz.call_count, 0)
+                    self.assertIn('100.0%', report)
+                    self.assertIn('n/a (empty)', report)
+                    self.assertIn('**Total (0 blocks)** | | 0 | 0 | 0.00 | 0.00 |', report)
+                elif g.startswith('part-userspace-'):
+                    self.assertGreater(xz.call_count, 0)
+                    self.assertIn('record mismatch;', report)
+                elif g == 'part-base':
+                    self.assertIn('overlap;', report)
+                    self.assertGreater(xz.call_count, 0)
             for v in parts.VARIANTS:
                 archive = root / (v + '.tar.xz')
                 parts.assemble(root, v, archive)
