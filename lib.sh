@@ -31,9 +31,11 @@ TOOLFLAGS="-Os -mno-ftrace $GZFLAGS"
 # than on themselves, and stay small. (llvm.sh and gcc.sh optimize their compilers themselves.)
 SPEED_TOOLS="xz gzip bsdtar git ccache grep sed gawk python ninja cmake make deps"
 
-# make -s: CI logs are capped at 4 MB, so show warnings, errors and progress, not every command
+# make -s: CI logs are capped at 4 MB, so show warnings, errors and progress, not every command.
+# -k: a failed build goes on with what doesn't depend on the failure, so one run shows every
+# error (.github/run.sh lists them at the end of the log)
 export LC_ALL=C SOURCE_DATE_EPOCH=0 MAKEINFO=true
-export MAKEFLAGS="-j${J:-$(nproc)} -s"
+export MAKEFLAGS="-j${J:-$(nproc)} -s -k"
 
 log() {
   printf '\033[1m== %s\033[0m\n' "$*"

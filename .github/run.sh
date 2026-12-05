@@ -19,7 +19,8 @@ done
 if [ -n "${PLAN_VARS:-}" ]; then
   echo "$PLAN_VARS" | base64 -d | grep -v '=$' >>"$env" || :
 fi
-# CURL_HOME: .github/.curlrc, retries for every curl
+# CURL_HOME: .github/.curlrc, retries for every curl. The log goes to job.log too, for the errors.
+{
 docker run --rm -v "$PWD:/w" -w /w --env-file "$env" -e CURL_HOME=/w/.github \
   debian:trixie-slim sh -c '
   apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl \
@@ -27,8 +28,20 @@ docker run --rm -v "$PWD:/w" -w /w --env-file "$env" -e CURL_HOME=/w/.github \
     $1 >/dev/null &&
   cp .github/curl-gnu.sh /usr/local/bin/curl &&
   shift && exec ./ci.sh "$@"' sh "${EXTRA_PACKAGES:-}" "$@"
-rc=$?
+echo $? >"$RUNNER_TEMP/rc"
+} 2>&1 | tee "$RUNNER_TEMP/job.log"
+rc=$(cat "$RUNNER_TEMP/rc")
 rm -f "$env"
+# A failed job ends with its errors, each once, in the order of the log (make -k went on after
+# the first): `gh run view --log-failed` shows them all. The first ten become annotations.
+if [ $rc -ne 0 ] && [ $rc -ne 3 ]; then
+  grep -E 'error:|Error [0-9]+$|undefined reference|No rule to make target|^FAIL|: failed|Killed' \
+    "$RUNNER_TEMP/job.log" | grep -v '(ignored)$' | awk '!seen[$0]++' | head -n 300 \
+    >"$RUNNER_TEMP/errors"
+  echo "== errors ($(wc -l <"$RUNNER_TEMP/errors"), first 300)"
+  cat "$RUNNER_TEMP/errors"
+  head -n 10 "$RUNNER_TEMP/errors" | sed 's/^/::error::/'
+fi
 df -h / | tail -1
 if [ $rc -eq 3 ]; then
   echo "::warning::ci.sh $* passed with build warnings (above)"
