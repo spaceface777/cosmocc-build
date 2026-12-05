@@ -114,8 +114,14 @@ build() {
   # helpers, or from an object that the bootstrap fixupobj processed. Stage 1 links without the
   # check of the object ABI (binutils' patch 0004): the seed's zipobj marks its objects, which
   # hold data alone, with the seed's version, or none.
+  # Nor does it check the packages (PKG): the seed's package counts AArch64's thread pointer
+  # accessors, in .privileged.* sections, as unprivileged (fixed in the fork's eeefaecec).
   libc_src
+  printf '#!/bin/sh\nwhile [ $# -gt 1 ] && [ "$1" != -o ]; do shift; done\n: >"$2"\n' \
+    >"$B/nopackage"
+  chmod +x "$B/nopackage"
   cosmo "$TC" m=$ARCH-optlinux FIXUPOBJ=build/bootstrap/fixupobj LDFLAGS="-z nocosmo-abi" \
+    PKG="$B/nopackage" \
     $(for x in fixupobj $HELPERS; do echo o/$ARCH-optlinux/tool/build/$x.dbg; done)
   cp -f "$SRC/cosmopolitan/o/$ARCH-optlinux/tool/build/fixupobj.dbg" "$TC/bin/fixupobj"
   for x in $HELPERS; do

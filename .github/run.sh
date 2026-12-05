@@ -35,7 +35,8 @@ rm -f "$env"
 # A failed job ends with its errors, each once, in the order of the log (make -k went on after
 # the first): `gh run view --log-failed` shows them all. The first ten become annotations.
 if [ $rc -ne 0 ] && [ $rc -ne 3 ]; then
-  grep -E 'error:|Error [0-9]+$|undefined reference|No rule to make target|^FAIL|: failed|Killed' \
+  # cosmo's build (exited with, referenced unprivileged), compilers and linkers, make, tests
+  grep -E 'error:|Error [0-9]+$|exited with [0-9]|referenced unprivileged|undefined (reference|symbol)|No rule to make target|^FAIL|: failed|Killed' \
     "$RUNNER_TEMP/job.log" | grep -v '(ignored)$' | awk '!seen[$0]++' | head -n 300 \
     >"$RUNNER_TEMP/errors"
   echo "== errors ($(wc -l <"$RUNNER_TEMP/errors"), first 300)"
