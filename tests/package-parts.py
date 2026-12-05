@@ -3,6 +3,9 @@
 import importlib.util
 import io
 import json
+import os
+import re
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -11,17 +14,19 @@ import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
-spec = importlib.util.spec_from_file_location('package_parts',
-                                              Path(__file__).resolve().parents[1] / 'dist/package-parts.py')
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('package_parts', ROOT / 'dist/package-parts.py')
 parts = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(parts)
 
 
-def fixture(path, variant):
+def fixture(path, variant, producer=None):
     flavor, arch = variant.split('-')
     with tarfile.open(path, 'w', format=tarfile.GNU_FORMAT) as t:
         for name in ('cosmocc', 'cosmocc/bin', 'cosmocc/include', 'cosmocc/lib', 'cosmocc/lib/gcc',
-                     'cosmocc/lib/clang', 'cosmocc/empty'):
+                     'cosmocc/lib/clang', 'cosmocc/empty', 'cosmocc/x86_64-linux-cosmo',
+                     'cosmocc/x86_64-linux-cosmo/lib', 'cosmocc/include/third_party',
+                     'cosmocc/include/third_party/intel', 'cosmocc/include/third_party/intel/clang'):
             m = tarfile.TarInfo(name)
             m.type = tarfile.DIRTYPE
             m.mode = 0o755
@@ -29,7 +34,8 @@ def fixture(path, variant):
         files = {
             'BUILD_INFO': (variant.encode(), 0o644),
             'include/shared.h': (b'shared across all packages', 0o644),
-            'include/changed.h': (b'old' if flavor == 'gcc' else b'new', 0o644),
+            'include/third_party/intel/clang/changed.h': (b'old' if flavor == 'gcc' else b'new', 0o644),
+            'x86_64-linux-cosmo/lib/libcosmo.a': (b'target library', 0o644),
             'include/' + 'a' * 150: (b'GNU long name', 0o644),
             'bin/common': (arch.encode(), 0o755),
             'bin/mode': (b'same bytes', 0o644 if flavor == 'gcc' else 0o755),
@@ -43,6 +49,14 @@ def fixture(path, variant):
             m = tarfile.TarInfo('cosmocc/' + name)
             m.size = len(data)
             m.mode = mode
+            if producer:
+                cls = parts.classify(m)
+                if producer in ('gcc', 'llvm', 'userspace') and cls != producer:
+                    continue
+                if producer == 'libc' and cls != 'base':
+                    continue
+                if producer == 'deps' and not name.startswith('x86_64-linux-cosmo/'):
+                    continue
             t.addfile(m, io.BytesIO(data))
 
 
@@ -93,6 +107,138 @@ class Packaging(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'mismatched records'):
                 parts.assemble(root, v, root / 'bad.tar.xz')
             self.assertFalse((root / 'bad.tar.xz').exists())
+
+    def test_early_reuse_and_residual(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Early compressors only see producer data, not the final handoffs. Simulate
+            # those inputs with subsets of fixtures, including an old intrinsics header,
+            # two overlapping base candidates, and an executable that changes mode.
+            for arch in parts.ARCHES:
+                for kind in ('gcc', 'llvm', 'userspace'):
+                    source = root / 'candidate.tar'
+                    fixture(source, 'full-' + arch, kind)
+                    parts.early(source, kind, arch, root / f'early-{kind}-{arch}', '1MiB')
+            for arch in parts.ARCHES[:2]:
+                for kind in ('libc', 'deps'):
+                    source = root / 'candidate.tar'
+                    fixture(source, 'gcc-' + arch, kind)
+                    parts.early(source, kind, arch, root / f'early-{kind}-{arch}', '1MiB')
+            self.assertFalse((root / 'raw').exists())
+            for v in parts.VARIANTS:
+                tar = root / (v + '.tar')
+                fixture(tar, v)
+                raw = root / 'raw'
+                parts.split(tar, v, raw)
+                meta = root / 'pkg' / v
+                meta.mkdir(parents=True)
+                (raw / 'parts.json').replace(meta / '.parts.json')
+                (raw / 'build-info.tarpart').replace(meta / '.build-info.tarpart')
+                (meta / '.build-info').write_bytes(v.encode())
+            for g in sorted({g for v in parts.VARIANTS for g in parts.groups(v)}):
+                parts.compress(g, raw / g, root / g, '1MiB', early_root=root)
+            for v in parts.VARIANTS:
+                archive = root / (v + '.tar.xz')
+                parts.assemble(root, v, archive)
+                subprocess.run(['xz', '-t', str(archive)], check=True)
+                self.assertEqual(contents(archive), contents(root / (v + '.tar')))
+            for arch in parts.ARCHES:
+                for compiler, absent in (('gcc', 'clang'), ('llvm', 'gcc')):
+                    manifest = json.loads((root / f'part-{compiler}-{arch}/manifest.json').read_text())
+                    self.assertTrue(manifest['full-' + arch]['early'])
+                    self.assertFalse(manifest['full-' + arch]['parts'])
+                    self.assertFalse(manifest[absent + '-' + arch]['early'])
+                users = json.loads((root / f'part-userspace-{arch}/manifest.json').read_text())
+                self.assertTrue(users['full-' + arch]['early'])
+                self.assertFalse(users['gcc-' + arch]['early'])  # changed mode, so recompress
+                self.assertTrue(users['gcc-' + arch]['parts'])
+            base = json.loads((root / 'part-base/manifest.json').read_text())
+            self.assertTrue(base['full-fat']['early'])
+            self.assertTrue(base['full-fat']['parts'])  # new clang intrinsic header
+            self.assertFalse(base['gcc-fat']['parts'])
+            # A replaced early cache must not silently change a published package.
+            ref = base['full-fat']['early'][0]
+            path = root / ref['group'] / ref['part']
+            path.write_bytes(path.read_bytes() + b'changed')
+            with self.assertRaisesRegex(ValueError, 'cached block changed'):
+                parts.assemble(root, 'full-fat', root / 'bad.tar.xz')
+            self.assertFalse((root / 'bad.tar.xz').exists())
+
+    def test_early_staging(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            libc = root / 'x86_64/libc'
+            (libc / 'include').mkdir(parents=True)
+            (libc / 'include/test.h').write_text('header')
+            (libc / 'x86_64-linux-cosmo/lib').mkdir(parents=True)
+            (libc / 'x86_64-linux-cosmo/lib/libcosmo.a').write_bytes(b'libc')
+            env = dict(os.environ, O=str(root), ARCH='x86_64')
+            def prepare(kind):
+                subprocess.run(['sh', str(ROOT / 'package.sh'), '--early', kind, 'amd64'],
+                               env=env, check=True)
+                return contents(root / 'early.tar')
+            # No opposite libc, compilers, or common tools exist yet.
+            c = prepare('libc')
+            self.assertIn('cosmocc/include/test.h', c)
+            self.assertIn('cosmocc/x86_64-linux-cosmo/lib/libcosmo.a', c)
+            deps = root / 'x86_64/tools/deps'
+            (deps / 'include').mkdir(parents=True)
+            (deps / 'include/test.h').write_text('deps header')
+            (deps / 'lib/pkgconfig').mkdir(parents=True)
+            (deps / 'lib/libdeps.a').write_bytes(b'deps')
+            (deps / 'lib/pkgconfig/test.pc').write_text('prefix=/build/deps\n')
+            (deps / 'share/licenses').mkdir(parents=True)
+            c = prepare('deps')
+            self.assertIn('cosmocc/x86_64-linux-cosmo/lib/libdeps.a', c)
+            self.assertEqual(c['cosmocc/x86_64-linux-cosmo/lib/pkgconfig/test.pc'][-1],
+                             b'prefix=${pcfiledir}/../..\n')
+            # Only the native GCC producer trees and libc loaders exist. The partial layout
+            # must not resolve links to another component or require a complete bundle.
+            (libc / 'bin').mkdir()
+            shutil.copyfile(ROOT / 'dist/ape-arm64.macho', libc / 'bin/ape-arm64.macho')
+            for target in ('x86_64', 'aarch64'):
+                gcc = root / f'x86_64/tools/gcc-{target}/libexec/gcc/{target}'
+                gcc.mkdir(parents=True)
+                (gcc / 'cc1').write_text('#!/bin/sh\n# ' + target + '\n')
+                (gcc / 'cc1').chmod(0o755)
+                shutil.copy2(gcc / 'cc1', gcc / 'zz-copy')
+                (gcc / 'missing').symlink_to('not-yet-present')
+            c = prepare('gcc')
+            self.assertIn('cosmocc/libexec/gcc/x86_64/cc1', c)
+            self.assertIn('cosmocc/libexec/gcc/aarch64/cc1', c)
+            self.assertNotIn('cosmocc/libexec/gcc/x86_64/zz-copy', c)
+            self.assertNotIn('cosmocc/libexec/gcc/x86_64/missing', c)
+            self.assertNotIn('cosmocc/include/test.h', c)
+
+    def test_workflow_dependencies(self):
+        # Check the generated, checked-in graph, not just a claim about the generator.
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+        needs = {job: set(deps.split(', ')) for job, deps in
+                 re.findall(r'^  (\w+):\n    needs: \[([^\]]*)\]', workflow, re.M)}
+        def ancestors(job):
+            out = set(needs.get(job, ()))
+            for dep in tuple(out):
+                out.update(ancestors(dep))
+            return out
+        for arch in ('amd64', 'arm64'):
+            self.assertEqual(needs['early_libc_' + arch], {'plan', 'libc_' + arch})
+            self.assertEqual(needs['early_deps_' + arch], {'plan', 'deps_' + arch})
+        for host in parts.ARCHES:
+            self.assertFalse(any(j.startswith(('llvm_', 'tools_', 'package_', 'compress_'))
+                                 for j in ancestors('early_gcc_' + host)))
+            self.assertFalse(any(j.startswith(('gcc_', 'tools_', 'package_', 'compress_'))
+                                 for j in ancestors('early_llvm_' + host)))
+            self.assertFalse(any(j.startswith('gcc_') for j in ancestors('package_clang_' + host)))
+            self.assertFalse(any(j.startswith('early_') for j in ancestors('package_full_' + host)))
+        self.assertIn('libc_amd64', needs['early_llvm_arm64'])  # actual macOS loader dependency
+        self.assertNotIn('libc_arm64', ancestors('early_llvm_amd64'))
+        self.assertIn('gcc_amd64', needs['early_gcc_fat'])
+        self.assertIn('gcc_arm64', needs['early_gcc_fat'])
+        self.assertNotIn('pkgconf_amd64', ancestors('early_deps_amd64'))
+        for kind in ('gcc', 'llvm', 'userspace'):
+            for host in parts.ARCHES:
+                self.assertIn(f'early_{kind}_{host}', needs[f'compress_{kind}_{host}'])
+                self.assertIn(f'compress_{kind}_{host}', needs['release'])
 
     def test_join(self):
         with tempfile.TemporaryDirectory() as tmp:

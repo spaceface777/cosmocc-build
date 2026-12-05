@@ -1,5 +1,5 @@
 #!/bin/sh
-# layout.sh <tree>: replace the package tree's links with the alias manifest
+# layout.sh <tree> [--payload-only]: replace the package tree's links with the alias manifest
 # share/cosmocc/aliases, which the installer (cosmocc-env.exe install) reads.
 #
 # The archive then holds only regular files. Aliases come from:
@@ -7,6 +7,8 @@
 # - hard links and byte-identical executables in the same directory (one stays the file);
 # - on Windows, a <name>.exe for every APE program in bin/ and posix/bin/.
 # A manifest line is "<alias><TAB><target><TAB><all|unix|windows>", relative to the tree.
+# --payload-only does only the regular executable deduplication for a producer's partial
+# tree. Its links may refer to other producers; final layout resolves those after merging.
 set -eu
 cd "$1"
 tmp=$(mktemp -d)
@@ -82,6 +84,14 @@ while IFS="$(printf '\t')" read -r alias target; do
   cmp -s "$alias" "$target" || continue  # a checksum collision
   printf '%s\t%s\n' "$alias" "$target" >>"$tmp/aliases"
 done <"$tmp/dups"
+
+if [ "${2:-}" = --payload-only ]; then
+  cut -f1 "$tmp/aliases" | while read -r f; do
+    rm -f "$f"
+  done
+  find . -type l -delete
+  exit
+fi
 
 # 2. Symbolic links are aliases of the file they end at (or of that file's canonical name).
 find . -type l | sed 's|^\./||' | LC_ALL=C sort | while read -r f; do

@@ -2,7 +2,8 @@
 # gen-ci.py: writes .github/workflows/ci.yml, whose jobs are the stages of ci.sh's plan: each
 # architecture's chain (the bootstrap GCC, libc, boot, instr, train, profile, llvm, then tools and
 # check, and GCC after the libc, beside the rest), so that neither waits for the other's, then the packages, each after only what it's made from (a
-# native package has its own architecture's tools and the other's libc), shared compression, then the release and
+# native package has its own architecture's tools and the other's libc), producer-local compression
+# beside compilation, residual compression after testing, then the release and
 # the pruning. Run it after changing the stages: python3 .github/gen-ci.py
 import os
 
@@ -67,17 +68,18 @@ CHAIN = [('gccboot', None, 'build', 300), ('libc', 'gccboot', 'build', 300),
          # that each target's own architecture trains (pgo-gcc.sh)
          ('gccinstr', 'libc', 'build', 300), ('gcctrain', 'gccinstr', 'build', 300),
          ('gcc', 'gcctrain', 'build', 300),
-         ('deps', 'libc', 'build', 120)]  # the tools' shared libraries: the same
+         ('deps', 'libc', 'build', 120),  # the tools' shared libraries: the same
+         ('pkgconf', 'libc', 'build', 120)]
 ARCHS = ['amd64', 'arm64']
 # the stages whose jobs keep warm caches (ci.sh warm-put): their compiles' ccache and ThinLTO cache.
 # Not the training's, whose every compile and link must run the instrumented compiler
-WARM = ('gccboot', 'boot', 'libc', 'gccinstr', 'gcc', 'deps', 'instr', 'llvm', 'tools')
+WARM = ('gccboot', 'boot', 'libc', 'gccinstr', 'gcc', 'deps', 'pkgconf', 'instr', 'llvm', 'tools')
 # the stages that also need others than the one before them in CHAIN: the libc, which the
 # instrumented LLVM is built with (the bootstrap before it, which it may wait for, has no libc); the
 # deps job's libraries, which the tools and the training's tool parts link; and for the GCC and deps
 # jobs, whose compiler is the bootstrap's LLVM with FORCE=boot (gcc after it through gcctrain)
-EXTRA_NEEDS = {'instr': ['libc'], 'tools': ['deps'], 'train': ['deps'], 'gccinstr': ['boot'],
-               'deps': ['boot']}
+EXTRA_NEEDS = {'instr': ['libc'], 'tools': ['deps', 'pkgconf'], 'train': ['deps'], 'gccinstr': ['boot'],
+               'deps': ['boot'], 'pkgconf': ['boot']}
 # and the other architecture's: its GCC profile, for its target
 CROSS_NEEDS = {'gcc': ['gcctrain']}
 OTHER = {'amd64': 'arm64', 'arm64': 'amd64'}
@@ -94,16 +96,55 @@ for a in ARCHS:
         needs = ([f'{after}_{a}'] if after else []) + [f'{n}_{a}' for n in EXTRA_NEEDS.get(s, [])]
         needs += [f'{n}_{OTHER[a]}' for n in CROSS_NEEDS.get(s, [])]
         jobs.append((f'{s}_{a}', needs, cmd, t, env))
-# each runner's packages: its tools and GCCs (gcc_<arch>, beside the LLVM chain), and the other's
-# libc; the fat ones, everything. A matrix of the flavors (full, gcc, clang), one runner each. The
-# checks run beside them: only the release waits for them. The compression matrix receives the
-# tested, deterministic tar records via short-lived workflow artifacts.
+# Compression has its own producer-local DAG. A native APE uses the host libc's linker
+# and the x86_64 libc's universal macOS loader; a fat APE needs both producers. Static
+# libraries require neither the linker nor the opposite architecture.
+FLAVORS = ['full', 'gcc', 'clang']
+HOSTS = ARCHS + ['fat']
+EARLY = []
 for a in ARCHS:
-    jobs.append((f'package_{a}', [f'tools_{a}', f'gcc_{a}', f'libc_{OTHER[a]}'], 'package', 120, []))
-jobs.append(('package_fat', [f'{s}_{a}' for a in ARCHS for s in ('tools', 'gcc')], 'package', 120,
-             []))
-jobs.append(('compress', ['package_amd64', 'package_arm64', 'package_fat'], 'compress', 120, []))
-jobs.append(('release', ['compress'] + [f'check_{a}' for a in ARCHS],
+    for k in ('libc', 'deps'):
+        EARLY.append((f'early_{k}_{a}', [f'{k}_{a}']))
+for a in HOSTS:
+    for k, stage in [('gcc', 'gcc'), ('llvm', 'llvm'), ('userspace', 'tools')]:
+        hosts = ARCHS if a == 'fat' else [a]
+        needs = [f'{stage}_{h}' for h in hosts] + [f'libc_{h}' for h in hosts]
+        if a == 'arm64':
+            needs.append('libc_amd64')
+        if k == 'userspace':
+            needs += [f'{s}_{h}' for h in hosts for s in ('deps', 'pkgconf')]
+        EARLY.append((f'early_{k}_{a}', needs))
+for job, needs in EARLY:
+    jobs.append((job, needs, 'early', 120, []))
+
+# Keep each flavor's tested package independent: clang does not wait for GCC. Native
+# packages also contain the other target's dependency libraries, not just its libc.
+for a in HOSTS:
+    for f in FLAVORS:
+        hosts = ARCHS if a == 'fat' else [a]
+        needs = [f'{s}_{h}' for h in ARCHS for s in ('libc', 'deps')]
+        needs += [f'tools_{h}' for h in hosts]
+        if f != 'clang':
+            needs += [f'gcc_{h}' for h in hosts]
+        if f != 'gcc':
+            needs += [f'llvm_{h}' for h in hosts]
+        jobs.append((f'package_{f}_{a}', needs, 'package', 120, []))
+
+# The tested tar records decide which precompressed blocks are usable. The base group
+# spans both targets and all nine packages; other groups only receive their host's
+# variants. These late jobs compress only residual records, not the matched payloads.
+RESIDUAL = ['compress_base']
+jobs.append(('compress_base', [f'package_{f}_{a}' for a in HOSTS for f in FLAVORS] +
+             [j for j, _ in EARLY if not j.startswith('early_userspace_')], 'compress', 120, []))
+for a in HOSTS:
+    for k in ('metadata', 'userspace', 'gcc', 'llvm'):
+        j = f'compress_{k}_{a}'
+        needs = [f'package_{f}_{a}' for f in FLAVORS]
+        if k != 'metadata':
+            needs.append(f'early_{k}_{a}')
+        jobs.append((j, needs, 'compress', 120, []))
+        RESIDUAL.append(j)
+jobs.append(('release', RESIDUAL + [f'check_{a}' for a in ARCHS],
              'release', 120, ['PUBLISH: ${{ matrix.publish }}']))
 jobs.append(('prune', ['release'], 'prune', 30, []))
 
@@ -140,7 +181,7 @@ for j, needs, cmd, t, env in jobs:
     steps:
       - uses: actions/checkout@v4
 ''']
-    if j == 'compress':
+    if cmd == 'compress':
         lines.append('''      - uses: actions/download-artifact@v4
         with:
           pattern: raw-${{ matrix.output }}-*
@@ -154,7 +195,7 @@ for j, needs, cmd, t, env in jobs:
 ''')
     lines += [f'          {e}\n' for e in env]
     if j.startswith('package_'):
-        arch = j.split('_')[1]
+        arch = j.rsplit('_', 1)[1]
         for group in ['part-base'] + [f'part-{k}-{arch}' for k in ('metadata', 'userspace', 'gcc', 'llvm')]:
             lines.append(f'''      - uses: actions/upload-artifact@v4
         with:

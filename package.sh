@@ -212,6 +212,8 @@ EOF
 
 variant=fat
 flavor=full
+EARLY_KIND=
+EARLY_ARCH=
 if [ "${1:-}" = --flavor ]; then
   flavor=${2:-}
   shift 2
@@ -245,10 +247,18 @@ case "${1:-}" in
     tracing
     exit
     ;;
+  --early)
+    EARLY_KIND=$2 EARLY_ARCH=$3
+    flavor=full
+    case $EARLY_KIND in libc|deps|gcc|llvm|userspace) ;; *) exit 2 ;; esac
+    case $EARLY_ARCH in amd64|arm64) variant=native ;; fat) variant=fat ;; *) exit 2 ;; esac
+    case $EARLY_KIND:$EARLY_ARCH in libc:fat|deps:fat) exit 2 ;; esac
+    case $EARLY_ARCH:$ARCH in amd64:x86_64|arm64:aarch64|fat:aarch64) ;; *) exit 2 ;; esac
+    ;;
   --native) variant=native ;;
   '') ;;
   *) echo "usage: $0 [--flavor full|gcc|clang] [--native | --smoke-test <directory> |" \
-       "--content-hash <directory>]" >&2
+       "--content-hash <directory> | --early <producer> <host>]" >&2
      exit 2 ;;
 esac
 
@@ -265,7 +275,8 @@ rm -rf "$OUT"
 # there would start every later APE on that CPU.
 MACOS_LOADER=$O/x86_64/libc/bin/ape.macho
 # the release publishes dist/ape-arm64.macho too: it must be the one in that loader
-if ! cmp -s "$ROOT/dist/ape-arm64.macho" "$O/x86_64/libc/bin/ape-arm64.macho"; then
+if [ "$EARLY_KIND" != libc ] && [ "$EARLY_KIND" != deps ] &&
+    ! cmp -s "$ROOT/dist/ape-arm64.macho" "$O/x86_64/libc/bin/ape-arm64.macho"; then
   echo "package: dist/ape-arm64.macho isn't the pinned fork's build/bootstrap/ape-arm64.macho" >&2
   exit 1
 fi
@@ -276,13 +287,21 @@ merge() {
   local t
   mkdir -p "$2"
   for t in "$O/$1/libc" "$O/$1"/tools/*; do
+    # Early builds link exactly the component's own executable slices. They do not need
+    # unrelated compilers, the other target's libraries, or the final bundle's aliases.
+    case $EARLY_KIND:${t##*/} in
+      :*|gcc:gcc-x86_64|gcc:gcc-aarch64|llvm:llvm) ;;
+      userspace:gcc-*|userspace:llvm*) continue ;;
+      userspace:*) ;;
+      *) continue ;;
+    esac
     case $flavor:${t##*/} in
       *:deps) merge_deps "$1" "$t" "$2"; continue ;;
       *:llvm-*|gcc:llvm|clang:gcc-*) continue ;;  # (llvm-*: a local O's other LLVMs)
     esac
     cp -a "$t/." "$2/"
   done
-  arch_names "$2"
+  [ -n "$EARLY_KIND" ] || arch_names "$2"
 }
 
 # merge_deps <arch> <deps output> <tree> [libraries]: the deps job's libraries, for programs to
@@ -395,7 +414,7 @@ fat_or_copy() {
       -W "$O/aarch64/libc/bin/ape-arm64.exe"
     # with the symbol tables, which symtabs.tar.xz also gets
     "$APELINK" -0 "$@" -o "$OUT/$name" "$x" "$a"
-    if [ -z "${PACKAGE_PARTS:-}" ] || [ "$flavor" = full ]; then
+    if [ -z "$EARLY_KIND" ] && { [ -z "${PACKAGE_PARTS:-}" ] || [ "$flavor" = full ]; }; then
       save_symtabs "$OUT/$name" "$name"
     fi
   else
@@ -438,24 +457,28 @@ package_fat() {
 }
 
 package_native() {
-  local target f
+  local target f loaders
   merge "$ARCH" "$OUT"
-  # The compilers build for both targets. Add the opposite target's link inputs: its C library,
+  loaders=$OUT
+  [ -z "$EARLY_KIND" ] || loaders=$LIBC
+  # The complete package's compilers build for both targets. Add the opposite target's link inputs: its C library,
   # and the libraries that the fat package has too (zlib, OpenSSL, ...).
-  target=$other-linux-cosmo
-  mkdir -p "$OUT/$target/lib"
-  cp -a "$O/$other/libc/$target/lib/." "$OUT/$target/lib/"
-  merge_deps "$other" "$O/$other/tools/deps" "$OUT" libraries
-  cp -a "$O/$other/libc/bin/ape-$other.elf" "$OUT/bin/"
+  if [ -z "$EARLY_KIND" ]; then
+    target=$other-linux-cosmo
+    mkdir -p "$OUT/$target/lib"
+    cp -a "$O/$other/libc/$target/lib/." "$OUT/$target/lib/"
+    merge_deps "$other" "$O/$other/tools/deps" "$OUT" libraries
+    cp -a "$O/$other/libc/bin/ape-$other.elf" "$OUT/bin/"
+  fi
 
   find "$OUT" -type f | sort | while read -r f; do
     if is_slice "$f"; then
       # Windows on ARM64 runs an AArch64 APE through the loader that -W makes its PE image
       if [ "$ARCH" = aarch64 ]; then
-        set -- -V linux+mac+windows -l "$OUT/bin/ape-$ARCH.elf" -l "$MACOS_LOADER" \
-          -W "$OUT/bin/ape-arm64.exe"
+        set -- -V linux+mac+windows -l "$loaders/bin/ape-$ARCH.elf" -l "$MACOS_LOADER" \
+          -W "$loaders/bin/ape-arm64.exe"
       else
-        set -- -V linux+mac+windows -l "$OUT/bin/ape-$ARCH.elf" -l "$MACOS_LOADER"
+        set -- -V linux+mac+windows -l "$loaders/bin/ape-$ARCH.elf" -l "$MACOS_LOADER"
       fi
       echo "apelink ${f#"$OUT"/}"
       "$APELINK" -0 "$@" -o "$f.ape-tmp" "$f"
@@ -463,6 +486,37 @@ package_native() {
     fi
   done
 }
+
+# Make candidate payloads as soon as their own producers finish. Only exact final tar records
+# will be used; final alias resolution and compiler-dependent files remain in the tested package.
+if [ -n "$EARLY_KIND" ]; then
+  mkdir -p "$OUT"
+  case $EARLY_KIND in
+    libc)
+      cp -a "$LIBC/include" "$LIBC/$ARCH-linux-cosmo" "$OUT/"
+      ;;
+    deps)
+      merge_deps "$ARCH" "$O/$ARCH/tools/deps" "$OUT" libraries
+      ;;
+    *)
+      if [ "$variant" = fat ]; then
+        package_fat
+      else
+        case $ARCH in x86_64) other=aarch64 ;; aarch64) other=x86_64 ;; esac
+        package_native
+      fi
+      [ "$EARLY_KIND" != userspace ] || python_library
+      # Links are never archived. The full layout pass resolves aliases across components;
+      # partial layout only canonicalizes equal regular executables within this component.
+      sh "$ROOT/dist/layout.sh" "$OUT" --payload-only
+      ;;
+  esac
+  rm -f "$OUT/.key"
+  find "$OUT" -type l -delete
+  tar -C "$O" --format=gnu --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+    --hard-dereference -cf "$O/early.tar" cosmocc
+  exit
+fi
 
 # cosmocc[-<flavor>][-<arch>].tar.xz: the full flavor has no name of its own
 f=-$flavor

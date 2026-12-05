@@ -198,23 +198,44 @@ x86-64 code calls `__get_tls_<reg>` (GCC 0003, LLVM 0005), and AArch64 code call
 leave every other register and the flags alone, except x16, x17 and x30 on AArch64. AArch64's
 ABI 1 also reserves x28, which the libc still sets to the thread pointer; ABI 2 frees it.
 
-CI prepares the nine package trees as a set (full, GCC and Clang, each for amd64, arm64 and
-fat), and smoke-tests each before it splits the deterministic GNU tar records. The fat trees
-are built on AArch64, and the release job smoke-tests the assembled full-fat archive on x86-64.
-The preparation jobs upload fast zstd handoffs as workflow artifacts (three-day retention).
-Thirteen compression jobs receive these: one target-library/header group for both architectures,
-and userspace, GCC, LLVM and metadata groups for each host variant. Within each group,
-`dist/package-parts.py` compares hashes of complete tar records, including modes and names,
-and compresses each exact subset of variants once. Different bytes at the same path (e.g.
-Clang's intrinsics) remain separate. Each large fragment uses one xz thread, the BCJ filters
-and a 256 MiB dictionary. Compressed groups and their manifests are cached in GHCR as raw tar
-layers, not recompressed. The package metadata stores the original record-set fingerprints,
-content hash and BUILD_INFO record. The release validates the fingerprints and copies the
-compressed blocks into a single XZ stream with a rebuilt index and a single tar terminator.
-BUILD_INFO is compressed separately with the terminator. The public archive names, extraction
-and installation are unchanged. `package.sh` without the CI's PACKAGE_PARTS still emits a
-complete archive as before. If a compression retry outlives its handoffs, rerun the preparation
-jobs (or the workflow).
+CI starts expensive XZ compression in independent producer-local runners, not after the
+nine packages have finished. Each libc's target libraries and headers, and each deps job's
+link inputs, can compress as soon as its producer is stored. Native GCC, LLVM and userspace
+jobs depend only on their host's corresponding producers and the libc APE linker/loaders
+(the x86_64 libc's universal macOS loader is also needed by arm64). Fat components wait
+for their two slices, not for unrelated compilers. The 13 early caches are keyed by just
+those inputs and the packaging code, so unchanged components survive other tools' changes.
+`package.sh --early` uses the ordinary package's APE linking and Python zip preparation,
+but only canonicalizes regular executable duplicates within the partial tree. No complete
+alias manifest or flavor-specific driver build is attempted until final integration.
+
+CI still prepares and smoke-tests the nine complete trees (full, GCC and Clang, each for
+amd64, arm64 and fat). Clang-only preparation does not wait for GCC. The fat trees are built
+on AArch64, and the release job smoke-tests the assembled full-fat archive on x86-64.
+The preparation jobs upload fast zstd handoffs of deterministic GNU tar records (three-day
+retention). Thirteen residual jobs receive these: one target-library/header group for both
+architectures, and userspace, GCC, LLVM and metadata groups for each host variant. Each
+compares the complete tar records, including mode and path, against its early candidates.
+A precompressed block is reused only when every one of its records exactly matches and
+none was already selected. A block that changed (e.g. clang's intrinsics or an alias choice
+made by final layout) is not used; the remaining records are compressed once per exact
+variant subset. Logs report raw bytes reused and records left for late compression. This
+preserves the original tested trees without forcing their integration to wait for early
+compression. The temporary raw handoffs and repeat preparation are retained intentionally
+as a correctness baseline; the early cache hit rate and residual time should be monitored.
+
+Each large fragment uses one xz thread, the BCJ filters and a 256 MiB dictionary. Early and
+residual groups are cached in GHCR as raw tar layers, not recompressed. Early caches also
+carry their record manifest as a small separate OCI layer, which the residual jobs fetch
+instead of downloading the compressed payloads. Residual manifests refer to early blocks
+by name and SHA-256, without duplicating them in the cache. The
+package metadata stores the original record-set fingerprints, content hash and BUILD_INFO
+record. The release validates the fingerprints and referenced compressed-block hashes,
+then copies the compressed blocks into a single XZ stream with a rebuilt index and a single
+tar terminator. BUILD_INFO is compressed separately with the terminator. The public archive
+names, extraction and installation are unchanged. `package.sh` without the CI's
+PACKAGE_PARTS still emits a complete archive as before. If a residual job retry outlives
+its handoffs, rerun the preparation jobs (or the workflow).
 On the default branch, it publishes changed package contents, `symtabs.tar.xz`, `bsdtar`, and
 `SHA256SUMS`, as a GitHub release that it makes the latest. `BUILD_INFO` records tool versions,
 build keys, vouches, and checks. Pruning keeps the seed and the latest two releases.

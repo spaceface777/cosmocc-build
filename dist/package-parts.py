@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Split deterministic GNU tar records, share identical records, and join XZ blocks.
 
-The raw handoff is zstd-compressed, self-contained tar files. The final fragments
-are CRC64 XZ streams of tar records without a terminator. Only the assembler
-writes a terminator; it copies the XZ blocks and constructs a single index.
+Producer jobs compress candidate records before the complete packages exist. The
+raw handoff from the tested final trees is zstd-compressed, self-contained tar.
+Each final group reuses exact candidate blocks and compresses remaining records.
+All fragments are CRC64 XZ streams without a tar terminator. The assembler
+writes one terminator, copies the XZ blocks and constructs a single index.
 """
 import argparse
 import collections
@@ -143,7 +145,103 @@ def xz_compress(src, dest, arch, dictionary):
     subprocess.run(['xz', '-t', str(dest)], env=env, check=True)
 
 
-def compress(group, source, dest, dictionary):
+def early_groups(group):
+    """The producer caches that can supply this final group, independent of package variants."""
+    if group == 'part-base':
+        return [f'early-{k}-{a}' for k in ('libc', 'deps') for a in ARCHES[:2]] + [
+            f'early-{k}-{a}' for k in ('gcc', 'llvm') for a in ARCHES]
+    _, kind, arch = group.split('-')
+    return [f'early-{kind}-{arch}'] if kind in ('gcc', 'llvm', 'userspace') else []
+
+
+def early_bucket(member, kind):
+    """Group related stable records; keep likely integration differences out of large blocks."""
+    if not member.isfile():
+        return None
+    cls = classify(member)
+    if kind in ('libc', 'deps'):
+        if cls != 'base':
+            return None
+    elif cls != kind and not (cls == 'base' and kind in ('gcc', 'llvm')):
+        return None
+    p = member.name.removeprefix('cosmocc/')
+    # Intrinsic headers are rewritten when clang is present. Keep the vendor trees separate.
+    if p.startswith(('include/third_party/intel/clang/', 'include/third_party/aarch64/clang/')):
+        return cls, '/'.join(p.split('/')[:4])
+    if p.startswith(('x86_64-linux-cosmo/', 'aarch64-linux-cosmo/')):
+        bucket = '/'.join(p.split('/')[:2])
+        # Protect the large libc modes from a change to an auxiliary stand-in or object.
+        if kind == 'libc' and bucket.endswith('/lib'):
+            bucket += '/core' if p.rsplit('/', 1)[-1] in ('libcosmo.a', 'libcxx.a') else '/aux'
+        return cls, bucket
+    # Keep both GCC targets' frontends in one dictionary: they have many distant repeats.
+    if p.startswith('libexec/gcc/'):
+        return cls, 'libexec/gcc'
+    # Separate large executables from smaller files whose canonical alias names can change.
+    # Python's embedded standard library is assembled separately from the other programs.
+    if p == 'bin/python':
+        return cls, p
+    if p.startswith('bin/') and member.size >= 8 * 1024 * 1024:
+        return cls, 'bin/large'
+    return cls, p.split('/')[0]
+
+
+def early(archive, kind, arch, dest, dictionary):
+    """Compress a producer's candidate records before any final package is available."""
+    require(kind in ('libc', 'deps', 'gcc', 'llvm', 'userspace'), 'invalid producer')
+    dest.mkdir(parents=True, exist_ok=True)
+    buckets = collections.defaultdict(list)
+    with archive.open('rb') as src, tempfile.TemporaryDirectory(dir=dest) as tmp:
+        for m, offset, size in records(archive):
+            bucket = early_bucket(m, kind)
+            if bucket is not None:
+                h = hashlib.sha256()
+                for b in chunks(src, offset, size):
+                    h.update(b)
+                buckets[bucket].append((m.name, h.hexdigest(), offset, size))
+        manifest = []
+        for i, ((cls, bucket), entries) in enumerate(sorted(buckets.items())):
+            part = Path(tmp) / 'part'
+            with part.open('wb') as out:
+                for _, _, offset, size in entries:
+                    for b in chunks(src, offset, size):
+                        out.write(b)
+            name = f'{i:02d}.xz'
+            # Target libraries can contain either ISA regardless of the host that built them.
+            xz_compress(part, dest / name, 'fat' if cls == 'base' else arch, dictionary)
+            with (dest / name).open('rb') as f:
+                digest = hashlib.file_digest(f, 'sha256').hexdigest()
+            manifest.append(dict(part=name, cls=cls, bucket=bucket, sha256=digest,
+                                 size=part.stat().st_size,
+                                 records=[[n, h] for n, h, _, _ in entries]))
+            print(f'early {kind}-{arch}/{name}: {bucket}: {part.stat().st_size} -> '
+                  f'{(dest / name).stat().st_size} bytes', flush=True)
+        (dest / 'manifest.json').write_text(json.dumps(manifest, sort_keys=True) + '\n')
+
+
+def candidates(group, root):
+    if root is None:
+        return []
+    cls = group.split('-')[1]
+    entries = []
+    for producer in early_groups(group):
+        d = root / producer
+        for item in json.loads((d / 'manifest.json').read_text()):
+            if item['cls'] != cls:
+                continue
+            name = item['part']
+            require(re.fullmatch(r'\d+\.xz', name), f'{producer}: invalid early part name')
+            keys = {(n, bytes.fromhex(h)) for n, h in item['records']}
+            require(len(keys) == len(item['records']) and len({n for n, _ in keys}) == len(keys),
+                    f'{producer}: duplicate early records')
+            require(keys, f'{producer}: empty early block')
+            entries.append((item['size'], producer, name, item['sha256'], keys))
+    # Prefer larger blocks and break ties deterministically. Each variant independently
+    # adopts an entire block or none of it. Never select overlapping records.
+    return sorted(entries, key=lambda x: (-x[0], x[1], x[2]))
+
+
+def compress(group, source, dest, dictionary, early_root=None):
     """One job per class/architecture. Partition records by exact variant membership."""
     variants = [v for v in VARIANTS if group in groups(v)]
     require(bool(variants), f'unknown group: {group}')
@@ -151,7 +249,7 @@ def compress(group, source, dest, dictionary):
             f'{group}: missing or unexpected input variants')
     dest.mkdir(parents=True, exist_ok=True)
     arch = 'fat' if group == 'part-base' else group.rsplit('-', 1)[1]
-    manifest = {v: {'parts': []} for v in variants}
+    manifest = {v: {'parts': [], 'early': []} for v in variants}
     with tempfile.TemporaryDirectory(dir=dest) as tmp, contextlib.ExitStack() as stack:
         # (path, record digest) -> (source variant, offset, length, membership)
         unique = {}
@@ -172,9 +270,28 @@ def compress(group, source, dest, dictionary):
                     unique[key] = (v, offset, size, [])
                 unique[key][3].append(v)
             manifest[v]['sha256'] = fingerprint(fingerprints)
+        # Reuse precompressed blocks only if all their records are exact members of this
+        # tested tar. If a final alias/overlay changed even one record, leave that block's
+        # records to the normal exact-subset compressor. No duplicate paths or overwrites.
+        remaining = {v: {key for key, entry in unique.items() if v in entry[3]} for v in variants}
+        totals = {v: sum(unique[key][2] for key in remaining[v]) for v in variants}
+        for size, producer, name, digest, keys in candidates(group, early_root):
+            for v in variants:
+                if keys <= remaining[v]:
+                    require(sum(unique[key][2] for key in keys) == size,
+                            f'{producer}/{name}: wrong early raw size')
+                    remaining[v].difference_update(keys)
+                    manifest[v]['early'].append(dict(group=producer, part=name, sha256=digest))
+        for v in variants:
+            late = sum(unique[key][2] for key in remaining[v])
+            reused = totals[v] - late
+            print(f'{group}/{v}: reused {reused}/{totals[v]} raw bytes; '
+                  f'{late} bytes ({len(remaining[v])} records) left for late compression', flush=True)
         subsets = collections.defaultdict(list)
-        for (name, _), (v, offset, size, members) in unique.items():
-            subsets[tuple(members)].append((name, v, offset, size))
+        for key, (v, offset, size, members) in unique.items():
+            members = tuple(m for m in members if key in remaining[m])
+            if members:
+                subsets[members].append((key[0], v, offset, size))
         # Common records first, then variant-specific records. Every original path occurs once
         # in its variant; directories are in the metadata class, before the other classes.
         for i, members in enumerate(sorted(subsets, key=lambda x: (-len(x), x))):
@@ -273,6 +390,18 @@ def assemble(root, variant, output):
         entry = manifest[variant]
         require(entry['sha256'] == fingerprints[group], f'{variant}: mismatched records in {group}')
         require(len(set(entry['parts'])) == len(entry['parts']), f'{group}: duplicate parts')
+        early_seen = set()
+        for part in entry.get('early', []):
+            producer, name = part['group'], part['part']
+            require(producer in early_groups(group) and re.fullmatch(r'\d+\.xz', name),
+                    f'{group}: invalid early reference')
+            require((producer, name) not in early_seen, f'{group}: duplicate early reference')
+            early_seen.add((producer, name))
+            path = root / producer / name
+            with path.open('rb') as f:
+                require(hashlib.file_digest(f, 'sha256').hexdigest() == part['sha256'],
+                        f'{producer}/{name}: cached block changed')
+            paths.append(path)
         for name in entry['parts']:
             require(re.fullmatch(r'\d+\.xz', name), f'{group}: invalid part name')
             paths.append(d / name)
@@ -304,18 +433,25 @@ def main():
     p.add_argument('archive', type=Path)
     p.add_argument('variant', choices=VARIANTS)
     p.add_argument('dest', type=Path)
+    p = sub.add_parser('early')
+    p.add_argument('archive', type=Path)
+    p.add_argument('kind', choices=('libc', 'deps', 'gcc', 'llvm', 'userspace'))
+    p.add_argument('arch', choices=ARCHES)
+    p.add_argument('dest', type=Path)
+    p.add_argument('--dictionary', default='256MiB')
     p = sub.add_parser('compress')
     p.add_argument('group')
     p.add_argument('source', type=Path)
     p.add_argument('dest', type=Path)
     p.add_argument('--dictionary', default='256MiB')
+    p.add_argument('--early-root', type=Path)
     p = sub.add_parser('assemble')
     p.add_argument('root', type=Path)
     p.add_argument('variant', choices=VARIANTS)
     p.add_argument('output', type=Path)
     a = vars(parser.parse_args())
     command = a.pop('command')
-    {'split': split, 'compress': compress, 'assemble': assemble}[command](**a)
+    {'split': split, 'early': early, 'compress': compress, 'assemble': assemble}[command](**a)
 
 
 if __name__ == '__main__':

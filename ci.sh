@@ -28,6 +28,7 @@
 #   pkg/<flavor>-<amd64|arm64|fat>    package.sh --flavor <flavor> [--native]: each flavor (full,
 #                                     both compilers; gcc; clang) natively on each runner, and fat,
 #                                     in jobs package-<flavor>-<variant>
+#   early-<producer>-<variant>       producer-local compressed tar records and their manifests
 #   part-<class>[-<variant>]          compressed shared tar records and their manifests
 #   release                           the tag of the release that has these packages' files
 # The training jobs run only when the profile's key isn't stored, and only for the parts that
@@ -56,7 +57,8 @@
 #   ci.sh train <output>    run one workload of the training (<arch>/pgo/<part>)
 #   ci.sh check <output>    build llvm again and compare it with the stored one (<arch>/check/*)
 #   ci.sh package <output>  prepare and test a package, then split its tar records
-#   ci.sh compress <group>  compress the prepared tar records once per exact variant subset
+#   ci.sh early <output>    prepare and compress one independent producer group
+#   ci.sh compress <group>  match early blocks and compress residual records per exact subset
 #   ci.sh release           assemble the archives, smoke-test the fat package and, with PUBLISH,
 #                           publish all packages unless the latest release has identical files.
 #   ci.sh mirror            upload the pinned sources that the release $MIRROR lacks (mirror;
@@ -74,6 +76,12 @@ TOOLS="pkgconf deps llvm gcc-x86_64 gcc-aarch64 cmake git python coreutils bsdta
 # and fat. All or none of them (plan), and the release has every one
 PACKAGES="full-amd64 full-arm64 full-fat gcc-amd64 gcc-arm64 gcc-fat clang-amd64 clang-arm64
   clang-fat"
+EARLY="early-libc-amd64 early-libc-arm64 early-deps-amd64 early-deps-arm64"
+for a in amd64 arm64 fat; do
+  for k in gcc llvm userspace; do
+    EARLY="$EARLY early-$k-$a"
+  done
+done
 PARTS="part-base"
 for a in amd64 arm64 fat; do
   for k in metadata userspace gcc llvm; do
@@ -171,21 +179,29 @@ blob() {  # blob <token> <file>: upload <file> as a blob, unless it's there; pri
   echo "$blob_d"
 }
 
-# put <tag> <file> <key>: store <file> as <tag>, the artifact of <key>. The cache is public, so
+# put <tag> <file> <key> [manifest-file]: store <file> as <tag>, the artifact of <key>.
+# An early compression cache has a second, small layer for its record manifest. The cache is public, so
 # each artifact names its source: the repository and the commit that built it (OCI's standard
 # annotations, which ghcr links), whose sources.txt and patches/ it was built from.
 put() {
-  local put_t put_e put_d
+  local put_t put_e put_d put_layers
   put_t=$(reg_token)
   printf '{}' >"$O/empty.json"
   put_e=$(blob "$put_t" "$O/empty.json")
   put_d=$(blob "$put_t" "$2")
-  jq -n --arg t "$1" --arg k "$3" --arg d "$put_d" --argjson s "$(wc -c <"$2")" --arg e "$put_e" \
+  put_layers=$(jq -cn --arg d "$put_d" --argjson s "$(wc -c <"$2")" \
+    '[{mediaType: "application/octet-stream", digest: $d, size: $s}]')
+  if [ "$#" -eq 4 ]; then
+    put_d=$(blob "$put_t" "$4")
+    put_layers=$(printf '%s' "$put_layers" | jq -c --arg d "$put_d" --argjson s "$(wc -c <"$4")" \
+      '. + [{mediaType: "application/octet-stream", digest: $d, size: $s}]')
+  fi
+  jq -n --arg t "$1" --arg k "$3" --argjson layers "$put_layers" --arg e "$put_e" \
     --arg src "$SERVER/$REPO" --arg rev "${GITHUB_SHA:-}" '{
     schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json",
     artifactType: "application/vnd.cosmocc-build.cache.v1",
     config: {mediaType: "application/vnd.oci.empty.v1+json", digest: $e, size: 2},
-    layers: [{mediaType: "application/octet-stream", digest: $d, size: $s}],
+    layers: $layers,
     annotations: {"cache.tag": $t, "cache.key": $k, "org.opencontainers.image.source": $src,
       "org.opencontainers.image.revision": $rev}}' >"$O/manifest.json"
   curl -fsS --retry 3 -o /dev/null -X PUT -H "Authorization: Bearer $put_t" \
@@ -199,11 +215,11 @@ manifest() {  # manifest <token> <tag>: its manifest, into $O/manifest.json
     "$REG/v2/$IMG/manifests/$2"
 }
 
-get() {  # get <tag> <file>: fetch the stored <tag> into <file>
+get() {  # get <tag> <file> [layer-index]: fetch a layer of the stored tag (default: payload)
   local get_t get_d
   get_t=$(reg_token)
   manifest "$get_t" "$1"
-  get_d=$(jq -r '.layers[0].digest' "$O/manifest.json")
+  get_d=$(jq -er --argjson i "${3:-0}" '.layers[$i].digest' "$O/manifest.json")
   # the registry redirects to its storage, where curl doesn't send the token
   curl -fsS --retry 5 --retry-all-errors --retry-delay 5 -L -H "Authorization: Bearer $get_t" \
     -o "$2" "$REG/v2/$IMG/blobs/$get_d"
@@ -251,6 +267,7 @@ jobname() {
     aarch64/*) a=arm64 ;;
     pkg/*) echo "package-${1#pkg/}"; return ;;
     part-*) echo "compress-${1#part-}"; return ;;
+    early-*) echo "compress-${1#early-}-early"; return ;;
     *) echo "$1"; return ;;
   esac
   case $1 in
@@ -272,7 +289,7 @@ jobname() {
 # release: it smoke-tests the fat package on x86-64, whose packaging job ran its arm64 half
 runner() {
   case $1 in
-    x86_64/*|pkg/*-amd64|part-*-amd64|release|prune) echo ubuntu-24.04 ;;
+    x86_64/*|pkg/*-amd64|part-*-amd64|early-*-amd64|release|prune) echo ubuntu-24.04 ;;
     *) echo ubuntu-24.04-arm ;;
   esac
 }
@@ -313,13 +330,52 @@ inputs() {  # inputs pkg/<flavor>-<amd64|arm64|fat>: the outputs that the packag
   done
 }
 
+# early_inputs <early-kind-arch>: just the component producer(s) and the APE loaders it
+# actually needs. Target libraries and dependency libraries need no APE linker at all.
+early_inputs() {
+  local kind host a t
+  kind=${1#early-}; kind=${kind%-*}
+  host=${1##*-}
+  case $host in
+    amd64) set -- x86_64 ;;
+    arm64) set -- aarch64 ;;
+    fat) set -- x86_64 aarch64 ;;
+  esac
+  for a; do
+    case $kind in
+      libc) echo "$a/libc" ;;
+      deps) echo "$a/tools/deps" ;;
+      gcc|llvm|userspace)
+        echo "$a/libc"
+        for t in $TOOLS; do
+          case $kind:$t in
+            gcc:gcc-*|llvm:llvm) echo "$a/tools/$t" ;;
+            userspace:gcc-*|userspace:llvm) ;;
+            userspace:*) echo "$a/tools/$t" ;;
+          esac
+        done ;;
+    esac
+  done
+  # Every APE embeds the x86_64 libc's universal macOS loader (even an arm64-native APE).
+  case $kind:$host in gcc:arm64|llvm:arm64|userspace:arm64) echo x86_64/libc ;; esac
+}
+
+# early_groups <part-group>: caches whose blocks may be adopted by a final compression job.
+early_groups() {
+  local g
+  case $1 in
+    part-base) for g in $EARLY; do case $g in early-userspace-*) ;; *) echo "$g" ;; esac; done ;;
+    part-gcc-*|part-llvm-*|part-userspace-*) echo "early-${1#part-}" ;;
+  esac
+}
+
 # keys: write each output's .key under $O/plan without building anything. The libc, tool and
 # training keys come from their own scripts (KEY_ONLY, lib.sh), in the order in which they use
 # each other's keys, the profile's and llvm's settled first (settle). A package's key covers
 # package.sh, dist/, tests/ and the keys of its inputs. The release key includes the package
 # and compressed-group keys.
 keys() {
-  local a p t v g
+  local a p t v g i
   PLAN=$O/plan
   # the bootstraps first: the libc's GCC, and with BUILDER=boot the LLVM that builds LLVM and GCC
   for a in x86_64 aarch64; do
@@ -359,6 +415,15 @@ keys() {
     key "$ROOT/package.sh" $(find "$ROOT/dist" "$ROOT/tests" -type f | sort) \
       $(for i in $(inputs pkg/$v); do echo "$PLAN/$i/.key"; done) >"$PLAN/pkg/$v/.key"
   done
+  # Early caches have no package, release, or unrelated compiler keys. Changes to a single
+  # producer invalidate just its corresponding candidates. The final groups also depend on
+  # those candidate keys, because their manifests reference the immutable compressed blocks.
+  for g in $EARLY; do
+    mkdir -p "$PLAN/$g"
+    { echo "early-v1:$g"; key "$ROOT/package.sh" "$ROOT/dist/package-parts.py" "$ROOT/dist/layout.sh" \
+        $(for i in $(early_inputs "$g"); do echo "$PLAN/$i/.key"; done); } |
+      sha256sum | cut -d' ' -f1 >"$PLAN/$g/.key"
+  done
   # Every group depends on the package trees it can receive. The release-specific BUILD_INFO
   # record is stored separately, with the package metadata.
   for g in $PARTS; do
@@ -367,7 +432,9 @@ keys() {
         case $g:$v in part-base:*|*-amd64:*-amd64|*-arm64:*-arm64|*-fat:*-fat)
           cat "$PLAN/pkg/$v/.key" ;;
         esac
-      done; } | sha256sum | cut -d' ' -f1 >"$PLAN/$g/.key"
+      done
+      for i in $(early_groups "$g"); do cat "$PLAN/$i/.key"; done
+    } | sha256sum | cut -d' ' -f1 >"$PLAN/$g/.key"
   done
   mkdir -p "$PLAN/release"
   cat "$PLAN"/pkg/*/.key $(for g in $PARTS; do echo "$PLAN/$g/.key"; done) |
@@ -480,7 +547,7 @@ fetch() {  # fetch <output>...: replace o/<output> with its stored copy
     rm -rf "${O:?}/$x"
     mkdir -p "$O/$x"
     case $x in
-      part-*)
+      part-*|early-*)
         get "$(ref "$x")" "$O/fetch.tar"
         tar -C "$O/$x" -xf "$O/fetch.tar"
         rm "$O/fetch.tar" ;;
@@ -509,10 +576,13 @@ store() {
   log "store $1"
   case $1 in
     # The expensive XZ compression has already happened; store its blocks as they are.
-    part-*) file=$O/store.tar; tar -C "$O/$1" -cf "$file" . ;;
+    part-*|early-*) file=$O/store.tar; tar -C "$O/$1" -cf "$file" . ;;
     *) file=$O/store.tar.xz; XZ_OPT=-T0 tar -C "$O/$1" -cJf "$file" . ;;
   esac
-  put "$(ref "$1")" "$file" "$(cat "$O/plan/$1/.key")"
+  case $1 in
+    early-*) put "$(ref "$1")" "$file" "$(cat "$O/plan/$1/.key")" "$O/$1/manifest.json" ;;
+    *) put "$(ref "$1")" "$file" "$(cat "$O/plan/$1/.key")" ;;
+  esac
   rm "$file"
 }
 
@@ -630,21 +700,23 @@ stage() {
   case $1:$2 in
     .tool:*/tools/llvm) g=llvm ;;
     .tool:*/tools/gcc-*) g=gcc ;;  # after the libc, beside the LLVM chain
-    .tool:*/tools/deps | .tool:*/tools/pkgconf) g=deps ;;  # the same: before the tools that
-                                                         # need them (python: pkgconf)
+    .tool:*/tools/deps) g=deps ;;
+    .tool:*/tools/pkgconf) g=pkgconf ;;  # independent of deps; only some tools need it
     .tool:*) g=tools ;;
     .publish:*) g=release ;;
     *) g=${1#.} ;;
   esac
   case $2 in
-    x86_64/*|pkg/*-amd64) echo "${g}_amd64" ;;
-    aarch64/*|pkg/*-arm64) echo "${g}_arm64" ;;
-    pkg/*-fat) echo "${g}_fat" ;;
+    pkg/*) echo "package_$(echo "${2#pkg/}" | tr - _)" ;;
+    early-*) echo "$(echo "$2" | tr - _)" ;;
+    part-*) echo "compress_$(echo "${2#part-}" | tr - _)" ;;
+    x86_64/*) echo "${g}_amd64" ;;
+    aarch64/*) echo "${g}_arm64" ;;
     *) echo "$g" ;;
   esac
 }
 
-STAGES="gccboot libc gccinstr gcctrain gcc deps boot instr train profile llvm tools check"  # each architecture's, in this order
+STAGES="gccboot libc gccinstr gcctrain gcc deps pkgconf boot instr train profile llvm tools check"  # each architecture's, in this order
 
 # emit <output> <template> <output>...: add <output>'s job to its stage. The outputs after
 # <template> are the ones it needs, which come from the stages before its own (ci.yml)
@@ -754,21 +826,25 @@ plan() {
       checks="$checks $a/check/$c"
     done
   done
-  # All packages and groups or none: each package names the pipeline that built it, and
-  # the compression jobs require the raw handoffs from all variants in their group.
+  # Package handoffs are rebuilt together on a final-group miss. Early candidates have
+  # independent keys and are built only on a cache miss, in parallel with unrelated producers.
+  # A missing early cache also refreshes references, rather than trusting a rebuilt block.
   all=
   for v in $PACKAGES; do
     stored pkg/$v || all=1
   done
-  for g in $PARTS; do
+  for g in $PARTS $EARLY; do
     stored "$g" || all=1
   done
   if [ -n "$all" ]; then
+    for g in $EARLY; do
+      want "$g" .early $(early_inputs "$g")
+    done
     for v in $PACKAGES; do
       emit pkg/$v .package $(inputs pkg/$v)
     done
     for g in $PARTS; do
-      emit "$g" .compress
+      emit "$g" .compress $(early_groups "$g")
     done
   fi
   # The default branch publishes each new set of packages once. Other branches smoke-test
@@ -793,8 +869,9 @@ plan() {
   # of the plan (vars, base64 KEY=VALUE lines for run.sh): the keys depend on BUILDER and
   # RESOLVED, the notes on all of them. A release's tag is the day this run started (UTC) and
   # its number, the same in every job (release_version)
-  { for g in $(for s in $STAGES; do echo ${s}_amd64 ${s}_arm64; done) package_amd64 \
-        package_arm64 package_fat compress release prune; do
+  { for g in $(for s in $STAGES; do echo ${s}_amd64 ${s}_arm64; done) \
+        $(for v in $PACKAGES; do stage .package pkg/$v; done) \
+        $(for v in $EARLY $PARTS; do stage .compress "$v"; done) release prune; do
       echo "$g=$(if [ -f "$O/stage-$g" ]; then jq -sc . "$O/stage-$g"; else echo '[]'; fi)"
     done
     printf 'vars=%s\n' "$(printf 'BUILDER=%s\nRESOLVED=%s\nCHECKS=%s\nRELEASE_VERSION=%s\n' \
@@ -988,10 +1065,27 @@ package() {  # package pkg/<flavor>-<amd64|arm64|fat>: prepare and test, no slow
   store "pkg/$v"
 }
 
-compress() {  # compress part-<class>[-<variant>]
+early() {  # early early-<producer>-<host>: no dependency on a final package
+  local kind host
   keys
+  fetch $(early_inputs "$1")
+  kind=${1#early-}; kind=${kind%-*}; host=${1##*-}
+  sh "$ROOT/package.sh" --early "$kind" "$host"
   rm -rf "$O/$1"
-  python3 -I "$ROOT/dist/package-parts.py" compress "$1" "$O/raw" "$O/$1"
+  python3 -I "$ROOT/dist/package-parts.py" early "$O/early.tar" "$kind" "$host" "$O/$1"
+  store "$1"
+}
+
+compress() {  # compress part-<class>[-<variant>]: only unmatched final records
+  local g
+  keys
+  # Only the small record manifest is needed for matching. Release fetches the blocks.
+  for g in $(early_groups "$1"); do
+    mkdir -p "$O/$g"
+    get "$(ref "$g")" "$O/$g/manifest.json" 1
+  done
+  rm -rf "$O/$1"
+  python3 -I "$ROOT/dist/package-parts.py" compress "$1" "$O/raw" "$O/$1" --early-root "$O"
   store "$1"
 }
 
@@ -1009,7 +1103,7 @@ mark() {  # mark <tag>: record that release <tag> has the current packages' file
 release() {
   local d r v latest id up f x
   keys
-  fetch $(for v in $PACKAGES; do echo pkg/$v; done) $PARTS
+  fetch $(for v in $PACKAGES; do echo pkg/$v; done) $PARTS $EARLY
   d=$O/publish
   rm -rf "$d"
   mkdir -p "$d"
@@ -1388,6 +1482,7 @@ case ${1:-} in
   plan) plan ;;
   build) build "$2" ;;
   package) package "$2" ;;
+  early) early "$2" ;;
   compress) compress "$2" ;;
   release) release ;;
   mirror) mirror ;;
@@ -1395,7 +1490,7 @@ case ${1:-} in
   train) train "$2" ;;
   check) check "$2" ;;
   warm-put) warm_put "$2" "$3" ;;
-  *) echo "usage: $0 plan | build|train|check|package|compress <output> | warm-put <output> <status> |" \
+  *) echo "usage: $0 plan | build|train|check|package|early|compress <output> | warm-put <output> <status> |" \
        "release | mirror | prune" >&2
      exit 2 ;;
 esac
