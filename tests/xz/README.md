@@ -15,6 +15,6 @@ The first command must compress its input. The round trip must preserve the byte
 On a host that can run the xz binary directly, `python3 tests/xz/argv0.py /path/to/xz`
 sets a Windows-style argv[0] and checks the same round trip.
 
-The argv[0] probe failed on unmodified 5.8.4 and upstream
+The argv[0] probe failed on unmodified 5.8.5 and upstream
 [`c308e9f27201`](https://github.com/tukaani-project/xz/commit/c308e9f27201300fd042d3e7324a21e55c25852f).
 It passed on both after rebuilding with the CLI patch.
