@@ -157,14 +157,17 @@ fork's `libc/elf/cosmoabi.h`. The toolchain enforces it (binutils 0004, GCC 0011
 - gas and LLVM's assembler put a `.note.cosmo.abi` note with the version in each object. The
   fork's zipobj writes it too. `ld -r` keeps it. Programs don't have it.
 - ld.bfd for a cosmo target, and lld with `-z cosmo-abi` (the cosmo clang passes it), refuse an
-  object without the note, or with another version. lld reads clang's bitcode module flag
+  object without the note, or with another version. Unmarked raw-data objects (e.g.
+  `objcopy -I binary`) are exempt if they contain only plain data, empty assembler bookkeeping,
+  ELF tables and untyped/section symbols. Relocations, TLS and LTO are not exempt. A present
+  note must be valid and match even for data-only objects. lld reads clang's bitcode module flag
   `cosmo-abi` instead. `-z nocosmo-abi` turns the check off. The libc job's stage 1 uses it:
   the seed's zipobj marks its data objects with the seed's version.
 
 To change the ABI of an architecture, bump its number in the fork's `cosmoabi.h`, in binutils
 0004 (`include/elf/common.h`), GCC 0011 and LLVM 0020 (`getCosmoABI` in `ELF.h`), in one
 commit with the change, and run CI with `force=boot`. Nothing keeps the old version working:
-every object must be rebuilt. [tests/abi.sh](tests/abi.sh) checks that the compilers agree
+every ABI-marked object must be rebuilt; unmarked ABI-neutral data need not be. [tests/abi.sh](tests/abi.sh) checks that the compilers agree
 with the libc's header.
 
 Code gets the thread pointer from the libc, since no one register holds it on every system:

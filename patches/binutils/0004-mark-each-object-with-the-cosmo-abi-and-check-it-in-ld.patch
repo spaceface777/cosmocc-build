@@ -10,8 +10,8 @@ For a *-linux-cosmo target, gas puts a note of the version of its
 architecture in each object, in a section .note.cosmo.abi (SHT_NOTE,
 SHF_EXCLUDE, so that it stays through ld -r and leaves programs): name
 "Cosmo", type NT_COSMO_ABI, a 4-byte version. ld refuses an object
-without the version that it links (-z cosmo-abi, the default for a
-cosmo target; -z nocosmo-abi links it anyway), and names each one. It
+without the version that it links, except unmarked raw-data objects
+(-z cosmo-abi, the default for a cosmo target; -z nocosmo-abi links it anyway), and names each one. It
 checks an object as it opens it, before the LTO plugin may claim it, and
 an archive member when it takes it. LLVM's patch 0020 and GCC's 0011
 have the same numbers. Test: tests/abi.sh.
@@ -69,7 +69,6 @@ index b652e812..c9f7e285 100644
  
    codeview_finish ();
 diff --git a/include/elf/common.h b/include/elf/common.h
-index f811b8da..0450016c 100644
 --- a/include/elf/common.h
 +++ b/include/elf/common.h
 @@ -896,6 +896,17 @@
@@ -80,9 +79,9 @@ index f811b8da..0450016c 100644
 +   one note, name "Cosmo", type NT_COSMO_ABI, a 4-byte version, in a section
 +   .note.cosmo.abi (SHT_NOTE, SHF_EXCLUDE: it stays through ld -r and leaves
 +   a program) of each object, and the linker refuses an object without the
-+   version of its architecture.  A change of the ABI between the compilers
-+   and the libc bumps it.  LLVM (MC, lld, clang) and GCC have the same
-+   numbers.  */
++   version of its architecture, except unmarked raw-data objects.  A change
++   of the ABI between the compilers and the libc bumps it.  LLVM (MC, lld,
++   clang) and GCC have the same numbers.  */
 +#define NT_COSMO_ABI		1
 +#define COSMO_ABI_X86_64	1
 +#define COSMO_ABI_AARCH64	1
@@ -106,16 +105,16 @@ index 639f4f34..6c827a85 100644
         link_info.memory_seal = true;
        else if (strcmp (optarg, "nomemory-seal") == 0)
 diff --git a/ld/ld.h b/ld/ld.h
-index 76825e42..e1dc1b6d 100644
 --- a/ld/ld.h
 +++ b/ld/ld.h
-@@ -332,6 +332,11 @@ typedef struct
+@@ -332,6 +332,12 @@ typedef struct
  
    /* Compress DWARF debug sections.  */
    enum compressed_debug_section_type compress_debug;
 +
 +  /* If set, refuse an x86-64 or AArch64 ELF object without the note of
-+     Cosmopolitan's object ABI of its architecture (-z cosmo-abi, the default
++     Cosmopolitan's object ABI of its architecture, except unmarked raw data
++     (-z cosmo-abi, the default
 +     for a *-linux-cosmo target; see NT_COSMO_ABI).  */
 +  bool cosmo_abi;
  } ld_config_type;
@@ -136,10 +135,15 @@ index f47e860d..940c8d76 100644
       any successfully-opened input file.  We skip archives
       here; the plugin wants us to offer it the individual
 diff --git a/ld/ldmain.c b/ld/ldmain.c
-index 0b49f050..8f87b7fc 100644
 --- a/ld/ldmain.c
 +++ b/ld/ldmain.c
-@@ -774,6 +774,7 @@ main (int argc, char **argv)
+@@ -25,4 +25,5 @@
+ #include "bfdlink.h"
+ #include "ctf-api.h"
+ #include "filenames.h"
++#include "elf-bfd.h"
+ #include "elf/common.h"
+@@ -774,6 +775,7 @@ main (int argc, char **argv)
    config.magic_demand_paged = true;
    config.text_read_only = true;
    config.print_map_discarded = true;
@@ -147,29 +151,97 @@ index 0b49f050..8f87b7fc 100644
    link_info.disable_target_specific_optimizations = -1;
  
    command_line.warn_mismatch = true;
-@@ -1393,6 +1394,66 @@ add_keepsyms_file (const char *filename)
+@@ -1393,6 +1395,157 @@ add_keepsyms_file (const char *filename)
  
  /* Callbacks from the BFD linker routines.  */
  
-+/* With -z cosmo-abi, check that ABFD, an input object, was assembled for
-+   the Cosmopolitan object ABI of its architecture that this linker links:
-+   that its .note.cosmo.abi section has notes of that version only.  A
-+   relocatable link concatenates its inputs' notes.  An object that a plugin
-+   claims (LTO's) is checked too, before the plugin sees it.  Reports each
-+   object that fails, and fails the link.  */
++/* An unmarked raw-data object (e.g. objcopy -I binary) is independent of
++   the compiler's code-generation ABI.  Deliberately allow only plain data,
++   empty assembler bookkeeping, ELF tables and untyped/section symbols.
++   Inspect the ELF headers, not just BFD's visible sections: in particular
++   relocation and symbol-table sections can be hidden by BFD.  */
++static bool
++cosmo_abi_neutral (bfd *abfd)
++{
++  unsigned int i;
++  long bytes, n;
++  asymbol **syms;
++  bool ok = true;
 +
++  if (elf_numsections (abfd) == 0)
++    return false;
++  for (i = 1; i < elf_numsections (abfd); ++i)
++    {
++      Elf_Internal_Shdr *h = elf_elfsections (abfd)[i];
++      const char *name = bfd_elf_string_from_elf_section
++        (abfd, elf_elfheader (abfd)->e_shstrndx, h->sh_name);
++      if (name == NULL || strcmp (name, ".note.cosmo.abi") == 0)
++        return false;
++      if ((h->sh_type == SHT_SYMTAB || h->sh_type == SHT_STRTAB)
++          && h->sh_flags == 0)
++        continue;
++      if (h->sh_type == SHT_PROGBITS && h->sh_size == 0
++          && ((strcmp (name, ".text") == 0
++               && h->sh_flags == (SHF_ALLOC | SHF_EXECINSTR))
++              || (strcmp (name, ".note.GNU-stack") == 0
++                  && h->sh_flags == 0)))
++        continue;
++      if ((h->sh_flags & SHF_ALLOC) == 0
++          || (h->sh_flags & ~(bfd_vma) (SHF_ALLOC | SHF_WRITE)) != 0)
++        return false;
++      if ((h->sh_type == SHT_PROGBITS
++           && (strcmp (name, ".data") == 0
++               || strcmp (name, ".rodata") == 0))
++          || (h->sh_type == SHT_NOBITS && strcmp (name, ".bss") == 0))
++        continue;
++      return false;
++    }
++
++  bytes = bfd_get_symtab_upper_bound (abfd);
++  if (bytes < 0)
++    return false;
++  if (bytes == 0)
++    return true;
++  syms = xmalloc (bytes);
++  n = bfd_canonicalize_symtab (abfd, syms);
++  if (n < 0)
++    ok = false;
++  for (long j = 0; ok && j < n; ++j)
++    {
++      elf_symbol_type *s = elf_symbol_from (syms[j]);
++      if (s == NULL)
++        {
++          ok = false;
++          break;
++        }
++      unsigned int type = ELF_ST_TYPE (s->internal_elf_sym.st_info);
++      unsigned int bind = ELF_ST_BIND (s->internal_elf_sym.st_info);
++      if ((type != STT_NOTYPE && type != STT_SECTION)
++          || (bind != STB_LOCAL && bind != STB_GLOBAL)
++          || s->internal_elf_sym.st_size != 0
++          || bfd_is_und_section (syms[j]->section)
++          || bfd_is_com_section (syms[j]->section))
++        ok = false;
++    }
++  free (syms);
++  return ok;
++}
++
++/* With -z cosmo-abi, check each declared ABI.  Only an object without a
++   declaration may use the raw-data exception.  A relocatable link
++   concatenates its inputs' notes; check every note, including duplicates.  */
 +void
 +ldmain_check_cosmo_abi (bfd *abfd)
 +{
 +  asection *sec;
 +  bfd_byte *buf, *p, *end;
 +  unsigned int want, got;
-+  bool none;
++  bool present = false, invalid = false;
 +
 +  if (!config.cosmo_abi
 +      || bfd_get_flavour (abfd) != bfd_target_elf_flavour
 +      || (abfd->flags & (EXEC_P | DYNAMIC | BFD_PLUGIN
-+			 | BFD_LINKER_CREATED)) != 0)
++                         | BFD_LINKER_CREATED)) != 0)
 +    return;
 +  if (bfd_get_arch (abfd) == bfd_arch_i386
 +      && bfd_arch_bits_per_address (abfd) == 64)
@@ -179,42 +251,65 @@ index 0b49f050..8f87b7fc 100644
 +  else
 +    return;
 +
-+  none = true;
 +  got = want;
-+  sec = bfd_get_section_by_name (abfd, ".note.cosmo.abi");
-+  if (sec != NULL && bfd_malloc_and_get_section (abfd, sec, &buf))
++  for (unsigned int i = 1; i < elf_numsections (abfd); ++i)
 +    {
++      Elf_Internal_Shdr *h = elf_elfsections (abfd)[i];
++      const char *name = bfd_elf_string_from_elf_section
++        (abfd, elf_elfheader (abfd)->e_shstrndx, h->sh_name);
++      if (name == NULL)
++        {
++          invalid = true;
++          break;
++        }
++      if (strcmp (name, ".note.cosmo.abi") != 0)
++        continue;
++      present = true;
++      sec = h->bfd_section;
++      if (sec == NULL || h->sh_type != SHT_NOTE
++          || bfd_section_size (sec) == 0
++          || bfd_section_size (sec) % 24 != 0
++          || !bfd_malloc_and_get_section (abfd, sec, &buf))
++        {
++          invalid = true;
++          break;
++        }
 +      p = buf;
 +      end = buf + bfd_section_size (sec);
-+      while (end - p >= 24
-+	     && bfd_get_32 (abfd, p) == 6
-+	     && bfd_get_32 (abfd, p + 4) == 4
-+	     && bfd_get_32 (abfd, p + 8) == NT_COSMO_ABI
-+	     && memcmp (p + 12, "Cosmo", 6) == 0)
-+	{
-+	  none = false;
-+	  if (bfd_get_32 (abfd, p + 20) != want)
-+	    got = bfd_get_32 (abfd, p + 20);
-+	  p += 24;
-+	}
-+      if (p != end)
-+	none = true;
++      while (p != end)
++        {
++          if (bfd_get_32 (abfd, p) != 6
++              || bfd_get_32 (abfd, p + 4) != 4
++              || bfd_get_32 (abfd, p + 8) != NT_COSMO_ABI
++              || memcmp (p + 12, "Cosmo", 6) != 0)
++            {
++              invalid = true;
++              break;
++            }
++          if (got == want)
++            got = bfd_get_32 (abfd, p + 20);
++          p += 24;
++        }
 +      free (buf);
++      if (invalid)
++        break;
 +    }
-+  if (none)
++  if (!present && !invalid && cosmo_abi_neutral (abfd))
++    return;
++  if (!present || invalid)
 +    einfo (_("%X%P: %pB: not an object of the Cosmopolitan ABI %u: it has "
-+	     "no valid %s note (assembled by another toolchain?)\n"),
-+	   abfd, want, ".note.cosmo.abi");
++             "no valid %s note (assembled by another toolchain?)\n"),
++           abfd, want, ".note.cosmo.abi");
 +  else if (got != want)
 +    einfo (_("%X%P: %pB: object of the Cosmopolitan ABI %u, but this linker "
-+	     "links ABI %u: rebuild it with this toolchain\n"),
-+	   abfd, got, want);
++             "links ABI %u: rebuild it with this toolchain\n"),
++           abfd, got, want);
 +}
 +
  /* This is called when BFD has decided to include an archive member in
     a link.  */
  
-@@ -1412,6 +1473,7 @@ add_archive_element (struct bfd_link_info *info,
+@@ -1412,6 +1565,7 @@ add_archive_element (struct bfd_link_info *info,
    input->filename = bfd_get_filename (abfd);
    input->local_sym_name = bfd_get_filename (abfd);
    input->the_bfd = abfd;
@@ -235,16 +330,15 @@ index d11641a4..8a34ecc3 100644
  extern void add_wrap (const char *);
  extern void add_ignoresym (struct bfd_link_info *, const char *);
 diff --git a/ld/lexsup.c b/ld/lexsup.c
-index a55b0e81..9512dfc8 100644
 --- a/ld/lexsup.c
 +++ b/ld/lexsup.c
 @@ -2242,6 +2242,12 @@ elf_shlib_list_options (FILE *file)
    fprintf (file, _("\
    -z nocopyreloc              Don't create copy relocs\n"));
    fprintf (file, _("\
-+  -z cosmo-abi                Refuse x86-64 and AArch64 objects without this\n\
-+                                linker's Cosmopolitan ABI note (default for\n\
-+                                a cosmo target)\n"));
++  -z cosmo-abi                Check the Cosmopolitan ABI of x86-64 and AArch64\n\
++                                objects, except unmarked raw data (default\n\
++                                for a cosmo target)\n"));
 +  fprintf (file, _("\
 +  -z nocosmo-abi              Don't check the Cosmopolitan ABI note\n"));
 +  fprintf (file, _("\

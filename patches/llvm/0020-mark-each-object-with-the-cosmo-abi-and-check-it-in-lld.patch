@@ -14,7 +14,8 @@ getCosmoABI). clang predefines __COSMO_ABI__ as that version, which the
 libc's headers check, and gives bitcode the module flag "cosmo-abi"
 (Error behavior, so LTO refuses to merge other versions). lld, with
 -z cosmo-abi, which clang's cosmo toolchain passes, refuses an object
-without the note of the version it links, and bitcode without the flag,
+without the note of the version it links (except unmarked raw data),
+and bitcode without the flag,
 and names each one; -z nocosmo-abi links them anyway. GCC's patch 0011
 has the same numbers. Test: tests/abi.sh.
 
@@ -98,7 +99,6 @@ index 454530fe..e29ff26a 100644
    ctx.arg.zForceBti = hasZOption(args, "force-bti");
    ctx.arg.zForceIbt = hasZOption(args, "force-ibt");
 diff --git a/lld/ELF/InputFiles.cpp b/lld/ELF/InputFiles.cpp
-index 05c0f3f1..54759861 100644
 --- a/lld/ELF/InputFiles.cpp
 +++ b/lld/ELF/InputFiles.cpp
 @@ -19,6 +19,9 @@
@@ -111,7 +111,7 @@ index 05c0f3f1..54759861 100644
  #include "llvm/LTO/LTO.h"
  #include "llvm/Object/IRObjectFile.h"
  #include "llvm/Support/AArch64AttributeParser.h"
-@@ -568,6 +571,59 @@ handleAArch64BAAndGnuProperties(ObjFile<ELFT> *file, Ctx &ctx,
+@@ -568,6 +571,116 @@ handleAArch64BAAndGnuProperties(ObjFile<ELFT> *file, Ctx &ctx,
    }
  }
  
@@ -138,16 +138,20 @@ index 05c0f3f1..54759861 100644
 +static std::optional<unsigned>
 +getCosmoABINote(const object::ELFFile<ELFT> &obj,
 +                ArrayRef<typename ELFT::Shdr> sections, StringRef shstrtab,
-+                unsigned want) {
++                unsigned want, bool &present) {
 +  std::optional<unsigned> got;
 +  for (const typename ELFT::Shdr &sec : sections) {
-+    if (sec.sh_type != SHT_NOTE)
-+      continue;
 +    Expected<StringRef> name = obj.getSectionName(sec, shstrtab);
-+    if (!name || *name != ".note.cosmo.abi") {
++    if (!name) {
 +      consumeError(name.takeError());
-+      continue;
++      present = true;
++      return std::nullopt;
 +    }
++    if (*name != ".note.cosmo.abi")
++      continue;
++    present = true;
++    if (sec.sh_type != SHT_NOTE)
++      return std::nullopt;
 +    Expected<ArrayRef<uint8_t>> data = obj.getSectionContents(sec);
 +    if (!data || data->empty() || data->size() % 24) {
 +      consumeError(data.takeError());
@@ -168,21 +172,77 @@ index 05c0f3f1..54759861 100644
 +  return got;
 +}
 +
++// The unmarked objcopy -I binary case: permit plain data and untyped or
++// section symbols only.  The ELF section allowlist also excludes relocations,
++// TLS, GCC LTO sections and runtime metadata, even if none contains code.
++template <class ELFT>
++static bool isCosmoABINeutral(const object::ELFFile<ELFT> &obj,
++                             ArrayRef<typename ELFT::Shdr> sections,
++                             StringRef shstrtab) {
++  if (sections.empty())
++    return false;
++  for (const auto &sec : sections.drop_front()) {
++    Expected<StringRef> name = obj.getSectionName(sec, shstrtab);
++    if (!name) {
++      consumeError(name.takeError());
++      return false;
++    }
++    if (*name == ".note.cosmo.abi")
++      return false;
++    if (sec.sh_type == SHT_STRTAB && sec.sh_flags == 0)
++      continue;
++    if (sec.sh_type == SHT_SYMTAB && sec.sh_flags == 0) {
++      auto syms = obj.template getSectionContentsAsArray<typename ELFT::Sym>(sec);
++      if (!syms) {
++        consumeError(syms.takeError());
++        return false;
++      }
++      if (syms->empty())
++        return false;
++      for (const auto &sym : syms->drop_front()) {
++        unsigned type = sym.getType(), bind = sym.getBinding();
++        if ((type != STT_NOTYPE && type != STT_SECTION) ||
++            (bind != STB_LOCAL && bind != STB_GLOBAL) || sym.st_size != 0 ||
++            sym.st_shndx == SHN_UNDEF || sym.st_shndx == SHN_COMMON ||
++            (sym.st_shndx != SHN_ABS && sym.st_shndx >= sections.size()))
++          return false;
++      }
++      continue;
++    }
++    if (sec.sh_type == SHT_PROGBITS && sec.sh_size == 0 &&
++        ((*name == ".text" && sec.sh_flags == (SHF_ALLOC | SHF_EXECINSTR)) ||
++         (*name == ".note.GNU-stack" && sec.sh_flags == 0)))
++      continue;
++    if (!(sec.sh_flags & SHF_ALLOC) ||
++        (sec.sh_flags & ~uint64_t(SHF_ALLOC | SHF_WRITE)))
++      return false;
++    if ((sec.sh_type == SHT_PROGBITS &&
++         (*name == ".data" || *name == ".rodata")) ||
++        (sec.sh_type == SHT_NOBITS && *name == ".bss"))
++      continue;
++    return false;
++  }
++  return true;
++}
++
  template <class ELFT> void ObjFile<ELFT>::parse(bool ignoreComdats) {
    object::ELFFile<ELFT> obj = this->getObj();
    // Read a section table. justSymbols is usually false.
-@@ -581,6 +637,10 @@ template <class ELFT> void ObjFile<ELFT>::parse(bool ignoreComdats) {
+@@ -581,6 +694,13 @@ template <class ELFT> void ObjFile<ELFT>::parse(bool ignoreComdats) {
    // done in parallel.
    ArrayRef<Elf_Shdr> objSections = getELFShdrs<ELFT>();
    StringRef shstrtab = CHECK2(obj.getSectionStringTable(objSections), this);
 +  if (ctx.arg.zCosmoAbi)
-+    if (unsigned want = getCosmoABI(emachine))
-+      reportCosmoABI(ctx, this, emachine,
-+                     getCosmoABINote(obj, objSections, shstrtab, want));
++    if (unsigned want = getCosmoABI(emachine)) {
++      bool present = false;
++      auto got = getCosmoABINote(obj, objSections, shstrtab, want, present);
++      if (present || !isCosmoABINeutral(obj, objSections, shstrtab))
++        reportCosmoABI(ctx, this, emachine, got);
++    }
    uint64_t size = objSections.size();
    sections.resize(size);
    for (size_t i = 0; i != size; ++i) {
-@@ -1892,6 +1952,24 @@ static void createBitcodeSymbol(Ctx &ctx, Symbol *&sym,
+@@ -1892,6 +2012,24 @@ static void createBitcodeSymbol(Ctx &ctx, Symbol *&sym,
  }
  
  void BitcodeFile::parse() {
@@ -208,10 +268,9 @@ index 05c0f3f1..54759861 100644
      keptComdats.push_back(
          s.second == Comdat::NoDeduplicate ||
 diff --git a/llvm/include/llvm/BinaryFormat/ELF.h b/llvm/include/llvm/BinaryFormat/ELF.h
-index 3f1889f2..641335a4 100644
 --- a/llvm/include/llvm/BinaryFormat/ELF.h
 +++ b/llvm/include/llvm/BinaryFormat/ELF.h
-@@ -1819,6 +1819,33 @@ enum {
+@@ -1819,6 +1819,34 @@ enum {
    FDO_PACKAGING_METADATA = 0xcafe1a7e,
  };
  
@@ -219,8 +278,9 @@ index 3f1889f2..641335a4 100644
 +// name "Cosmo", type NT_COSMO_ABI, a 4-byte version, in a section
 +// .note.cosmo.abi (SHT_NOTE, SHF_EXCLUDE: it stays through ld -r and leaves a
 +// program) of each object, and lld -z cosmo-abi refuses an object without the
-+// version of its architecture. A change of the ABI between the compilers and
-+// the libc bumps it. binutils and GCC have the same numbers.
++// version of its architecture, except unmarked raw-data objects. A change
++// of the ABI between the compilers and the libc bumps it. binutils and GCC
++// have the same numbers.
 +enum { NT_COSMO_ABI = 1 };
 +
 +// The Cosmopolitan object ABI version for machine EMachine, or 0 if it has none.

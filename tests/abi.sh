@@ -2,8 +2,8 @@
 # abi.sh <toolchain>: test the Cosmopolitan object ABI marks and checks (binutils 0004, GCC 0011,
 # LLVM 0020) with each compiler that the toolchain has, for both targets: the compilers predefine
 # __COSMO_ABI__ as the libc's version (include/libc/elf/cosmoabi.h), the assemblers mark each
-# object, LTO objects included, and the linkers refuse an object without the mark, or with
-# another version, with a message that names it, but keep the marks through -r and leave them
+# object, LTO objects included, and the linkers refuse an object without the mark (unless it
+# is raw data), or with another version, with a message that names it, but keep the marks through -r and leave them
 # out of programs. Links ELF programs only: no program runs.
 set -eu
 
@@ -29,12 +29,14 @@ if [ -e "$bin/llvm-objcopy" ]; then objcopy=$bin/llvm-objcopy; else objcopy=; fi
 version() {
   rm -f "$t/note"
   "$oc" --dump-section .note.cosmo.abi="$t/note" "$1" "$t/scratch.o" 2>/dev/null || return 0
+  [ -f "$t/note" ] || return 0
   od -An -tu4 -j20 -N4 "$t/note" | tr -d ' '
 }
 # notes <object>: its number of notes
 notes() {
   rm -f "$t/note"
   "$oc" --dump-section .note.cosmo.abi="$t/note" "$1" "$t/scratch.o" 2>/dev/null || { echo 0; return; }
+  [ -f "$t/note" ] || { echo 0; return; }
   echo $(( $(wc -c <"$t/note") / 24 ))
 }
 # refused <message> <cc args...>: the link fails, and says <message>
@@ -107,6 +109,74 @@ for a in x86_64 aarch64; do
   refused "f-99.o: object of the Cosmopolitan ABI 99" \
     "$cc" -o "$o/bad.elf" "$o/main.o" "$o/f-99.o"
   ok "$comp $a: an object of another version is refused"
+
+  # Quercus-style binary embedding: both writable and read-only objects are
+  # ABI-neutral. Test the actual objcopy format, not a stamped assembly proxy.
+  case $a in
+    x86_64) fmt=elf64-x86-64; mach=i386:x86-64 ;;
+    aarch64) fmt=elf64-littleaarch64; mach=aarch64 ;;
+  esac
+  (
+    cd "$o"
+    printf 'firmware data\n' >blob
+    "$oc" -I binary -O "$fmt" -B "$mach" blob blob-rw.o
+    "$oc" -I binary -O "$fmt" -B "$mach" \
+      --rename-section .data=.rodata,alloc,load,readonly,data,contents blob blob-ro.o
+  )
+  for blob in blob-rw blob-ro; do
+    [ "$(notes "$o/$blob.o")" = 0 ]
+    "$cc" -o "$o/$blob.elf" "$o/main.o" "$o/f.o" "$o/$blob.o"
+  done
+  "$cc" -nostdlib -r -o "$o/blob-r.o" "$o/blob-ro.o"
+  "$cc" -o "$o/blob-r.elf" "$o/main.o" "$o/f.o" "$o/blob-r.o"
+  "$cc" -nostdlib -r -o "$o/blob-f.o" "$o/blob-ro.o" "$o/f.o"
+  [ "$(version "$o/blob-f.o")" = "$want" ]
+  "$cc" -o "$o/blob-f.elf" "$o/main.o" "$o/blob-f.o"
+  ar=$bin/$a-unknown-cosmo-ar
+  "$ar" crs "$o/blob.a" "$o/blob-ro.o"
+  "$cc" -Wl,-u,_binary_blob_start -o "$o/blob-a.elf" "$o/main.o" "$o/f.o" "$o/blob.a"
+  ok "$comp $a: unmarked binary embeddings link directly, through -r and from archives"
+
+  # A marked data-only object is still subject to the version check.
+  cat >"$o/data.s" <<'EOF'
+.section .rodata,"a",%progbits
+.globl data_byte
+data_byte:
+.byte 42
+.section .note.GNU-stack,"",%progbits
+EOF
+  "$cc" -c -o "$o/data.o" "$o/data.s"
+  [ "$(version "$o/data.o")" = "$want" ]
+  "$cc" -nostdlib -r -o "$o/data-r.o" "$o/data.o"
+  "$oc" --update-section .note.cosmo.abi="$o/note99" "$o/data.o" "$o/data-99.o"
+  refused "data-99.o: object of the Cosmopolitan ABI 99" \
+    "$cc" -nostdlib -r -o "$o/bad.o" "$o/data-99.o"
+  cat "$o/note" "$o/note99" >"$o/note-conflict"
+  "$oc" --update-section .note.cosmo.abi="$o/note-conflict" "$o/data.o" "$o/data-conflict.o"
+  refused 'data-conflict.o: object of the Cosmopolitan ABI 99' \
+    "$cc" -nostdlib -r -o "$o/bad.o" "$o/data-conflict.o"
+  { printf '\0\0\0\0'; tail -c 20 "$o/note99"; } >"$o/note-bad"
+  "$oc" --update-section .note.cosmo.abi="$o/note-bad" "$o/data.o" "$o/data-bad.o"
+  refused 'data-bad.o: not an object of the Cosmopolitan ABI' \
+    "$cc" -nostdlib -r -o "$o/bad.o" "$o/data-bad.o"
+  "$oc" --remove-section .note.cosmo.abi "$o/data.o" "$o/data-none.o"
+  "$cc" -nostdlib -r -o "$o/data-none-r.o" "$o/data-none.o"
+  ok "$comp $a: explicit wrong or malformed notes on data are refused"
+
+  # Absence of code is not enough: TLS, relocations and typed data may
+  # depend on the ABI. These inputs deliberately have no executable bytes.
+  for kind in tls reloc typed; do
+    case $kind in
+      tls) printf '.section .tdata,"awT",%%progbits\n.quad 1\n' ;;
+      reloc) printf '.data\n.quad external_symbol\n' ;;
+      typed) printf '.data\n.globl typed_data\n.type typed_data,%%object\ntyped_data:\n.quad 1\n.size typed_data,8\n' ;;
+    esac >"$o/$kind.s"
+    "$cc" -c -o "$o/$kind.o" "$o/$kind.s"
+    "$oc" --remove-section .note.cosmo.abi "$o/$kind.o" "$o/$kind-none.o"
+    refused "$kind-none.o: not an object of the Cosmopolitan ABI $want" \
+      "$cc" -nostdlib -r -o "$o/bad.o" "$o/$kind-none.o"
+  done
+  ok "$comp $a: unmarked TLS, relocated and typed data objects are refused"
 
   "$cc" -O2 -flto -c -o "$o/f-lto.o" "$t/f.c"
   "$cc" -O2 -flto -o "$o/lto.elf" "$o/main.o" "$o/f-lto.o"
