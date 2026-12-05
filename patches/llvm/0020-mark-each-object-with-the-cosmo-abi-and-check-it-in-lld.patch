@@ -1,0 +1,273 @@
+Subject: Mark each object with the Cosmopolitan ABI and check it in lld
+
+Cosmopolitan's object ABI (how code finds the thread pointer, which
+registers it leaves alone, ...) is an agreement between the compilers
+and the libc, beyond the psABI, that changes: AArch64's x28 thread
+pointer goes. Objects of another version, or of a toolchain that knows
+nothing of it, would link into programs that fail at run time.
+
+For a cosmo target, MC puts a note of the version of its architecture in
+each object, as gas does (binutils patch 0004): section .note.cosmo.abi
+(SHT_NOTE, SHF_EXCLUDE, so it stays through ld -r and leaves programs),
+name "Cosmo", type NT_COSMO_ABI, a 4-byte version (ELF.h's
+getCosmoABI). clang predefines __COSMO_ABI__ as that version, which the
+libc's headers check, and gives bitcode the module flag "cosmo-abi"
+(Error behavior, so LTO refuses to merge other versions). lld, with
+-z cosmo-abi, which clang's cosmo toolchain passes, refuses an object
+without the note of the version it links, and bitcode without the flag,
+and names each one; -z nocosmo-abi links them anyway. GCC's patch 0011
+has the same numbers. Test: tests/abi.sh.
+
+diff --git a/clang/lib/Basic/Targets/OSTargets.h b/clang/lib/Basic/Targets/OSTargets.h
+index 5a08f765..e309645b 100644
+--- a/clang/lib/Basic/Targets/OSTargets.h
++++ b/clang/lib/Basic/Targets/OSTargets.h
+@@ -13,6 +13,7 @@
+ #define LLVM_CLANG_LIB_BASIC_TARGETS_OSTARGETS_H
+ 
+ #include "Targets.h"
++#include "llvm/BinaryFormat/ELF.h"
+ 
+ namespace clang {
+ namespace targets {
+@@ -365,6 +366,10 @@ protected:
+       // libc/integral/normalize.inc gives __COSMOPOLITAN__ its version
+       Builder.defineMacro("__COSMOPOLITAN__");
+       Builder.defineMacro("__COSMOCC__");
++      // the object ABI, which the libc requires (see ELF::NT_COSMO_ABI)
++      if (unsigned ABI = llvm::ELF::getCosmoABI(
++              llvm::Triple::getArchTypeName(Triple.getArch())))
++        Builder.defineMacro("__COSMO_ABI__", Twine(ABI));
+     }
+     if (Triple.isAndroid()) {
+       Builder.defineMacro("__ANDROID__", "1");
+diff --git a/clang/lib/CodeGen/CodeGenModule.cpp b/clang/lib/CodeGen/CodeGenModule.cpp
+index 8d6f5af5..1163eecb 100644
+--- a/clang/lib/CodeGen/CodeGenModule.cpp
++++ b/clang/lib/CodeGen/CodeGenModule.cpp
+@@ -1358,6 +1358,13 @@ void CodeGenModule::Release() {
+   if (WCharWidth != getTriple().getDefaultWCharSize())
+     getModule().addModuleFlag(llvm::Module::Error, "wchar_size", WCharWidth);
+ 
++  // Cosmopolitan's object ABI, which lld -z cosmo-abi requires of each bitcode
++  // file, as the assembler's note of each object (see ELF::NT_COSMO_ABI)
++  if (getTriple().isOSCosmo())
++    if (unsigned ABI = llvm::ELF::getCosmoABI(
++            llvm::Triple::getArchTypeName(getTriple().getArch())))
++      getModule().addModuleFlag(llvm::Module::Error, "cosmo-abi", ABI);
++
+   if (getTriple().isOSzOS()) {
+     getModule().addModuleFlag(llvm::Module::Warning,
+                               "zos_product_major_version",
+diff --git a/clang/lib/Driver/ToolChains/Cosmo.cpp b/clang/lib/Driver/ToolChains/Cosmo.cpp
+index e8332f47..aac2a1ef 100644
+--- a/clang/lib/Driver/ToolChains/Cosmo.cpp
++++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
+@@ -330,6 +330,9 @@ void cosmo::Linker::ConstructJob(Compilation &C, const JobAction &JA,
+   CmdArgs.push_back("-static");
+   CmdArgs.push_back("-z");
+   CmdArgs.push_back("noexecstack");
++  // refuse objects of another Cosmopolitan ABI, or none (ELF::NT_COSMO_ABI)
++  CmdArgs.push_back("-z");
++  CmdArgs.push_back("cosmo-abi");
+   // no loader applies a static executable's PT_GNU_RELRO, and the linker
+   // scripts don't place sections they don't know (-fprofile-generate's
+   // __llvm_prf_*) where lld's relro region stays contiguous, as upstream's
+diff --git a/lld/ELF/Config.h b/lld/ELF/Config.h
+index 1426aab1..490e14f1 100644
+--- a/lld/ELF/Config.h
++++ b/lld/ELF/Config.h
+@@ -429,6 +429,7 @@ struct Config {
+   bool warnSymbolOrdering;
+   bool writeAddends;
+   bool zCombreloc;
++  bool zCosmoAbi;
+   bool zCopyreloc;
+   bool zDynamicUndefined;
+   bool zForceBti;
+diff --git a/lld/ELF/Driver.cpp b/lld/ELF/Driver.cpp
+index 454530fe..e29ff26a 100644
+--- a/lld/ELF/Driver.cpp
++++ b/lld/ELF/Driver.cpp
+@@ -1648,6 +1648,7 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
+     }
+   }
+   ctx.arg.zCombreloc = getZFlag(args, "combreloc", "nocombreloc", true);
++  ctx.arg.zCosmoAbi = getZFlag(args, "cosmo-abi", "nocosmo-abi", false);
+   ctx.arg.zCopyreloc = getZFlag(args, "copyreloc", "nocopyreloc", true);
+   ctx.arg.zForceBti = hasZOption(args, "force-bti");
+   ctx.arg.zForceIbt = hasZOption(args, "force-ibt");
+diff --git a/lld/ELF/InputFiles.cpp b/lld/ELF/InputFiles.cpp
+index 05c0f3f1..750c426b 100644
+--- a/lld/ELF/InputFiles.cpp
++++ b/lld/ELF/InputFiles.cpp
+@@ -19,6 +19,9 @@
+ #include "lld/Common/DWARF.h"
+ #include "llvm/ADT/CachedHashString.h"
+ #include "llvm/ADT/STLExtras.h"
++#include "llvm/IR/Constants.h"
++#include "llvm/IR/LLVMContext.h"
++#include "llvm/IR/Module.h"
+ #include "llvm/LTO/LTO.h"
+ #include "llvm/Object/IRObjectFile.h"
+ #include "llvm/Support/AArch64AttributeParser.h"
+@@ -568,6 +571,59 @@ handleAArch64BAAndGnuProperties(ObjFile<ELFT> *file, Ctx &ctx,
+   }
+ }
+ 
++// -z cosmo-abi: report an input of machine EMachine that isn't of its
++// Cosmopolitan object ABI (see ELF::NT_COSMO_ABI). Got is the version that it
++// has, if any.
++static void reportCosmoABI(Ctx &ctx, InputFile *f, uint16_t eMachine,
++                           std::optional<unsigned> got) {
++  unsigned want = getCosmoABI(eMachine);
++  if (!got)
++    Err(ctx) << f << ": not an object of the Cosmopolitan ABI " << want
++             << ": it has no valid .note.cosmo.abi note (assembled by "
++                "another toolchain?)";
++  else if (*got != want)
++    Err(ctx) << f << ": object of the Cosmopolitan ABI " << *got
++             << ", but this linker links ABI " << want
++             << ": rebuild it with this toolchain";
++}
++
++// The version in an object's .note.cosmo.abi notes, if they are valid and
++// agree: a relocatable link concatenates its inputs' notes. An object whose
++// notes disagree gets the first that isn't Want.
++template <class ELFT>
++static std::optional<unsigned>
++getCosmoABINote(const object::ELFFile<ELFT> &obj,
++                ArrayRef<typename ELFT::Shdr> sections, StringRef shstrtab,
++                unsigned want) {
++  std::optional<unsigned> got;
++  for (const typename ELFT::Shdr &sec : sections) {
++    if (sec.sh_type != SHT_NOTE)
++      continue;
++    Expected<StringRef> name = obj.getSectionName(sec, shstrtab);
++    if (!name || *name != ".note.cosmo.abi") {
++      consumeError(name.takeError());
++      continue;
++    }
++    Expected<ArrayRef<uint8_t>> data = obj.getSectionContents(sec);
++    if (!data || data->empty() || data->size() % 24) {
++      consumeError(data.takeError());
++      return std::nullopt;
++    }
++    for (size_t i = 0; i < data->size(); i += 24) {
++      const uint8_t *p = data->data() + i;
++      auto r = [&](size_t o) {
++        return support::endian::read32<ELFT::Endianness>(p + o);
++      };
++      if (r(0) != 6 || r(4) != 4 || r(8) != NT_COSMO_ABI ||
++          memcmp(p + 12, "Cosmo", 6))
++        return std::nullopt;
++      if (!got || *got == want)
++        got = r(20);
++    }
++  }
++  return got;
++}
++
+ template <class ELFT> void ObjFile<ELFT>::parse(bool ignoreComdats) {
+   object::ELFFile<ELFT> obj = this->getObj();
+   // Read a section table. justSymbols is usually false.
+@@ -581,6 +637,10 @@ template <class ELFT> void ObjFile<ELFT>::parse(bool ignoreComdats) {
+   // done in parallel.
+   ArrayRef<Elf_Shdr> objSections = getELFShdrs<ELFT>();
+   StringRef shstrtab = CHECK2(obj.getSectionStringTable(objSections), this);
++  if (ctx.arg.zCosmoAbi)
++    if (unsigned want = getCosmoABI(emachine))
++      reportCosmoABI(ctx, this, emachine,
++                     getCosmoABINote(obj, objSections, shstrtab, want));
+   uint64_t size = objSections.size();
+   sections.resize(size);
+   for (size_t i = 0; i != size; ++i) {
+@@ -1892,6 +1952,23 @@ static void createBitcodeSymbol(Ctx &ctx, Symbol *&sym,
+ }
+ 
+ void BitcodeFile::parse() {
++  // -z cosmo-abi: clang's module flag "cosmo-abi" in place of the
++  // assembler's note (ELF::NT_COSMO_ABI). A lazy module reads no function and
++  // only the metadata that it's asked for.
++  if (ctx.arg.zCosmoAbi && getCosmoABI(emachine)) {
++    LLVMContext context;
++    std::optional<unsigned> got;
++    Expected<std::unique_ptr<Module>> m =
++        obj->getPrimaryBitcodeModule().getLazyModule(
++            context, /*ShouldLazyLoadMetadata=*/true, /*IsImporting=*/false);
++    if (!m)
++      Err(ctx) << this << ": " << m.takeError();
++    else if (auto *v = mdconst::extract_or_null<ConstantInt>(
++                 (*m)->getModuleFlag("cosmo-abi")))
++      got = v->getZExtValue();
++    if (m)
++      reportCosmoABI(ctx, this, emachine, got);
++  }
+   for (std::pair<StringRef, Comdat::SelectionKind> s : obj->getComdatTable()) {
+     keptComdats.push_back(
+         s.second == Comdat::NoDeduplicate ||
+diff --git a/llvm/include/llvm/BinaryFormat/ELF.h b/llvm/include/llvm/BinaryFormat/ELF.h
+index 3f1889f2..641335a4 100644
+--- a/llvm/include/llvm/BinaryFormat/ELF.h
++++ b/llvm/include/llvm/BinaryFormat/ELF.h
+@@ -1819,6 +1819,33 @@ enum {
+   FDO_PACKAGING_METADATA = 0xcafe1a7e,
+ };
+ 
++// Cosmopolitan's object ABI: the assembler for a *-cosmo target puts one note,
++// name "Cosmo", type NT_COSMO_ABI, a 4-byte version, in a section
++// .note.cosmo.abi (SHT_NOTE, SHF_EXCLUDE: it stays through ld -r and leaves a
++// program) of each object, and lld -z cosmo-abi refuses an object without the
++// version of its architecture. A change of the ABI between the compilers and
++// the libc bumps it. binutils and GCC have the same numbers.
++enum { NT_COSMO_ABI = 1 };
++
++// The Cosmopolitan object ABI version for machine EMachine, or 0 if it has none.
++inline unsigned getCosmoABI(uint16_t EMachine) {
++  switch (EMachine) {
++  case EM_X86_64:
++    return 1;
++  case EM_AARCH64:
++    return 1;
++  default:
++    return 0;
++  }
++}
++
++// The same for architecture Arch, as Triple::getArchTypeName names it.
++inline unsigned getCosmoABI(StringRef Arch) {
++  return Arch == "x86_64"    ? getCosmoABI(EM_X86_64)
++         : Arch == "aarch64" ? getCosmoABI(EM_AARCH64)
++                             : 0;
++}
++
+ // Android note types.
+ enum {
+   NT_ANDROID_TYPE_IDENT = 1,
+diff --git a/llvm/lib/MC/MCELFStreamer.cpp b/llvm/lib/MC/MCELFStreamer.cpp
+index a18b27b2..75d68cef 100644
+--- a/llvm/lib/MC/MCELFStreamer.cpp
++++ b/llvm/lib/MC/MCELFStreamer.cpp
+@@ -375,6 +375,22 @@ void MCELFStreamer::finishImpl() {
+   if (Ctx.getTargetTriple().isLFI())
+     emitLFINoteSection(*this, Ctx);
+ 
++  // Cosmopolitan's object ABI note, which lld -z cosmo-abi requires (see
++  // ELF::NT_COSMO_ABI). Not in assembly output: its assembler adds it.
++  const Triple &TT = Ctx.getTargetTriple();
++  if (unsigned CosmoABI = TT.isOSCosmo() ? ELF::getCosmoABI(Triple::getArchTypeName(
++                                               TT.getArch()))
++                                         : 0) {
++    switchSection(Ctx.getELFSection(".note.cosmo.abi", ELF::SHT_NOTE,
++                                    ELF::SHF_EXCLUDE));
++    emitValueToAlignment(Align(4));
++    emitIntValue(6, 4); // namesz: "Cosmo"
++    emitIntValue(4, 4); // descsz
++    emitIntValue(ELF::NT_COSMO_ABI, 4);
++    emitBytes(StringRef("Cosmo\0\0\0", 8));
++    emitIntValue(CosmoABI, 4);
++  }
++
+   finalizeCGProfile();
+   emitFrames();
+ 

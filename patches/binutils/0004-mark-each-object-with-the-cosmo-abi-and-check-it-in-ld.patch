@@ -1,0 +1,253 @@
+Subject: Mark each object with the cosmo ABI, and check it in ld
+
+Cosmopolitan's object ABI (how code finds the thread pointer, which
+registers it leaves alone, ...) is an agreement between the compilers
+and the libc, beyond the psABI, that changes: AArch64's x28 thread
+pointer goes. Objects of another version, or of a toolchain that knows
+nothing of it, would link into programs that fail at run time.
+
+For a *-linux-cosmo target, gas puts a note of the version of its
+architecture in each object, in a section .note.cosmo.abi (SHT_NOTE,
+SHF_EXCLUDE, so that it stays through ld -r and leaves programs): name
+"Cosmo", type NT_COSMO_ABI, a 4-byte version. ld refuses an object
+without the version that it links (-z cosmo-abi, the default for a
+cosmo target; -z nocosmo-abi links it anyway), and names each one. It
+checks an object as it opens it, before the LTO plugin may claim it, and
+an archive member when it takes it. LLVM's patch 0020 and GCC's 0011
+have the same numbers. Test: tests/abi.sh.
+
+diff --git a/gas/as.c b/gas/as.c
+index b652e812..c9f7e285 100644
+--- a/gas/as.c
++++ b/gas/as.c
+@@ -1465,6 +1465,39 @@ gas_init (void)
+   expr_section = subseg_new ("*GAS `expr' section*", 0);
+ }
+ 
++#if defined OBJ_ELF || defined OBJ_MAYBE_ELF
++/* For a *-linux-cosmo target, put the note of Cosmopolitan's object ABI
++   that the target's linker requires into the object (see NT_COSMO_ABI).  */
++
++static void
++cosmo_abi_note (void)
++{
++  unsigned int abi;
++  segT sec;
++  char *p;
++
++  if (strcmp (TARGET_OS, "linux-cosmo") != 0
++      || OUTPUT_FLAVOR != bfd_target_elf_flavour)
++    return;
++  if (strcmp (TARGET_CPU, "x86_64") == 0)
++    abi = COSMO_ABI_X86_64;
++  else if (strcmp (TARGET_CPU, "aarch64") == 0)
++    abi = COSMO_ABI_AARCH64;
++  else
++    return;
++  sec = subseg_new (".note.cosmo.abi", 0);
++  bfd_set_section_flags (sec, SEC_HAS_CONTENTS | SEC_READONLY | SEC_EXCLUDE);
++  elf_section_type (sec) = SHT_NOTE;
++  record_alignment (sec, 2);
++  p = frag_more (24);
++  md_number_to_chars (p, 6, 4);		/* namesz: "Cosmo" */
++  md_number_to_chars (p + 4, 4, 4);	/* descsz */
++  md_number_to_chars (p + 8, NT_COSMO_ABI, 4);
++  memcpy (p + 12, "Cosmo\0\0\0", 8);
++  md_number_to_chars (p + 20, abi, 4);
++}
++#endif
++
+ int
+ main (int argc, char ** argv)
+ {
+@@ -1540,6 +1573,7 @@ main (int argc, char ** argv)
+ 			     SEC_READONLY | (flag_execstack ? SEC_CODE : 0));
+       elf_section_type (gnustack) = SHT_NOTE;
+     }
++  cosmo_abi_note ();
+ #endif
+ 
+   codeview_finish ();
+diff --git a/include/elf/common.h b/include/elf/common.h
+index f811b8da..0450016c 100644
+--- a/include/elf/common.h
++++ b/include/elf/common.h
+@@ -896,6 +896,17 @@
+ #define NT_GNU_BUILD_ATTRIBUTE_OPEN	0x100
+ #define NT_GNU_BUILD_ATTRIBUTE_FUNC	0x101
+ 
++/* Cosmopolitan's object ABI: the assembler for a *-linux-cosmo target puts
++   one note, name "Cosmo", type NT_COSMO_ABI, a 4-byte version, in a section
++   .note.cosmo.abi (SHT_NOTE, SHF_EXCLUDE: it stays through ld -r and leaves
++   a program) of each object, and the linker refuses an object without the
++   version of its architecture.  A change of the ABI between the compilers
++   and the libc bumps it.  LLVM (MC, lld, clang) and GCC have the same
++   numbers.  */
++#define NT_COSMO_ABI		1
++#define COSMO_ABI_X86_64	1
++#define COSMO_ABI_AARCH64	1
++
+ #define GNU_BUILD_ATTRIBUTE_TYPE_NUMERIC	'*'
+ #define GNU_BUILD_ATTRIBUTE_TYPE_STRING		'$'
+ #define GNU_BUILD_ATTRIBUTE_TYPE_BOOL_TRUE	'+'
+diff --git a/ld/emultempl/elf.em b/ld/emultempl/elf.em
+index 639f4f34..6c827a85 100644
+--- a/ld/emultempl/elf.em
++++ b/ld/emultempl/elf.em
+@@ -1083,6 +1083,10 @@ fragment <<EOF
+ 	link_info.combreloc = false;
+       else if (strcmp (optarg, "nocopyreloc") == 0)
+ 	link_info.nocopyreloc = true;
++      else if (strcmp (optarg, "cosmo-abi") == 0)
++	config.cosmo_abi = true;
++      else if (strcmp (optarg, "nocosmo-abi") == 0)
++	config.cosmo_abi = false;
+       else if (strcmp (optarg, "memory-seal") == 0)
+        link_info.memory_seal = true;
+       else if (strcmp (optarg, "nomemory-seal") == 0)
+diff --git a/ld/ld.h b/ld/ld.h
+index 76825e42..e1dc1b6d 100644
+--- a/ld/ld.h
++++ b/ld/ld.h
+@@ -332,6 +332,11 @@ typedef struct
+ 
+   /* Compress DWARF debug sections.  */
+   enum compressed_debug_section_type compress_debug;
++
++  /* If set, refuse an x86-64 or AArch64 ELF object without the note of
++     Cosmopolitan's object ABI of its architecture (-z cosmo-abi, the default
++     for a *-linux-cosmo target; see NT_COSMO_ABI).  */
++  bool cosmo_abi;
+ } ld_config_type;
+ 
+ /* An enumeration of the linker phases for which resource usage information
+diff --git a/ld/ldfile.c b/ld/ldfile.c
+index f47e860d..940c8d76 100644
+--- a/ld/ldfile.c
++++ b/ld/ldfile.c
+@@ -512,6 +512,9 @@ ldfile_try_open_bfd (const char *attempt,
+ 	}
+     }
+  success:
++  if (bfd_check_format (entry->the_bfd, bfd_object))
++    ldmain_check_cosmo_abi (entry->the_bfd);
++
+   /* If plugins are active, they get first chance to claim
+      any successfully-opened input file.  We skip archives
+      here; the plugin wants us to offer it the individual
+diff --git a/ld/ldmain.c b/ld/ldmain.c
+index 0b49f050..8f87b7fc 100644
+--- a/ld/ldmain.c
++++ b/ld/ldmain.c
+@@ -774,6 +774,7 @@ main (int argc, char **argv)
+   config.magic_demand_paged = true;
+   config.text_read_only = true;
+   config.print_map_discarded = true;
++  config.cosmo_abi = strstr (TARGET, "-linux-cosmo") != NULL;
+   link_info.disable_target_specific_optimizations = -1;
+ 
+   command_line.warn_mismatch = true;
+@@ -1393,6 +1394,66 @@ add_keepsyms_file (const char *filename)
+ 
+ /* Callbacks from the BFD linker routines.  */
+ 
++/* With -z cosmo-abi, check that ABFD, an input object, was assembled for
++   the Cosmopolitan object ABI of its architecture that this linker links:
++   that its .note.cosmo.abi section has notes of that version only.  A
++   relocatable link concatenates its inputs' notes.  An object that a plugin
++   claims (LTO's) is checked too, before the plugin sees it.  Reports each
++   object that fails, and fails the link.  */
++
++void
++ldmain_check_cosmo_abi (bfd *abfd)
++{
++  asection *sec;
++  bfd_byte *buf, *p, *end;
++  unsigned int want, got;
++  bool none;
++
++  if (!config.cosmo_abi
++      || bfd_get_flavour (abfd) != bfd_target_elf_flavour
++      || (abfd->flags & (EXEC_P | DYNAMIC | BFD_PLUGIN
++			 | BFD_LINKER_CREATED)) != 0)
++    return;
++  if (bfd_get_arch (abfd) == bfd_arch_i386
++      && bfd_arch_bits_per_address (abfd) == 64)
++    want = COSMO_ABI_X86_64;
++  else if (bfd_get_arch (abfd) == bfd_arch_aarch64)
++    want = COSMO_ABI_AARCH64;
++  else
++    return;
++
++  none = true;
++  got = want;
++  sec = bfd_get_section_by_name (abfd, ".note.cosmo.abi");
++  if (sec != NULL && bfd_malloc_and_get_section (abfd, sec, &buf))
++    {
++      p = buf;
++      end = buf + bfd_section_size (sec);
++      while (end - p >= 24
++	     && bfd_get_32 (abfd, p) == 6
++	     && bfd_get_32 (abfd, p + 4) == 4
++	     && bfd_get_32 (abfd, p + 8) == NT_COSMO_ABI
++	     && memcmp (p + 12, "Cosmo", 6) == 0)
++	{
++	  none = false;
++	  if (bfd_get_32 (abfd, p + 20) != want)
++	    got = bfd_get_32 (abfd, p + 20);
++	  p += 24;
++	}
++      if (p != end)
++	none = true;
++      free (buf);
++    }
++  if (none)
++    einfo (_("%X%P: %pB: not an object of the Cosmopolitan ABI %u: it has "
++	     "no valid %s note (assembled by another toolchain?)\n"),
++	   abfd, want, ".note.cosmo.abi");
++  else if (got != want)
++    einfo (_("%X%P: %pB: object of the Cosmopolitan ABI %u, but this linker "
++	     "links ABI %u: rebuild it with this toolchain\n"),
++	   abfd, got, want);
++}
++
+ /* This is called when BFD has decided to include an archive member in
+    a link.  */
+ 
+@@ -1412,6 +1473,7 @@ add_archive_element (struct bfd_link_info *info,
+   input->filename = bfd_get_filename (abfd);
+   input->local_sym_name = bfd_get_filename (abfd);
+   input->the_bfd = abfd;
++  ldmain_check_cosmo_abi (abfd);
+ 
+   /* Save the original data for trace files/tries below, as plugins
+      (if enabled) may possibly alter it to point to a replacement
+diff --git a/ld/ldmain.h b/ld/ldmain.h
+index d11641a4..8a34ecc3 100644
+--- a/ld/ldmain.h
++++ b/ld/ldmain.h
+@@ -57,6 +57,7 @@ extern char *error_handling_script;
+ #define ENABLE_RELAXATION		\
+   do { link_info.disable_target_specific_optimizations = 0; } while (0)
+ 
++extern void ldmain_check_cosmo_abi (bfd *);
+ extern void add_ysym (const char *);
+ extern void add_wrap (const char *);
+ extern void add_ignoresym (struct bfd_link_info *, const char *);
+diff --git a/ld/lexsup.c b/ld/lexsup.c
+index a55b0e81..9512dfc8 100644
+--- a/ld/lexsup.c
++++ b/ld/lexsup.c
+@@ -2242,6 +2242,12 @@ elf_shlib_list_options (FILE *file)
+   fprintf (file, _("\
+   -z nocopyreloc              Don't create copy relocs\n"));
+   fprintf (file, _("\
++  -z cosmo-abi                Refuse x86-64 and AArch64 objects without this\n\
++                                linker's Cosmopolitan ABI note (default for\n\
++                                a cosmo target)\n"));
++  fprintf (file, _("\
++  -z nocosmo-abi              Don't check the Cosmopolitan ABI note\n"));
++  fprintf (file, _("\
+   -z nodefaultlib             Mark object not to use default search paths\n"));
+   fprintf (file, _("\
+   -z nodelete                 Mark DSO non-deletable at runtime\n"));

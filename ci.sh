@@ -698,7 +698,7 @@ plan() {
     for t in $TOOLS; do
       [ "$t" = llvm ] ||
         want $a/tools/$t .tool $a/libc $(for n in $(needs $t); do echo $a/tools/$n; done) \
-          $(gcc_profile $t) $(case $t in gcc-*) echo $boot ;; esac)
+          $(gcc_profile $t) $(case $t in gcc-*|deps|pkgconf) echo $boot ;; esac)
     done
     for c in $CHECKS; do
       emit $a/check/$c .check $a/libc $a/pgo/profile $a/tools/llvm $boot
@@ -814,8 +814,9 @@ build() {
       fetch "$ARCH/libc" $(gcc_profile "$t") $(boot)
       sh "$ROOT/tools/$t.sh"
       ;;
-    "$ARCH"/tools/*)
-      fetch "$ARCH/libc" $(for n in $(needs "${1##*/}"); do echo "$ARCH/tools/$n"; done)
+    "$ARCH"/tools/*)  # deps and pkgconf with the bootstrap's LLVM, if any (tools/deps.sh)
+      fetch "$ARCH/libc" $(for n in $(needs "${1##*/}"); do echo "$ARCH/tools/$n"; done) \
+        $(case ${1##*/} in deps|pkgconf) boot ;; esac)
       sh "$ROOT/tools/${1##*/}.sh"
       ;;
     "$ARCH"/pgo/profile)  # the parts that the training jobs stored

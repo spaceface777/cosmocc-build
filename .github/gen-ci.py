@@ -74,9 +74,10 @@ ARCHS = ['amd64', 'arm64']
 WARM = ('libc', 'gccinstr', 'gcc', 'deps', 'instr', 'llvm', 'tools')
 # the stages that also need others than the one before them in CHAIN: the libc, which the
 # instrumented LLVM is built with (the bootstrap before it, which it may wait for, has no libc); the
-# deps job's libraries, which the tools and the training's tool parts link; and for the GCC jobs,
-# whose compiler is the bootstrap's LLVM with FORCE=boot (gcc after it through gcctrain)
-EXTRA_NEEDS = {'instr': ['libc'], 'tools': ['deps'], 'train': ['deps'], 'gccinstr': ['boot']}
+# deps job's libraries, which the tools and the training's tool parts link; and for the GCC and deps
+# jobs, whose compiler is the bootstrap's LLVM with FORCE=boot (gcc after it through gcctrain)
+EXTRA_NEEDS = {'instr': ['libc'], 'tools': ['deps'], 'train': ['deps'], 'gccinstr': ['boot'],
+               'deps': ['boot']}
 # and the other architecture's: its GCC profile, for its target
 CROSS_NEEDS = {'gcc': ['gcctrain']}
 OTHER = {'amd64': 'arm64', 'arm64': 'amd64'}

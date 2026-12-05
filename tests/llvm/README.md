@@ -65,3 +65,4 @@ other commands in `elf.sh`. Repeat after applying each patch on its own.
 | 0015 | Run both source-based coverage in the package smoke test and the gcov case in [driver.sh](../driver.sh). |
 | 0016 | Run the `--coverage` program in [driver.sh](../driver.sh). Its constructors and main must run, and it must produce a `.gcda`. |
 | 0019 | Run `elf.sh ltocache`, and "a failed ThinLTO codegen leaves nothing in the cache" in [driver.sh](../driver.sh). |
+| 0020 | Run [abi.sh](../abi.sh): clang predefines `__COSMO_ABI__`, MC marks each object, bitcode has the module flag `cosmo-abi`, and lld (`-z cosmo-abi`, which clang's cosmo toolchain passes) refuses an object or bitcode without it, or with another version. |

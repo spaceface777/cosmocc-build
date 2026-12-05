@@ -144,7 +144,28 @@ A run by hand takes these inputs, as in `gh workflow run ci.yml -r main -f vouch
 | `no_vouch=1` | Require all inputs to match. On the default branch, also run the self-check. |
 | `force=llvm` | Rebuild LLVM with the same builder and compare. |
 | `force=selfcheck` | Build LLVM with itself and compare. The seed must have the same LLVM sources. |
-| `force=boot` | Build LLVM with Debian's Clang 19, then build LLVM and GCC with that bootstrap instead of the seed. Use it when the libc's ABI changes. |
+| `force=boot` | Build LLVM with Debian's Clang 19, then build LLVM, GCC and the deps job's libraries with that bootstrap instead of the seed. Use it when the libc's ABI changes. |
+
+### Object ABI
+
+The compilers and the libc agree on more than the psABI: how code finds the thread pointer,
+and which registers it leaves alone. Each architecture has a version of this object ABI, in the
+fork's `libc/elf/cosmoabi.h`. The toolchain enforces it (binutils 0004, GCC 0011, LLVM 0020):
+
+- The compilers predefine `__COSMO_ABI__`. The libc's `libc/elf/cosmoabi.c` fails its build
+  with a compiler of another version.
+- gas and LLVM's assembler put a `.note.cosmo.abi` note with the version in each object. The
+  fork's zipobj writes it too. `ld -r` keeps it. Programs don't have it.
+- ld.bfd for a cosmo target, and lld with `-z cosmo-abi` (the cosmo clang passes it), refuse an
+  object without the note, or with another version. lld reads clang's bitcode module flag
+  `cosmo-abi` instead. `-z nocosmo-abi` turns the check off. The libc job's stage 1 uses it:
+  the seed's zipobj marks its data objects with the seed's version.
+
+To change the ABI of an architecture, bump its number in the fork's `cosmoabi.h`, in binutils
+0004 (`include/elf/common.h`), GCC 0011 and LLVM 0020 (`getCosmoABI` in `ELF.h`), in one
+commit with the change, and run CI with `force=boot`. Nothing keeps the old version working:
+every object must be rebuilt. [tests/abi.sh](tests/abi.sh) checks that the compilers agree
+with the libc's header.
 
 CI builds the two native archives and the fat archive as a set. The fat archive is built on
 AArch64, which smoke-tests its AArch64 half, and the release job smoke-tests it on x86-64.

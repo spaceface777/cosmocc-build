@@ -19,6 +19,13 @@ whether the patched source builds with the affected compiler and configuration.
 | Patch | Check |
 |---|---|
 | 0003 | Time a hello world's link with `-plugin` (GCC's LTO plugin, as collect2 gives it): on arm64, 62 ms, against 126 ms before and 58 ms without the plugin. `ld --stats` still reports. [driver.sh](driver.sh) links LTO objects through the plugin. |
+| 0004 | Run [abi.sh](abi.sh): gas marks each object, GCC's LTO objects too, and ld refuses an object without the mark or with another version (`-z nocosmo-abi` links it), names it, keeps the marks through `-r` and leaves them out of programs. |
+
+## GCC
+
+| Patch | Check |
+|---|---|
+| 0011 | Run [abi.sh](abi.sh): `__COSMO_ABI__` is the libc's version (`include/libc/elf/cosmoabi.h`) for both targets. |
 
 ## GNU userland
 

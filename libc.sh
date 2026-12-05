@@ -111,9 +111,11 @@ build() {
   # mode: the source tree's bootstrap fixupobj still writes x86-64 ifunc code and hides the
   # IRELATIVE relocations that the libc now applies (cosmopolitan change 0115). Stage 2, a fresh
   # source tree with them, builds what the job installs: nothing of it comes from the seed's
-  # helpers, or from an object that the bootstrap fixupobj processed.
+  # helpers, or from an object that the bootstrap fixupobj processed. Stage 1 links without the
+  # check of the object ABI (binutils' patch 0004): the seed's zipobj marks its objects, which
+  # hold data alone, with the seed's version, or none.
   libc_src
-  cosmo "$TC" m=$ARCH-optlinux FIXUPOBJ=build/bootstrap/fixupobj \
+  cosmo "$TC" m=$ARCH-optlinux FIXUPOBJ=build/bootstrap/fixupobj LDFLAGS="-z nocosmo-abi" \
     $(for x in fixupobj $HELPERS; do echo o/$ARCH-optlinux/tool/build/$x.dbg; done)
   cp -f "$SRC/cosmopolitan/o/$ARCH-optlinux/tool/build/fixupobj.dbg" "$TC/bin/fixupobj"
   for x in $HELPERS; do

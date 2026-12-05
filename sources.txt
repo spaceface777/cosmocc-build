@@ -11,7 +11,7 @@ seed-x86_64  https://github.com/spaceface777/cosmocc-build/releases/download/202
 seed-aarch64 https://github.com/spaceface777/cosmocc-build/releases/download/2026.12.04-56/cosmocc-arm64.tar.xz a4885f2b61a915265a7e75d8b411bece92da3ef45378ca3a852699c951d2c7e5
 
 # libc: the bootstrap GCC (gcc-boot.sh) builds it, with the seed's make and build helpers
-cosmopolitan https://github.com/spaceface777/cosmopolitan/archive/eecccafabbccdfaecffe80fc293ab711dc085d27.tar.gz      53a7d5d76d84ed29593f24146a8f06eb8da9e99cc81fda1787eeb49cac856d31
+cosmopolitan https://github.com/spaceface777/cosmopolitan/archive/eedadccfdbdfaddffcfd00cc330e562ea7a05ed7.tar.gz      731f5b3ef77e0c7aae6419d9f7bd67ab4bc2a062b56b301a045a04bda0053fdd
 tzcode       https://data.iana.org/time-zones/releases/tzcode2026f.tar.gz                                              5a18da01393679ef2559214dc687563f7f3d05691f6f58b7fbc0166f3e796cd6
 tzdata       https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz                                              01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d
 

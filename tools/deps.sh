@@ -14,7 +14,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
 USES="zlib zstd xz openssl pcre2 bzip2 sqlite libffi ncurses libedit curl cacert"
-COMPILER=${COMPILER-}  # the seed's clang (needs, in ci.sh, leaves llvm out)
+# the seed's clang (needs, in ci.sh, leaves llvm out), or with BUILDER=boot the bootstrap's
+# (LLVM_BUILDER, lib.sh): at an object ABI change, the seed's objects wouldn't link (binutils 0004)
+COMPILER=${COMPILER-${LLVM_BUILDER:-}}
 
 # zlib: minigzip, zlib's own gzip, compressing at its fastest, default and smallest levels
 zlib_build() {

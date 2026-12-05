@@ -6,7 +6,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 
 USES="pkgconf"
-COMPILER=${COMPILER-}  # the seed's clang, in the deps stage, which python's job comes after (ci.sh)
+# the seed's clang, or the bootstrap's (as deps.sh), in the deps stage, which python's job comes
+# after (ci.sh)
+COMPILER=${COMPILER-${LLVM_BUILDER:-}}
 
 build() {
   local n
