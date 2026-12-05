@@ -1,0 +1,88 @@
+Subject: Call the C library's accessor for the thread pointer on aarch64 cosmo
+
+Cosmopolitan programs run on Linux, FreeBSD, macOS and Windows, which each
+keep the thread pointer elsewhere: tpidr_el0, a slot of the TSD that
+tpidrro_el0 points to (XNU changes tpidr_el0), or a TLS slot of the TEB
+(x18). Only the C library knows: it has an accessor for each register N,
+__cosmo_tp_xN (libc/sysv/tlsasm.S), which returns the thread pointer in
+xN and clobbers x16, x17 and x30 (its call), not even the flags.
+
+GCC calls the accessor of the register that it allocates, as it calls
+__get_tls_<reg> on x86-64 (patch 0003): bl __cosmo_tp_xN, an insn that
+clobbers x16, x17 and x30, whose output can be any other register. The
+thread pointer stays the one that x28 holds, which patch 0010 still keeps
+for code that reads x28 itself, until the libc stops setting it.
+Test: tests/driver.sh and tests/llvm/target.sh (TLS).
+
+diff --git a/gcc/config/aarch64/aarch64-linux.h b/gcc/config/aarch64/aarch64-linux.h
+index 90f9764e3..c4c416c21 100644
+--- a/gcc/config/aarch64/aarch64-linux.h
++++ b/gcc/config/aarch64/aarch64-linux.h
+@@ -96,6 +96,10 @@
+ #define STATIC_CHAIN_REGNUM 9
+ #define TARGET_OS_USES_R18
+ #define TARGET_OS_TP_IN_R28
++/* Only the C library knows where the thread pointer is: code asks its
++   accessor for register N, __cosmo_tp_xN, which returns it in xN
++   (aarch64_load_tp_call).  */
++#define TARGET_OS_TP_CALL
+ #endif
+ 
+ #endif  /* GCC_AARCH64_LINUX_H */
+diff --git a/gcc/config/aarch64/aarch64.cc b/gcc/config/aarch64/aarch64.cc
+index d99f87235..489793b2c 100644
+--- a/gcc/config/aarch64/aarch64.cc
++++ b/gcc/config/aarch64/aarch64.cc
+@@ -22341,8 +22341,12 @@ aarch64_load_tp (rtx target)
+       || !register_operand (target, Pmode))
+     target = gen_reg_rtx (Pmode);
+ 
++#ifdef TARGET_OS_TP_CALL
++  emit_insn (gen_aarch64_load_tp_call (target));
++#else
+   /* Can return in any reg.  */
+   emit_insn (gen_aarch64_load_tp_hard (target));
++#endif
+   return target;
+ }
+ 
+diff --git a/gcc/config/aarch64/aarch64.md b/gcc/config/aarch64/aarch64.md
+index 0ef01e889..b7641172c 100644
+--- a/gcc/config/aarch64/aarch64.md
++++ b/gcc/config/aarch64/aarch64.md
+@@ -8000,6 +8000,20 @@
+   [(set_attr "type" "mrs")]
+ )
+ 
++;; Cosmopolitan's thread pointer, which a call to the C library's accessor for
++;; operand 0 returns there (see TARGET_OS_TP_CALL).  The accessor clobbers x16,
++;; x17 and x30 (the call), and nothing else, not even the flags.
++(define_insn "aarch64_load_tp_call"
++  [(set (match_operand:DI 0 "register_operand" "=Uct")
++	(unspec:DI [(const_int 0)] UNSPEC_TLS))
++   (clobber (reg:DI IP0_REGNUM))
++   (clobber (reg:DI IP1_REGNUM))
++   (clobber (reg:DI LR_REGNUM))]
++  ""
++  "bl\t__cosmo_tp_%x0"
++  [(set_attr "type" "call")]
++)
++
+ ;; The TLS ABI specifically requires that the compiler does not schedule
+ ;; instructions in the TLS stubs, in order to enable linker relaxation.
+ ;; Therefore we treat the stubs as an atomic sequence.
+diff --git a/gcc/config/aarch64/constraints.md b/gcc/config/aarch64/constraints.md
+index 3d166fe3a..f71e71970 100644
+--- a/gcc/config/aarch64/constraints.md
++++ b/gcc/config/aarch64/constraints.md
+@@ -30,6 +30,10 @@
+ (define_register_constraint "Ucs" "TAILCALL_ADDR_REGS"
+   "@internal Registers suitable for an indirect tail call")
+ 
++(define_register_constraint "Uct" "STUB_REGS"
++  "@internal Registers that a Cosmopolitan thread pointer accessor returns in:
++   all general registers but x16, x17 and x30, which its call clobbers.")
++
+ (define_register_constraint "Ucr"
+     "aarch64_harden_sls_blr_p () ? STUB_REGS : GENERAL_REGS"
+   "@internal Registers to be used for an indirect call.

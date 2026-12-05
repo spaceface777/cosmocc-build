@@ -167,6 +167,12 @@ commit with the change, and run CI with `force=boot`. Nothing keeps the old vers
 every object must be rebuilt. [tests/abi.sh](tests/abi.sh) checks that the compilers agree
 with the libc's header.
 
+Code gets the thread pointer from the libc, since no one register holds it on every system:
+x86-64 code calls `__get_tls_<reg>` (GCC 0003, LLVM 0005), and AArch64 code calls
+`__cosmo_tp_xN`, the accessor of the register that receives it (GCC 0012, LLVM 0021). Both
+leave every other register and the flags alone, except x16, x17 and x30 on AArch64. AArch64's
+ABI 1 also reserves x28, which the libc still sets to the thread pointer; ABI 2 frees it.
+
 CI builds the two native archives and the fat archive as a set. The fat archive is built on
 AArch64, which smoke-tests its AArch64 half, and the release job smoke-tests it on x86-64.
 On the default branch, it publishes changed package contents, `symtabs.tar.xz`, `bsdtar`, and

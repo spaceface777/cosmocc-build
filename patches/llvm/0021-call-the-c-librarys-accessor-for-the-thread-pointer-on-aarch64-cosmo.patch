@@ -1,0 +1,86 @@
+Subject: Call the C library's accessor for the thread pointer on aarch64 cosmo
+
+Cosmopolitan programs run on Linux, FreeBSD, macOS and Windows, which each
+keep the thread pointer elsewhere: tpidr_el0, a slot of the TSD that
+tpidrro_el0 points to (XNU changes tpidr_el0), or a TLS slot of the TEB
+(x18). Only the C library knows: it has an accessor for each register N,
+__cosmo_tp_xN (libc/sysv/tlsasm.S), which returns the thread pointer in
+xN and clobbers x16, x17 and x30 (its call), not even the flags.
+
+The thread pointer node selects COSMO_GET_TP on cosmo, over MOVbaseTLS
+(patch 0004's mov from x28): a pseudo that defines a GPR64noip register
+and clobbers x16, x17 and LR, which the asm printer emits as a bl to the
+accessor of its register, as x86-64 calls __get_tls_<reg> (patch 0005).
+GlobalISel falls back to SelectionDAG for ELF TLS and llvm.thread.pointer.
+The machine outliner (on at -Oz) leaves it alone: an outlined function
+returns through LR, which the call changes, and the outliner looks only
+for explicit LR operands.
+x28 stays reserved (0004) for code that reads it itself, until the libc
+stops setting it. GCC's patch 0012 does the same.
+Test: tests/llvm/target.sh and tests/driver.sh (TLS).
+
+diff --git a/llvm/lib/Target/AArch64/AArch64AsmPrinter.cpp b/llvm/lib/Target/AArch64/AArch64AsmPrinter.cpp
+index 1f2da924..978cd30e 100644
+--- a/llvm/lib/Target/AArch64/AArch64AsmPrinter.cpp
++++ b/llvm/lib/Target/AArch64/AArch64AsmPrinter.cpp
+@@ -3730,6 +3730,17 @@ void AArch64AsmPrinter::emitInstruction(const MachineInstr *MI) {
+     LowerKCFI_CHECK(*MI);
+     return;
+ 
++  case AArch64::COSMO_GET_TP: {
++    // bl __cosmo_tp_<reg>, which returns the thread pointer in <reg>
++    std::string Name = "__cosmo_tp_";
++    Name += AArch64InstPrinter::getRegisterName(MI->getOperand(0).getReg());
++    MCSymbol *Accessor = OutContext.getOrCreateSymbol(Name);
++    EmitToStreamer(*OutStreamer,
++                   MCInstBuilder(AArch64::BL)
++                       .addExpr(MCSymbolRefExpr::create(Accessor, OutContext)));
++    return;
++  }
++
+   case AArch64::HWASAN_CHECK_MEMACCESS:
+   case AArch64::HWASAN_CHECK_MEMACCESS_SHORTGRANULES:
+   case AArch64::HWASAN_CHECK_MEMACCESS_FIXEDSHADOW:
+diff --git a/llvm/lib/Target/AArch64/AArch64InstrInfo.cpp b/llvm/lib/Target/AArch64/AArch64InstrInfo.cpp
+index ce055fda..969eabf5 100644
+--- a/llvm/lib/Target/AArch64/AArch64InstrInfo.cpp
++++ b/llvm/lib/Target/AArch64/AArch64InstrInfo.cpp
+@@ -10946,6 +10946,9 @@ AArch64InstrInfo::getOutliningTypeImpl(const MachineModuleInfo &MMI,
+   case AArch64::PAUTH_PROLOGUE:
+   case AArch64::PAUTH_EPILOGUE:
+     return outliner::InstrType::Illegal;
++  // bl __cosmo_tp_xN changes LR, which an outlined function returns with
++  case AArch64::COSMO_GET_TP:
++    return outliner::InstrType::Illegal;
+   }
+ 
+   // We can only outline these if we will tail call the outlined function, or
+diff --git a/llvm/lib/Target/AArch64/AArch64InstrInfo.td b/llvm/lib/Target/AArch64/AArch64InstrInfo.td
+index 51fb2e1d..623aba68 100644
+--- a/llvm/lib/Target/AArch64/AArch64InstrInfo.td
++++ b/llvm/lib/Target/AArch64/AArch64InstrInfo.td
+@@ -410,6 +410,7 @@ def HasTEV           : Predicate<"Subtarget->hasTEV()">,
+ def IsLE             : Predicate<"Subtarget->isLittleEndian()">;
+ def IsBE             : Predicate<"!Subtarget->isLittleEndian()">;
+ def IsWindows        : Predicate<"Subtarget->isTargetWindows()">;
++def IsCosmo          : Predicate<"Subtarget->isTargetCosmo()">;
+ def UseExperimentalZeroingPseudos
+                      : Predicate<"Subtarget->useExperimentalZeroingPseudos()">;
+ def UseAlternateSExtLoadCVTF32
+@@ -2499,6 +2500,16 @@ def : Pat<(AArch64mrs imm:$id),
+ def MOVbaseTLS : Pseudo<(outs GPR64:$dst), (ins),
+                        [(set GPR64:$dst, AArch64threadpointer)]>, Sched<[WriteSys]>;
+ 
++// Cosmopolitan's thread pointer, which only its C library knows where to find:
++// bl __cosmo_tp_<dst> returns it in <dst>. The accessors clobber x16, x17 and
++// x30 (the call), and nothing else, not even the flags, so this is a cheap call
++// and not a call in the ABI's sense; a function that has one saves x30.
++let Defs = [X16, X17, LR], hasSideEffects = 0, mayLoad = 0, mayStore = 0,
++    isReMaterializable = 0, Size = 4, AddedComplexity = 10 in
++def COSMO_GET_TP : Pseudo<(outs GPR64noip:$dst), (ins),
++                          [(set GPR64noip:$dst, AArch64threadpointer)]>,
++                   Sched<[]>, Requires<[IsCosmo]>;
++
+ // This gets lowered into a 24-byte instruction sequence
+ let Defs = [ X9, X16, X17, NZCV ], Size = 24 in {
+ def KCFI_CHECK : Pseudo<

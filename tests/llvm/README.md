@@ -51,7 +51,7 @@ other commands in `elf.sh`. Repeat after applying each patch on its own.
 | 0001 | Build LLVM on Cosmopolitan. Invoke Clang through a symlink and check `-print-resource-dir`. The resource directory must be relative to the real bundle. |
 | 0002 | Run `target.sh` to exercise run-time constants in static initializers and switch labels. |
 | 0003 | The target queries in [driver.sh](../driver.sh) must print the Cosmopolitan triples. |
-| 0004 | Run `target.sh`. AArch64 must use `x28` for the thread pointer. |
+| 0004 | Run `target.sh`. AArch64 must keep `x28` free (0021 reads the thread pointer). |
 | 0005 | Run `target.sh`. x86-64 must call a TLS helper for the thread pointer. |
 | 0006 | Run [driver.sh](../driver.sh) for APE links, library modes, options, and sysroot paths. |
 | 0007 | Run the per-architecture `cc` and `c++` aliases in [driver.sh](../driver.sh). |
@@ -66,3 +66,4 @@ other commands in `elf.sh`. Repeat after applying each patch on its own.
 | 0016 | Run the `--coverage` program in [driver.sh](../driver.sh). Its constructors and main must run, and it must produce a `.gcda`. |
 | 0019 | Run `elf.sh ltocache`, and "a failed ThinLTO codegen leaves nothing in the cache" in [driver.sh](../driver.sh). |
 | 0020 | Run [abi.sh](../abi.sh): clang predefines `__COSMO_ABI__`, MC marks each object, bitcode has the module flag `cosmo-abi`, and lld (`-z cosmo-abi`, which clang's cosmo toolchain passes) refuses an object or bitcode without it, or with another version. |
+| 0021 | Run `target.sh` and [driver.sh](../driver.sh) (TLS): AArch64 calls `__cosmo_tp_xN`, the accessor of the register that holds the result, at `-O2` and `-O0` (GlobalISel's fallback), and never reads `tpidr_el0`. A `-Oz` program, whose identical TLS code the machine outliner would share, runs. |

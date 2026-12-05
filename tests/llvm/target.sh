@@ -24,6 +24,16 @@ int main(int argc, char **argv) {
 C
 printf 'const int platform_constant = 7;\n' >"$work/constant.c"
 printf 'void *pointer(void) { return __builtin_thread_pointer(); }\n' >"$work/tls.c"
+# identical TLS code in many functions, which the machine outliner (-Oz) would share
+cat >"$work/tlsoz.c" <<'C'
+_Thread_local int t[8];
+#define F(n) __attribute__((noinline)) int f##n(int x) { t[n] += x; t[(n + 1) & 7] ^= x; return t[n] * 3 + t[(n + 1) & 7]; }
+F(0) F(1) F(2) F(3) F(4) F(5) F(6) F(7)
+int main(void) {
+  int s = f0(1) + f1(2) + f2(3) + f3(4) + f4(5) + f5(6) + f6(7) + f7(8);
+  return s != 229;
+}
+C
 
 for arch in x86_64 aarch64; do
   cc=$bin/$arch-unknown-cosmo-$name
@@ -33,12 +43,21 @@ for arch in x86_64 aarch64; do
   fi
 
   "$cc" -O2 -S "$work/tls.c" -o "$work/tls.s"
+  "$cc" -Oz "$work/tlsoz.c" -o "$work/tlsoz.com"
+  if [ "$arch" = "$host" ]; then
+    "$work/tlsoz.com"
+  fi
   case $arch in
     x86_64) grep -Eq 'callq?[[:space:]]+__get_tls_' "$work/tls.s" ;;
-    # in the object, as both compilers emit it (patches/gcc 0010, patches/llvm 0004)
+    # in the object, as both compilers emit it: a call to the libc's accessor for the register
+    # (patches/gcc 0012, patches/llvm 0021), and no tpidr_el0, at -O0 (GlobalISel's fallback) too
     aarch64)
-      "$cc" -O2 -c "$work/tls.c" -o "$work/tls.o"
-      "$bin/$arch-unknown-cosmo-objdump" -d "$work/tls.o" | grep -Eq 'mov[[:space:]]+x0, x28' ;;
+      for opt in -O2 -O0; do
+        "$cc" $opt -c "$work/tls.c" -o "$work/tls.o"
+        "$bin/$arch-unknown-cosmo-objdump" -dr "$work/tls.o" >"$work/tls.dis"
+        grep -Eq 'CALL26[[:space:]]+__cosmo_tp_x[0-9]+' "$work/tls.dis"
+        ! grep -q tpidr_el0 "$work/tls.dis"
+      done ;;
   esac
   printf 'ok: %s run-time constants and TLS\n' "$arch"
 done
