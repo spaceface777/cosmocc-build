@@ -98,7 +98,7 @@ index 454530fe..e29ff26a 100644
    ctx.arg.zForceBti = hasZOption(args, "force-bti");
    ctx.arg.zForceIbt = hasZOption(args, "force-ibt");
 diff --git a/lld/ELF/InputFiles.cpp b/lld/ELF/InputFiles.cpp
-index 05c0f3f1..750c426b 100644
+index 05c0f3f1..54759861 100644
 --- a/lld/ELF/InputFiles.cpp
 +++ b/lld/ELF/InputFiles.cpp
 @@ -19,6 +19,9 @@
@@ -182,19 +182,20 @@ index 05c0f3f1..750c426b 100644
    uint64_t size = objSections.size();
    sections.resize(size);
    for (size_t i = 0; i != size; ++i) {
-@@ -1892,6 +1952,23 @@ static void createBitcodeSymbol(Ctx &ctx, Symbol *&sym,
+@@ -1892,6 +1952,24 @@ static void createBitcodeSymbol(Ctx &ctx, Symbol *&sym,
  }
  
  void BitcodeFile::parse() {
 +  // -z cosmo-abi: clang's module flag "cosmo-abi" in place of the
-+  // assembler's note (ELF::NT_COSMO_ABI). A lazy module reads no function and
-+  // only the metadata that it's asked for.
++  // assembler's note (ELF::NT_COSMO_ABI). A lazy module reads no function,
++  // but it must read the module's metadata, which has the flags: lazy
++  // metadata would skip the whole block.
 +  if (ctx.arg.zCosmoAbi && getCosmoABI(emachine)) {
 +    LLVMContext context;
 +    std::optional<unsigned> got;
 +    Expected<std::unique_ptr<Module>> m =
 +        obj->getPrimaryBitcodeModule().getLazyModule(
-+            context, /*ShouldLazyLoadMetadata=*/true, /*IsImporting=*/false);
++            context, /*ShouldLazyLoadMetadata=*/false, /*IsImporting=*/false);
 +    if (!m)
 +      Err(ctx) << this << ": " << m.takeError();
 +    else if (auto *v = mdconst::extract_or_null<ConstantInt>(
