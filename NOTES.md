@@ -127,6 +127,24 @@ warns otherwise. Public, it distributes the GPL programs in it too, so each arti
 `org.opencontainers.image.source` and `.revision` annotations name the repository and the
 commit that built it: its `sources.txt`, `patches/` and the `sources` mirror are the source.
 
+The bootstraps also keep warm caches, separately for every host and target, in the same GHCR
+`warm.<output>` tags as the other builds. They use the pinned native ccache binaries in
+`sources.txt`, not the seed's ccache (Debian's ccache 4.11 lacks safe `#embed` handling).
+The ccache key includes the native package inventory, driver contents and, for GCC, `cc1`
+and `cc1plus`. The LLVM bootstrap uses `-O2` and ThinLTO: the extra optimization benefits
+both LLVM builds and the GCC builds that follow it. Its lld cache is capped at 3 GiB and
+partitioned by the host compiler/linker identity. The host lld lacks LLVM patch 0019, so
+configure probes don't use the cache and a failed link discards its cache before another
+link can use it. The ccache cache is still saved after a failed build. LLVM bootstrap PCHs
+use ccache's depend mode, which avoids false preprocessor-mode hits and bypasses unsupported
+`#embed` compiles. The PGO training and explicit checks still build without warm caches.
+
+The completed bootstrap output keys still describe the repository's recipe and sources,
+not the rolling Debian image's installed package versions (the plan computes keys on one
+architecture without the native compilers). A change in the host packages invalidates
+warm-cache hits, not already stored completed bootstrap outputs. For fully pinned native
+build inputs, pin the container digest and an APT snapshot in a separate change.
+
 The PGO training clones the training suite from the university's GitLab with a read-only
 deploy token: the repository secret `SUITE_AUTH`, as `<username>:<token>`.
 
@@ -192,7 +210,7 @@ has. The release notes and `BUILD_INFO` point there and to the commit's `sources
 `patches/`. This is the source offer of the GPL programs in the packages: GPLv2 (Git) wants the
 source from the same place as the programs, and GPLv3 wants it available as long as the programs
 are. Never delete an asset of `sources` or a `pin-` tag of the fork while a release that uses it
-is published. The mirror skips the seed and cosmocc 4.0.2, which are compilers, not sources.
+is published. The mirror skips the seed, native ccache and cosmocc 4.0.2, which are programs, not sources.
 
 ## Packaging and loaders
 

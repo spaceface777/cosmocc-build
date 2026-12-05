@@ -52,7 +52,7 @@ env:
 jobs:
 '''
 
-BOOT = 'clang-19 lld-19 libstdc++-14-dev zlib1g-dev libzstd-dev'
+BOOT = 'clang-19 lld-19 libstdc++-14-dev zlib1g-dev libzstd-dev util-linux'
 # the Debian packages that a stage's jobs need beside run.sh's: the bootstraps' host compilers, and
 # the C compiler and headers that build tzcode's zic for the libc's build (lib.sh, tz_zoneinfo)
 PACKAGES = {'gccboot': 'g++', 'boot': BOOT, 'libc': 'gcc libc6-dev', 'gcctrain': 'gcc libc6-dev'}
@@ -71,7 +71,7 @@ CHAIN = [('gccboot', None, 'build', 300), ('libc', 'gccboot', 'build', 300),
 ARCHS = ['amd64', 'arm64']
 # the stages whose jobs keep warm caches (ci.sh warm-put): their compiles' ccache and ThinLTO cache.
 # Not the training's, whose every compile and link must run the instrumented compiler
-WARM = ('libc', 'gccinstr', 'gcc', 'deps', 'instr', 'llvm', 'tools')
+WARM = ('gccboot', 'boot', 'libc', 'gccinstr', 'gcc', 'deps', 'instr', 'llvm', 'tools')
 # the stages that also need others than the one before them in CHAIN: the libc, which the
 # instrumented LLVM is built with (the bootstrap before it, which it may wait for, has no libc); the
 # deps job's libraries, which the tools and the training's tool parts link; and for the GCC and deps

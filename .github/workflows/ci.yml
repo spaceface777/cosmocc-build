@@ -104,6 +104,10 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
           EXTRA_PACKAGES: g++
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   libc_amd64:
     needs: [plan, gccboot_amd64]
@@ -143,7 +147,11 @@ jobs:
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
-          EXTRA_PACKAGES: clang-19 lld-19 libstdc++-14-dev zlib1g-dev libzstd-dev
+          EXTRA_PACKAGES: clang-19 lld-19 libstdc++-14-dev zlib1g-dev libzstd-dev util-linux
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   instr_amd64:
     needs: [plan, boot_amd64, libc_amd64]
@@ -358,6 +366,10 @@ jobs:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
           EXTRA_PACKAGES: g++
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   libc_arm64:
     needs: [plan, gccboot_arm64]
@@ -397,7 +409,11 @@ jobs:
         env:
           PLAN_VARS: ${{ needs.plan.outputs.vars }}
           COMMIT_TITLE: ${{ needs.plan.outputs.title }}
-          EXTRA_PACKAGES: clang-19 lld-19 libstdc++-14-dev zlib1g-dev libzstd-dev
+          EXTRA_PACKAGES: clang-19 lld-19 libstdc++-14-dev zlib1g-dev libzstd-dev util-linux
+      - if: ${{ !cancelled() }}
+        run: sh .github/run.sh warm-put ${{ matrix.output }} ${{ job.status }}
+        env:
+          PLAN_VARS: ${{ needs.plan.outputs.vars }}
 
   instr_arm64:
     needs: [plan, boot_arm64, libc_arm64]

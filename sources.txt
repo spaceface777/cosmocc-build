@@ -10,6 +10,12 @@
 seed-x86_64  https://github.com/spaceface777/cosmocc-build/releases/download/2026.12.04-56/cosmocc-amd64.tar.xz a0d3fb70eb4fa5e1593a328e11421c0a944e0c3c6f3847e9880a4f5fc6e2922b
 seed-aarch64 https://github.com/spaceface777/cosmocc-build/releases/download/2026.12.04-56/cosmocc-arm64.tar.xz a4885f2b61a915265a7e75d8b411bece92da3ef45378ca3a852699c951d2c7e5
 
+# Native ccache for the bootstrap jobs (not a shipped program). Trixie's 4.11.2 predates
+# #embed detection in direct/depend mode, which LLVM's TokenKinds.def needs. Keep in step
+# with the upstream ccache below (both binaries are static Linux programs, not APEs).
+host-ccache-x86_64 https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-linux-x86_64-musl-static.tar.xz fd8e69ccb112308b60e4d2af96dab4f862f92118d115a10510bd6bfd8f52285b
+host-ccache-aarch64 https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-linux-aarch64-musl-static.tar.xz d8b20d0a43eba8c22b83c6a22ab5f752493f9daf510fc5c1439231ec622b36fb
+
 # libc: the bootstrap GCC (gcc-boot.sh) builds it, with the seed's make and build helpers
 cosmopolitan https://github.com/spaceface777/cosmopolitan/archive/bcdccfcededdbaccfebb1aca0972a5302c08aa66.tar.gz      7cfeb12deb1b238952d7c52f2e2a0c31fddbe799cb6369fc430203ce3eda923b
 tzcode       https://data.iana.org/time-zones/releases/tzcode2026f.tar.gz                                              5a18da01393679ef2559214dc687563f7f3d05691f6f58b7fbc0166f3e796cd6

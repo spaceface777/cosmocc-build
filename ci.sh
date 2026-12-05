@@ -61,6 +61,7 @@
 #   ci.sh prune             delete old releases and stale build-cache tags
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
+. "$ROOT/tools/host-cache.inc"
 
 # Each runner takes 4 jobs at a time, in this order (LPT-scheduled), once its libc job is done.
 # A tool comes after the tools it NEEDS, as keys computes their keys in this order (llvm's first).
@@ -499,11 +500,20 @@ warm_branch() {  # the branch whose own warm caches a job uses: none on the defa
   [ "$BRANCH" = "$DEFAULT_BRANCH" ] || echo "$BRANCH"
 }
 
+# Native bootstrap caches use the pinned host ccache, including in the warm-put container.
+warm_cache_program() {
+  case $1 in
+    */tools/llvm-boot|*/tools/gcc-*-boot) warm_host_ccache ;;
+    *) warm_ccache ;;
+  esac
+}
+
 warm_get() {  # warm_get <output>: its job's last warm caches into $O/warm, and use them
-  local t
+  local t c
   t=$(warm_tag "$1" "$(warm_branch)")
   # a branch's first run starts with the default branch's
   has "$t" || t=$(warm_tag "$1")
+  rm -f "$O/warm.start"
   rm -rf "${O:?}/warm"
   mkdir -p "$O/warm"
   if has "$t"; then
@@ -519,7 +529,8 @@ warm_get() {  # warm_get <output>: its job's last warm caches into $O/warm, and 
   find "$O/warm" -type f -exec touch -d "@$(($(date +%s) - 3600))" {} +
   # ccache keeps its statistics in the cache: this job's only, from here
   if [ -d "$O/warm/ccache" ]; then
-    CCACHE_DIR=$O/warm/ccache "$(warm_ccache)" --zero-stats >/dev/null
+    c=$(warm_cache_program "$1")
+    CCACHE_DIR=$O/warm/ccache "$c" --zero-stats >/dev/null
   fi
   date +%s >"$O/warm.start"
 }
@@ -528,18 +539,24 @@ warm_get() {  # warm_get <output>: its job's last warm caches into $O/warm, and 
 # (<status> isn't success) may have stopped before it used them: it keeps the ones it didn't use too
 warm_put() {
   local start c t
-  [ -d "$O/warm" ] || return 0
+  [ -f "$O/warm.start" ] && [ -d "$O/warm" ] || return 0
   # only what this job used: ccache sets the modification time of the entries that it hits
   # or stores, and lld the access time of its ThinLTO objects (warm_get dated both before the job)
   start=$(($(cat "$O/warm.start") - 1))
   if [ -d "$O/warm/ccache" ]; then
-    c=$(warm_ccache)
+    c=$(warm_cache_program "$1")
     CCACHE_DIR=$O/warm/ccache "$c" --show-stats || :
     if [ "$2" = success ]; then
       CCACHE_DIR=$O/warm/ccache "$c" --evict-older-than "$(($(date +%s) - start))s" >/dev/null
     fi
   fi
   if [ -d "$O/warm/thinlto" ]; then
+    # An interrupted native link can leave objects in an unfinished cache transaction.
+    if [ "${1##*/}" = llvm-boot ]; then
+      for t in "$O/warm/thinlto"/*; do
+        [ ! -f "$t/.link-in-progress" ] || rm -rf "$t"
+      done
+    fi
     # hits: restored objects that lld read; misses: the ones that it wrote
     log "ThinLTO cache: $(find "$O/warm/thinlto" -type f ! -newermt "@$start" -newerat "@$start" |
       wc -l) hits, $(find "$O/warm/thinlto" -type f -newermt "@$start" | wc -l) misses"
@@ -776,7 +793,7 @@ build() {
   local t p
   keys
   case $1 in
-    */tools/llvm-boot|*/tools/gcc-*-boot|*/pgo/profile) ;;  # the host's compiler, and no compiles
+    */pgo/profile) ;;  # no compiles
     */pgo/gcc) ;;  # the training must run its every compile
     *) warm_get "$1" ;;
   esac
@@ -1038,7 +1055,7 @@ release() {
 # packages hold, beside them, as the GPL asks (GPLv2's "from the same place"), however long
 # upstream keeps it. Only the files that it lacks are downloaded and uploaded, so a release
 # transfers only the sources of new pins. Never pruned: older releases point to it too. Not the
-# compilers that build the packages, which are programs, not sources: the seed (a release of ours).
+# programs that build the packages, rather than sources: the seed and the native ccache.
 MIRROR=sources
 mirror_name() {  # mirror_name <source> <url>: its file in the mirror: the URL's, with the name
   set -- "$1" "${2##*/}"
@@ -1064,7 +1081,7 @@ gives these files and their SHA-256, and whose patches/ and scripts build them i
   up=$(jq -r '.upload_url' "$O/mirror.json" | sed 's/{.*//')
   pages "$GH/repos/$REPO/releases/$(jq -r .id "$O/mirror.json")/assets?per_page=100" |
     jq -r '.[] | "\(.name) \(.digest // "")"' >"$O/mirror.have"
-  grep -v -e '^#' -e '^seed-' -e '^ *$' "$ROOT/sources.txt" | while read -r n u s; do
+  grep -v -e '^#' -e '^seed-' -e '^host-ccache-' -e '^ *$' "$ROOT/sources.txt" | while read -r n u s; do
     f=$(mirror_name "$n" "$u")
     have=$(sed -n "s|^$f ||p" "$O/mirror.have")
     if [ -n "$have" ]; then

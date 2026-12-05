@@ -3,6 +3,7 @@
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/lib.sh"
 . "$ROOT/tools/picolibc.inc"
+. "$ROOT/tools/host-cache.inc"
 
 USES="llvm zlib zstd picolibc"
 
@@ -30,6 +31,7 @@ if [ -n "${LLVM_BOOT:-}" ]; then
   COMPILER=  # the host's
   USES=llvm  # with the host's zlib and zstd
   NOLIBC=1   # and its libc: the job starts without this pipeline's (lib.sh, tool)
+  KEY_FILES="$ROOT/tools/host-cache.inc $ROOT/tools/host-link.sh"
 elif [ -n "${LLVM_TRAIN:-}" ]; then
   TOOL=llvm-train
   KEY_FILES=$ROOT/tools/picolibc.inc
@@ -168,7 +170,7 @@ llvm_config() {
 # clang headers compile llvm-instr and llvm in place of the seed release's LLVM (lib.sh,
 # LLVM_BUILDER), whose runtimes they keep (seed_toolchain).
 build_boot() {
-  local h
+  local h cache launcher
   src llvm
   h=${LLVM_BOOT_HOST:-/usr/lib/llvm-19/bin}
   "$h/clang" --version
@@ -176,10 +178,31 @@ build_boot() {
   # the host's compiler and libraries: not the tool jobs' compiler, flags and search paths
   set -- env -u CC -u CXX -u AR -u NM -u RANLIB -u STRIP -u LD -u CFLAGS -u CXXFLAGS -u CPPFLAGS \
     -u LDFLAGS -u PKG_CONFIG_PATH -u PKG_CONFIG_LIBDIR
+  # Only the actual build's links may use the persistent cache. The older host lld
+  # lacks our fix for caching objects whose codegen failed (LLVM patch 0019).
+  unset HOST_THINLTO_CACHE
+  cache=$B/llvm/lto.cache
+  launcher=
+  if [ -n "${WARM:-}" ]; then
+    warm_host clang "$h/clang" "$h/clang++" "$h/ld.lld"
+    cache=$WARM/thinlto/$HOST_CACHE_ID
+    launcher=$HOST_CCACHE
+    # LLVM's PCHs use -fno-pch-timestamp; SOURCE_DATE_EPOCH fixes the time macros.
+    # Depend mode avoids false preprocessor-mode hits with PCH. ccache >= 4.14
+    # declines #embed inputs it cannot track in this mode, rather than miscache them.
+    export CCACHE_SLOPPINESS=pch_defines,time_macros
+    unset CCACHE_NODEPEND
+    export CCACHE_DEPEND=1
+  fi
   llvm_config "$@" cmake -S "$SRC/llvm/llvm" -B "$B/llvm" -DCMAKE_INSTALL_PREFIX="$P" \
     -DCMAKE_C_COMPILER="$h/clang" -DCMAKE_CXX_COMPILER="$h/clang++" -DLLVM_USE_LINKER=lld \
+    -DCMAKE_C_COMPILER_LAUNCHER="$launcher" -DCMAKE_CXX_COMPILER_LAUNCHER="$launcher" \
+    -DLLVM_ENABLE_LTO=Thin -DLLVM_THINLTO_CACHE_PATH= \
+    "-DCMAKE_C_LINKER_LAUNCHER=sh;$ROOT/tools/host-link.sh" \
+    "-DCMAKE_CXX_LINKER_LAUNCHER=sh;$ROOT/tools/host-link.sh" \
     -DLLVM_STATIC_LINK_CXX_STDLIB=ON -DZLIB_USE_STATIC_LIBS=ON
-  "$@" make -C "$B/llvm" install-llvm-driver install-clang-resource-headers
+  HOST_THINLTO_CACHE=$cache HOST_THINLTO_LOCK=$B/host-link.lock \
+    "$@" make -C "$B/llvm" install-llvm-driver install-clang-resource-headers
 }
 
 # seed_sources: the self-check (LLVM_CHECK=selfcheck) compares this LLVM with itself rebuilt by

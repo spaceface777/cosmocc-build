@@ -11,6 +11,7 @@
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
 . "$ROOT/tools/gcc.inc"
+. "$ROOT/tools/host-cache.inc"
 
 USES="gcc gmp mpfr mpc binutils"
 TARGET=${1:?usage: gcc-boot.sh <x86_64|aarch64>}
@@ -29,6 +30,10 @@ build() {
   # the host's compiler, flags and search paths: none of the tool jobs'
   unset CPPFLAGS LDFLAGS PKG_CONFIG_PATH PKG_CONFIG_LIBDIR
   export CC=gcc CXX=g++ CFLAGS=-O2 CXXFLAGS=-O2
+  if [ -n "${WARM:-}" ]; then
+    warm_host gcc "$(command -v gcc)" "$(command -v g++)"
+    warm_host_wrap "$(command -v gcc)" "$(command -v g++)"
+  fi
 
   # binutils for <target>, with GCC's LTO plugin built in, as the shipped binutils has it
   # (build_binutils_mc in tools/gcc.sh), for the path that build_gcc installs a placeholder at
@@ -54,4 +59,4 @@ build() {
   done
 }
 
-KEY_NOLIB=1 job "$O/$ARCH/tools/gcc-$TARGET-boot" "$ROOT/tools/gcc.inc"
+KEY_NOLIB=1 job "$O/$ARCH/tools/gcc-$TARGET-boot" "$ROOT/tools/gcc.inc" "$ROOT/tools/host-cache.inc"

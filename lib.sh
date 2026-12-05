@@ -708,7 +708,7 @@ tool_setup() {
     ts_res=$SEED/lib/clang/$("$SEED/bin/clang" -dumpversion | cut -d. -f1)
     profile_rt "$SEED/bin" "$SEED" "$ts_res" "$B" "$ARCH"
   fi
-  warm_toolchain "$SEED"
+  [ -n "${NOLIBC:-}" ] || warm_toolchain "$SEED"
 }
 
 # deps_use: the libraries and headers of the deps job (tools/deps.sh), in this job's $D; for a
