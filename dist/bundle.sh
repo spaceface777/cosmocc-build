@@ -6,6 +6,7 @@
 set -eu
 DIST=$(cd "$(dirname "$0")" && pwd)
 T=$(cd "$1" && pwd)
+. "$DIST/integration.sh"
 flavor=${2:-full}
 cpus=${3:-x86_64 aarch64}
 
@@ -51,11 +52,9 @@ fi
 # says what it does, so that the generic names (below) come first. Upstream's names for it go:
 # cosmocc and cosmoc++ (the libc's copy of its script), unknown-unknown-cosmo-cc and -c++.
 program "$T/bin/fatcosmocc" "$DIST/fatcosmocc.c"
-rm -f "$T/bin/cosmocc" "$T/bin/cosmoc++" "$T/bin/unknown-unknown-cosmo-cc" \
-  "$T/bin/unknown-unknown-cosmo-c++"
+drop_upstream_wrappers "$T"
 ln -s fatcosmocc "$T/bin/fatcosmoc++"
 # its archiver, cosmoar and cosmoranlib: ours, in place of the libc's copies of upstream's scripts
-rm -f "$T/bin/cosmoar" "$T/bin/cosmoranlib"
 cp "$DIST/cosmoar" "$T/bin/cosmoar"
 chmod 755 "$T/bin/cosmoar"
 ln -s cosmoar "$T/bin/cosmoranlib"
@@ -75,14 +74,14 @@ cp "$DIST/install.sh" "$DIST/install.ps1" "$DIST/toolchain.cmake" "$DIST/recompr
 # gcc-nm, gcc-ranlib and the gcov tools, which it runs for the CPU) and binutils, or without
 # GCC, clang and the llvm tools; and tar, bsdtar.
 if [ "$flavor" != clang ]; then
-  for n in cc c++ gcc g++ gcc-ar gcc-nm gcc-ranlib gcov gcov-dump gcov-tool; do
+  for n in $(gcc_driver_aliases); do
     ln -sf x86_64-unknown-cosmo-cc "$T/bin/$n"
   done
-  for n in ar ranlib nm objcopy objdump readelf strip addr2line c++filt size strings as ld; do
+  for n in $(gcc_binutils_aliases); do
     ln -sf cosmo-binutils "$T/bin/$n"
   done
 else
-  for n in cc c++ ar ranlib nm objcopy objdump readelf strip addr2line c++filt size ld; do
+  for n in $(clang_generic_aliases); do
     ln -sf llvm "$T/bin/$n"
   done
 fi

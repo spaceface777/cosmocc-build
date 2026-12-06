@@ -1422,7 +1422,7 @@ jobs:
           overwrite: true
 
   compress_base:
-    needs: [plan, package_full_amd64, package_gcc_amd64, package_clang_amd64, package_full_arm64, package_gcc_arm64, package_clang_arm64, package_full_fat, package_gcc_fat, package_clang_fat, early_libc_amd64, early_deps_amd64, early_libc_arm64, early_deps_arm64, early_gcc_amd64, early_llvm_amd64, early_gcc_arm64, early_llvm_arm64, early_gcc_fat, early_llvm_fat]
+    needs: [plan, package_full_amd64, package_gcc_amd64, package_clang_amd64, package_full_arm64, package_gcc_arm64, package_clang_arm64, package_full_fat, package_gcc_fat, package_clang_fat, early_libc_amd64, early_deps_amd64, early_libc_arm64, early_deps_arm64]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.compress_base != '[]' }}
     strategy:
       fail-fast: false

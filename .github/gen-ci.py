@@ -135,7 +135,7 @@ for a in HOSTS:
 # variants. These late jobs compress only residual records, not the matched payloads.
 RESIDUAL = ['compress_base']
 jobs.append(('compress_base', [f'package_{f}_{a}' for a in HOSTS for f in FLAVORS] +
-             [j for j, _ in EARLY if not j.startswith('early_userspace_')], 'compress', 120, []))
+             [j for j, _ in EARLY if j.startswith(('early_libc_', 'early_deps_'))], 'compress', 120, []))
 for a in HOSTS:
     for k in ('metadata', 'userspace', 'gcc', 'llvm'):
         j = f'compress_{k}_{a}'

@@ -3,6 +3,7 @@
 # (--flavor full, the default; gcc; clang).
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/lib.sh"
+. "$ROOT/dist/integration.sh"
 
 smoke_posix() (
   log "POSIX userland smoke test ($ARCH)"
@@ -487,6 +488,13 @@ package_native() {
   done
 }
 
+# -fopenmp reads libgomp.spec for its link flags: none, since the C library has the OpenMP
+# runtime (LLVM's, which answers GCC's GOMP_ calls too), and libgomp.a is an empty stand-in.
+gcc_openmp_spec() {
+  mkdir -p "$OUT/lib/gcc"
+  : >"$OUT/lib/gcc/libgomp.spec"
+}
+
 # Make candidate payloads as soon as their own producers finish. Only exact final tar records
 # will be used; final alias resolution and compiler-dependent files remain in the tested package.
 if [ -n "$EARLY_KIND" ]; then
@@ -505,7 +513,15 @@ if [ -n "$EARLY_KIND" ]; then
         case $ARCH in x86_64) other=aarch64 ;; aarch64) other=x86_64 ;; esac
         package_native
       fi
-      [ "$EARLY_KIND" != userspace ] || python_library
+      case $EARLY_KIND in
+        userspace)
+          python_library
+          # Exclude names final integration removes or replaces, before
+          # canonicalizing aliases. Otherwise obsolete records reject a whole block.
+          drop_early_aliases "$OUT"
+          ;;
+        gcc) gcc_openmp_spec ;;
+      esac
       # Links are never archived. The full layout pass resolves aliases across components;
       # partial layout only canonicalizes equal regular executables within this component.
       sh "$ROOT/dist/layout.sh" "$OUT" --payload-only
@@ -536,11 +552,7 @@ fi
 
 rm -f "$OUT/.key"
 [ "$flavor" = gcc ] || clang_intrinsics "$OUT"
-if [ "$flavor" != clang ]; then
-  # -fopenmp reads libgomp.spec for its link flags: none, since the C library has the OpenMP
-  # runtime (LLVM's, which answers GCC's GOMP_ calls too), and libgomp.a is an empty stand-in
-  : >"$OUT/lib/gcc/libgomp.spec"
-fi
+[ "$flavor" = clang ] || gcc_openmp_spec
 python_library
 python3 -I "$ROOT/dist/readme.py" "$OUT/README.md" "$flavor" "$ROOT/sources.txt"
 cp "$MACOS_LOADER" "$OUT/bin/ape.macho"

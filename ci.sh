@@ -364,7 +364,7 @@ early_inputs() {
 early_groups() {
   local g
   case $1 in
-    part-base) for g in $EARLY; do case $g in early-userspace-*) ;; *) echo "$g" ;; esac; done ;;
+    part-base) for g in $EARLY; do case $g in early-libc-*|early-deps-*) echo "$g" ;; esac; done ;;
     part-gcc-*|part-llvm-*|part-userspace-*) echo "early-${1#part-}" ;;
   esac
 }
@@ -421,6 +421,7 @@ keys() {
   for g in $EARLY; do
     mkdir -p "$PLAN/$g"
     { echo "early-v1:$g"; key "$ROOT/package.sh" "$ROOT/dist/package-parts.py" "$ROOT/dist/layout.sh" \
+        "$ROOT/dist/integration.sh" \
         $(for i in $(early_inputs "$g"); do echo "$PLAN/$i/.key"; done); } |
       sha256sum | cut -d' ' -f1 >"$PLAN/$g/.key"
   done

@@ -51,7 +51,11 @@ def classify(member):
         return 'metadata'
     if (p.startswith(('lib/gcc/', 'libexec/gcc/', 'lib/bfd-plugins/'))
             or re.match(r'bin/(aarch64|x86_64)-linux-cosmo-', p)
-            or p == 'bin/cosmo-binutils'):
+            or p == 'bin/cosmo-binutils'
+            or re.fullmatch(r'(aarch64|x86_64)-linux-cosmo/lib/libgcov\.a', p)
+            or re.fullmatch(r'share/man/man1/(aarch64|x86_64)-linux-cosmo-[^/]+\.1', p)
+            or p in ('share/man/man7/fsf-funding.7', 'share/man/man7/gfdl.7',
+                     'share/man/man7/gpl.7')):
         return 'gcc'
     if p.startswith(('lib/clang/', 'lib/clang-runtimes/', 'share/clang/')) or p in (
             'bin/llvm', 'bin/clang-format-23', 'bin/git-clang-format') or p.startswith('bin/clang-format-'):
@@ -147,7 +151,8 @@ def adoption(reused, total):
 
 
 def xz_compress(src, dest, arch, dictionary):
-    filters = {'amd64': ['--x86'], 'arm64': ['--arm64'], 'fat': ['--x86', '--arm64']}[arch]
+    filters = {'amd64': ['--x86'], 'arm64': ['--arm64'], 'fat': ['--x86', '--arm64'],
+               'data': []}[arch]
     env = {k: v for k, v in os.environ.items() if k not in ('XZ_OPT', 'XZ_DEFAULTS')}
     start = time.perf_counter()
     with open(dest, 'wb') as out:
@@ -162,8 +167,7 @@ def xz_compress(src, dest, arch, dictionary):
 def early_groups(group):
     """The producer caches that can supply this final group, independent of package variants."""
     if group == 'part-base':
-        return [f'early-{k}-{a}' for k in ('libc', 'deps') for a in ARCHES[:2]] + [
-            f'early-{k}-{a}' for k in ('gcc', 'llvm') for a in ARCHES]
+        return [f'early-{k}-{a}' for k in ('libc', 'deps') for a in ARCHES[:2]]
     _, kind, arch = group.split('-')
     return [f'early-{kind}-{arch}'] if kind in ('gcc', 'llvm', 'userspace') else []
 
@@ -173,31 +177,41 @@ def early_bucket(member, kind):
     if not member.isfile():
         return None
     cls = classify(member)
-    if kind in ('libc', 'deps'):
-        if cls != 'base':
-            return None
-    elif cls != kind and not (cls == 'base' and kind in ('gcc', 'llvm')):
+    if cls != ('base' if kind in ('libc', 'deps') else kind):
         return None
     p = member.name.removeprefix('cosmocc/')
-    # Intrinsic headers are rewritten when clang is present. Keep the vendor trees separate.
+    # Compress the stable payload of each host producer together. The early job
+    # already has every record; splitting by size or directory only resets the
+    # dictionary and does not provide either parallelism or independent cache keys.
+    if cls in ('gcc', 'llvm', 'userspace'):
+        return cls, 'payload'
+    # The two libc producers overlap in include/. Keep that tree separate from
+    # the disjoint target libraries. Intrinsics are replaced in LLVM flavors.
     if p.startswith(('include/third_party/intel/clang/', 'include/third_party/aarch64/clang/')):
-        return cls, '/'.join(p.split('/')[:4])
+        return cls, 'intrinsics'
     if p.startswith(('x86_64-linux-cosmo/', 'aarch64-linux-cosmo/')):
         bucket = '/'.join(p.split('/')[:2])
-        # Protect the large libc modes from a change to an auxiliary stand-in or object.
-        if kind == 'libc' and bucket.endswith('/lib'):
-            bucket += '/core' if p.rsplit('/', 1)[-1] in ('libcosmo.a', 'libcxx.a') else '/aux'
+        # Both dependency include trees are nearly identical. Leave these small
+        # records to the existing shared-base residual job, which sees both targets
+        # and can compress them once in one dictionary without a new dependency.
+        if kind == 'deps' and bucket.endswith('/include'):
+            return None
         return cls, bucket
-    # Keep both GCC targets' frontends in one dictionary: they have many distant repeats.
-    if p.startswith('libexec/gcc/'):
-        return cls, 'libexec/gcc'
-    # Separate large executables from smaller files whose canonical alias names can change.
-    # Python's embedded standard library is assembled separately from the other programs.
-    if p == 'bin/python':
-        return cls, p
-    if p.startswith('bin/') and member.size >= 8 * 1024 * 1024:
-        return cls, 'bin/large'
     return cls, p.split('/')[0]
+
+
+def early_filter(cls, bucket, arch):
+    if cls != 'base':
+        return arch
+    # Target object code is independent of the host that built it. Do not run
+    # an unrelated ISA's BCJ filter over it. Headers are plain data.
+    if bucket == 'x86_64-linux-cosmo/lib':
+        return 'amd64'
+    if bucket == 'aarch64-linux-cosmo/lib':
+        return 'arm64'
+    if bucket in ('include', 'intrinsics'):
+        return 'data'
+    return 'fat'
 
 
 def early(archive, kind, arch, dest, dictionary):
@@ -229,8 +243,8 @@ def early(archive, kind, arch, dest, dictionary):
                     for b in chunks(src, offset, size):
                         out.write(b)
             name = f'{i:02d}.xz'
-            # Target libraries can contain either ISA regardless of the host that built them.
-            xz_s, check_s = xz_compress(part, dest / name, 'fat' if cls == 'base' else arch, dictionary)
+            filter_arch = early_filter(cls, bucket, arch)
+            xz_s, check_s = xz_compress(part, dest / name, filter_arch, dictionary)
             xz_seconds += xz_s
             check_seconds += check_s
             raw_bytes += part.stat().st_size
@@ -243,7 +257,7 @@ def early(archive, kind, arch, dest, dictionary):
                                  size=part.stat().st_size,
                                  records=[[n, h] for n, h, _, _ in entries]))
             print(f'early {kind}-{arch}/{name}: {bucket}: {part.stat().st_size} -> '
-                  f'{(dest / name).stat().st_size} bytes', flush=True)
+                  f'{(dest / name).stat().st_size} bytes (filter={filter_arch})', flush=True)
         (dest / 'manifest.json').write_text(json.dumps(manifest, sort_keys=True) + '\n')
     elapsed = time.perf_counter() - start
     metric(f'| **Total ({len(manifest)} blocks)** | {raw_bytes} | {compressed_bytes} '
@@ -332,6 +346,10 @@ def compress(group, source, dest, dictionary, early_root=None):
                     rejected[v, reason] += 1
                     print(f'{group}/{v}: skipped {producer}/{name} ({size} raw bytes, '
                           f'{reason}; {len(keys & available[v])}/{len(keys)} exact records)', flush=True)
+                    if reason == 'record mismatch':
+                        for path, _ in sorted(keys - available[v]):
+                            detail = 'changed record' if path in paths[v] else 'missing record'
+                            print(f'{group}/{v}:   {detail}: {path}', flush=True)
         matching = time.perf_counter() - phase
         metric(f'### Residual compression: {group}')
         metric('')
@@ -354,7 +372,11 @@ def compress(group, source, dest, dictionary, early_root=None):
         for key, (v, offset, size, members) in unique.items():
             members = tuple(m for m in members if key in remaining[m])
             if members:
-                subsets[members].append((key[0], v, offset, size))
+                # Preserve exact variant membership while letting the two dependency
+                # header trees share a dictionary and a data-only filter chain.
+                bucket = 'headers' if group == 'part-base' and re.match(
+                    r'cosmocc/(aarch64|x86_64)-linux-cosmo/include/', key[0]) else 'residual'
+                subsets[members, bucket].append((key[0], v, offset, size))
         partitioning = time.perf_counter() - phase
         xz_seconds = check_seconds = 0.0
         raw_bytes = compressed_bytes = 0
@@ -363,14 +385,14 @@ def compress(group, source, dest, dictionary, early_root=None):
         metric('| --- | --- | ---: | ---: | ---: | ---: |')
         # Common records first, then variant-specific records. Every original path occurs once
         # in its variant; directories are in the metadata class, before the other classes.
-        for i, members in enumerate(sorted(subsets, key=lambda x: (-len(x), x))):
+        for i, (members, bucket) in enumerate(sorted(subsets, key=lambda x: (-len(x[0]), x))):
             part = Path(tmp) / 'part'
             with part.open('wb') as out:
-                for _, v, offset, size in sorted(subsets[members]):
+                for _, v, offset, size in sorted(subsets[members, bucket]):
                     for b in chunks(raw[v], offset, size):
                         out.write(b)
             name = f'{i:02d}.xz'
-            xz_s, check_s = xz_compress(part, dest / name, arch, dictionary)
+            xz_s, check_s = xz_compress(part, dest / name, 'data' if bucket == 'headers' else arch, dictionary)
             xz_seconds += xz_s
             check_seconds += check_s
             raw_bytes += part.stat().st_size

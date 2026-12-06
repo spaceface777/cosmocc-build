@@ -206,8 +206,19 @@ jobs depend only on their host's corresponding producers and the libc APE linker
 for their two slices, not for unrelated compilers. The 13 early caches are keyed by just
 those inputs and the packaging code, so unchanged components survive other tools' changes.
 `package.sh --early` uses the ordinary package's APE linking and Python zip preparation,
-but only canonicalizes regular executable duplicates within the partial tree. No complete
-alias manifest or flavor-specific driver build is attempted until final integration.
+but only canonicalizes regular executable duplicates within the partial tree. Early userspace
+excludes the upstream compiler/archiver wrappers and generic aliases using the same names
+as final integration; GCC creates its empty libgomp.spec in both paths. No complete alias
+manifest or flavor-specific driver build is attempted until final integration.
+
+Each host's userspace, GCC (including libgcov and its man pages) and LLVM payload is one solid
+XZ block. These records are already available together and are cached as a producer, so extra
+size- or directory-based blocks only lose compression history. Keep each libc's target
+libraries and auxiliary objects together, separate from common headers and flavor-dependent
+intrinsics. Use the target's BCJ filter for target libraries and no BCJ for header-only blocks.
+Defer the small dependency header trees to the shared-base residual job so both targets' nearly
+identical headers can share a dictionary; the large dependency libraries still compress early.
+The base job needs only libc and deps candidates, not GCC or LLVM candidates.
 
 CI still prepares and smoke-tests the nine complete trees (full, GCC and Clang, each for
 amd64, arm64 and fat). Clang-only preparation does not wait for GCC. The fat trees are built
@@ -224,8 +235,9 @@ variant subset. The early and residual GitHub job summaries (also in the logs, p
 and separate elapsed times for XZ compression and `xz -t`. Residual totals count each shared
 block once, not once per package. Empty variants report n/a; zero late blocks means no XZ
 compression at all. Skipped candidates are logged with their sizes and exact-record counts,
-distinguishing record mismatches from harmless overlaps. Zstd unpack, record hashing,
-matching, and total Python-stage timings help distinguish compression from handoff overhead.
+distinguishing record mismatches from harmless overlaps and listing missing/changed paths.
+Zstd unpack, record hashing, matching, and total Python-stage timings help distinguish
+compression from handoff overhead.
 These timings are diagnostic only and never enter a cache manifest or release asset. Use
 workflow step/job times for runner startup, artifact transfer and end-to-end critical paths;
 cache-hit jobs are skipped and have no fresh timing report. This preserves the original tested trees without forcing their integration to wait for early
