@@ -151,7 +151,7 @@ diff --git a/ld/ldmain.c b/ld/ldmain.c
    link_info.disable_target_specific_optimizations = -1;
  
    command_line.warn_mismatch = true;
-@@ -1393,6 +1395,155 @@ add_keepsyms_file (const char *filename)
+@@ -1393,6 +1395,158 @@ add_keepsyms_file (const char *filename)
  
  /* Callbacks from the BFD linker routines.  */
  
@@ -207,10 +207,13 @@ diff --git a/ld/ldmain.c b/ld/ldmain.c
 +          continue;
 +        }
 +      if (h->sh_type == SHT_PROGBITS && h->sh_size == 0
-+          && ((strcmp (name, ".text") == 0
-+               && h->sh_flags == (SHF_ALLOC | SHF_EXECINSTR))
-+              || (strcmp (name, ".note.GNU-stack") == 0
-+                  && h->sh_flags == 0)))
++          && strcmp (name, ".text") == 0
++          && h->sh_flags == (SHF_ALLOC | SHF_EXECINSTR))
++        continue;
++      /* Newer binutils use SHT_NOTE for the empty stack marker.  */
++      if ((h->sh_type == SHT_PROGBITS || h->sh_type == SHT_NOTE)
++          && h->sh_size == 0 && h->sh_flags == 0
++          && strcmp (name, ".note.GNU-stack") == 0)
 +        continue;
 +      if ((h->sh_flags & SHF_ALLOC) == 0
 +          || (h->sh_flags & ~(bfd_vma) (SHF_ALLOC | SHF_WRITE)) != 0)
@@ -307,7 +310,7 @@ diff --git a/ld/ldmain.c b/ld/ldmain.c
  /* This is called when BFD has decided to include an archive member in
     a link.  */
  
-@@ -1412,6 +1563,7 @@ add_archive_element (struct bfd_link_info *info,
+@@ -1412,6 +1566,7 @@ add_archive_element (struct bfd_link_info *info,
    input->filename = bfd_get_filename (abfd);
    input->local_sym_name = bfd_get_filename (abfd);
    input->the_bfd = abfd;

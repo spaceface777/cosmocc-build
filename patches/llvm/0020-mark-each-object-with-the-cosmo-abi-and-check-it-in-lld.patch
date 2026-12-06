@@ -111,7 +111,7 @@ diff --git a/lld/ELF/InputFiles.cpp b/lld/ELF/InputFiles.cpp
  #include "llvm/LTO/LTO.h"
  #include "llvm/Object/IRObjectFile.h"
  #include "llvm/Support/AArch64AttributeParser.h"
-@@ -568,6 +571,116 @@ handleAArch64BAAndGnuProperties(ObjFile<ELFT> *file, Ctx &ctx,
+@@ -568,6 +571,119 @@ handleAArch64BAAndGnuProperties(ObjFile<ELFT> *file, Ctx &ctx,
    }
  }
  
@@ -210,8 +210,11 @@ diff --git a/lld/ELF/InputFiles.cpp b/lld/ELF/InputFiles.cpp
 +      continue;
 +    }
 +    if (sec.sh_type == SHT_PROGBITS && sec.sh_size == 0 &&
-+        ((*name == ".text" && sec.sh_flags == (SHF_ALLOC | SHF_EXECINSTR)) ||
-+         (*name == ".note.GNU-stack" && sec.sh_flags == 0)))
++        *name == ".text" && sec.sh_flags == (SHF_ALLOC | SHF_EXECINSTR))
++      continue;
++    // Newer binutils use SHT_NOTE for the empty stack marker.
++    if ((sec.sh_type == SHT_PROGBITS || sec.sh_type == SHT_NOTE) &&
++        sec.sh_size == 0 && sec.sh_flags == 0 && *name == ".note.GNU-stack")
 +      continue;
 +    if (!(sec.sh_flags & SHF_ALLOC) ||
 +        (sec.sh_flags & ~uint64_t(SHF_ALLOC | SHF_WRITE)))
@@ -228,7 +231,7 @@ diff --git a/lld/ELF/InputFiles.cpp b/lld/ELF/InputFiles.cpp
  template <class ELFT> void ObjFile<ELFT>::parse(bool ignoreComdats) {
    object::ELFFile<ELFT> obj = this->getObj();
    // Read a section table. justSymbols is usually false.
-@@ -581,6 +694,13 @@ template <class ELFT> void ObjFile<ELFT>::parse(bool ignoreComdats) {
+@@ -581,6 +697,13 @@ template <class ELFT> void ObjFile<ELFT>::parse(bool ignoreComdats) {
    // done in parallel.
    ArrayRef<Elf_Shdr> objSections = getELFShdrs<ELFT>();
    StringRef shstrtab = CHECK2(obj.getSectionStringTable(objSections), this);
@@ -242,7 +245,7 @@ diff --git a/lld/ELF/InputFiles.cpp b/lld/ELF/InputFiles.cpp
    uint64_t size = objSections.size();
    sections.resize(size);
    for (size_t i = 0; i != size; ++i) {
-@@ -1892,6 +2012,24 @@ static void createBitcodeSymbol(Ctx &ctx, Symbol *&sym,
+@@ -1892,6 +2015,24 @@ static void createBitcodeSymbol(Ctx &ctx, Symbol *&sym,
  }
  
  void BitcodeFile::parse() {

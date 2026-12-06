@@ -160,8 +160,35 @@ EOF
   refused 'data-bad.o: not an object of the Cosmopolitan ABI' \
     "$cc" -nostdlib -r -o "$o/bad.o" "$o/data-bad.o"
   "$oc" --remove-section .note.cosmo.abi "$o/data.o" "$o/data-none.o"
-  "$cc" -nostdlib -r -o "$o/data-none-r.o" "$o/data-none.o"
+  if ! "$cc" -nostdlib -r -o "$o/data-none-r.o" "$o/data-none.o"; then
+    # The failure log otherwise loses the input when the EXIT trap runs.
+    "$bin/$a-unknown-cosmo-readelf" -W -S -s "$o/data-none.o" >&3 || :
+    exit 1
+  fi
   ok "$comp $a: explicit wrong or malformed notes on data are refused"
+
+  # Newer GNU binutils (including 2.47) can use SHT_NOTE for .note.GNU-stack, while
+  # older gas and LLVM commonly use SHT_PROGBITS. Both empty, unflagged
+  # forms are ABI-neutral. Do not exempt executable or nonempty markers.
+  for stack in progbits note; do
+    sed "/^\.section \.note.GNU-stack,/s/%progbits$/%$stack/" "$o/data.s" >"$o/stack-$stack.s"
+    "$cc" -c -o "$o/stack-$stack.o" "$o/stack-$stack.s"
+    "$oc" --remove-section .note.cosmo.abi "$o/stack-$stack.o" "$o/stack-$stack-none.o"
+    "$cc" -nostdlib -r -Wl,-z,noexecstack -o "$o/stack-$stack-r.o" "$o/stack-$stack-none.o"
+    "$cc" -o "$o/stack-$stack.elf" "$o/main.o" "$o/f.o" "$o/stack-$stack-r.o"
+    sed 's/\.note.GNU-stack,""/\.note.GNU-stack,"x"/' "$o/stack-$stack.s" >"$o/stack-$stack-exec.s"
+    "$cc" -c -o "$o/stack-$stack-exec.o" "$o/stack-$stack-exec.s"
+    "$oc" --remove-section .note.cosmo.abi "$o/stack-$stack-exec.o" "$o/stack-$stack-exec-none.o"
+    refused "stack-$stack-exec-none.o: not an object of the Cosmopolitan ABI $want" \
+      "$cc" -nostdlib -r -o "$o/bad.o" "$o/stack-$stack-exec-none.o"
+    # A complete, nonempty ELF note also works as arbitrary PROGBITS.
+    { cat "$o/stack-$stack.s"; printf '.balign 4\n.long 5,4,0x1234\n.asciz "Test"\n.balign 4\n.long 0\n'; } >"$o/stack-$stack-full.s"
+    "$cc" -c -o "$o/stack-$stack-full.o" "$o/stack-$stack-full.s"
+    "$oc" --remove-section .note.cosmo.abi "$o/stack-$stack-full.o" "$o/stack-$stack-full-none.o"
+    refused "stack-$stack-full-none.o: not an object of the Cosmopolitan ABI $want" \
+      "$cc" -nostdlib -r -o "$o/bad.o" "$o/stack-$stack-full-none.o"
+  done
+  ok "$comp $a: both unmarked stack marker types link, executable or nonempty markers are refused"
 
   # Absence of code is not enough: TLS, relocations and typed data may
   # depend on the ABI. These inputs deliberately have no executable bytes.
