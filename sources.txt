@@ -7,8 +7,8 @@
 # every tool job's toolchain has (its version is the release that ci.sh prune always keeps; both
 # lines name the same release). Its make and build helpers (zipobj, ...) start the libc's build
 # (libc.sh). Bump the seed when LLVM or its bootstrap libc needs to change.
-seed-x86_64  https://github.com/spaceface777/cosmocc-build/releases/download/2026.12.04-56/cosmocc-amd64.tar.xz a0d3fb70eb4fa5e1593a328e11421c0a944e0c3c6f3847e9880a4f5fc6e2922b
-seed-aarch64 https://github.com/spaceface777/cosmocc-build/releases/download/2026.12.04-56/cosmocc-arm64.tar.xz a4885f2b61a915265a7e75d8b411bece92da3ef45378ca3a852699c951d2c7e5
+seed-x86_64  https://github.com/spaceface777/cosmocc-build/releases/download/2026.12.06-96/cosmocc-amd64.tar.xz 2cc6db301687d1d9e8b7a37cae414a7c00d64e273c13db85f84e4f43b2bf7c5b
+seed-aarch64 https://github.com/spaceface777/cosmocc-build/releases/download/2026.12.06-96/cosmocc-arm64.tar.xz 832e389e14f8c581e2cdcfe9da6bcd769cef68c45b380f5a5fb5ad313f29ce15
 
 # Native ccache for the bootstrap jobs (not a shipped program). Trixie's 4.11.2 predates
 # #embed detection in direct/depend mode, which LLVM's TokenKinds.def needs. Keep in step
