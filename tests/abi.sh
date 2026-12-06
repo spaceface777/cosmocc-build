@@ -39,6 +39,11 @@ notes() {
   [ -f "$t/note" ] || { echo 0; return; }
   echo $(( $(wc -c <"$t/note") / 24 ))
 }
+# unmark_data <input> <output>: isolate the data/section checks from the
+# GNU property notes gas may generate even for assembly without instructions.
+unmark_data() {
+  "$oc" --remove-section .note.cosmo.abi --remove-section .note.gnu.property "$1" "$2"
+}
 # refused <message> <cc args...>: the link fails, and says <message>
 refused() {
   local m
@@ -159,7 +164,14 @@ EOF
   "$oc" --update-section .note.cosmo.abi="$o/note-bad" "$o/data.o" "$o/data-bad.o"
   refused 'data-bad.o: not an object of the Cosmopolitan ABI' \
     "$cc" -nostdlib -r -o "$o/bad.o" "$o/data-bad.o"
-  "$oc" --remove-section .note.cosmo.abi "$o/data.o" "$o/data-none.o"
+  # A GNU property note is target metadata, not plain data. If gas emitted
+  # one, verify it is not itself exempt from the ABI check.
+  "$oc" --remove-section .note.cosmo.abi "$o/data.o" "$o/data-property.o"
+  if "$bin/$a-unknown-cosmo-readelf" -W -S "$o/data-property.o" | grep -q ' \.note\.gnu\.property '; then
+    refused 'data-property.o: not an object of the Cosmopolitan ABI' \
+      "$cc" -nostdlib -r -o "$o/bad.o" "$o/data-property.o"
+  fi
+  unmark_data "$o/data.o" "$o/data-none.o"
   if ! "$cc" -nostdlib -r -o "$o/data-none-r.o" "$o/data-none.o"; then
     # The failure log otherwise loses the input when the EXIT trap runs.
     "$bin/$a-unknown-cosmo-readelf" -W -S -s "$o/data-none.o" >&3 || :
@@ -173,18 +185,18 @@ EOF
   for stack in progbits note; do
     sed "/^\.section \.note.GNU-stack,/s/%progbits$/%$stack/" "$o/data.s" >"$o/stack-$stack.s"
     "$cc" -c -o "$o/stack-$stack.o" "$o/stack-$stack.s"
-    "$oc" --remove-section .note.cosmo.abi "$o/stack-$stack.o" "$o/stack-$stack-none.o"
+    unmark_data "$o/stack-$stack.o" "$o/stack-$stack-none.o"
     "$cc" -nostdlib -r -Wl,-z,noexecstack -o "$o/stack-$stack-r.o" "$o/stack-$stack-none.o"
     "$cc" -o "$o/stack-$stack.elf" "$o/main.o" "$o/f.o" "$o/stack-$stack-r.o"
     sed 's/\.note.GNU-stack,""/\.note.GNU-stack,"x"/' "$o/stack-$stack.s" >"$o/stack-$stack-exec.s"
     "$cc" -c -o "$o/stack-$stack-exec.o" "$o/stack-$stack-exec.s"
-    "$oc" --remove-section .note.cosmo.abi "$o/stack-$stack-exec.o" "$o/stack-$stack-exec-none.o"
+    unmark_data "$o/stack-$stack-exec.o" "$o/stack-$stack-exec-none.o"
     refused "stack-$stack-exec-none.o: not an object of the Cosmopolitan ABI $want" \
       "$cc" -nostdlib -r -o "$o/bad.o" "$o/stack-$stack-exec-none.o"
     # A complete, nonempty ELF note also works as arbitrary PROGBITS.
     { cat "$o/stack-$stack.s"; printf '.balign 4\n.long 5,4,0x1234\n.asciz "Test"\n.balign 4\n.long 0\n'; } >"$o/stack-$stack-full.s"
     "$cc" -c -o "$o/stack-$stack-full.o" "$o/stack-$stack-full.s"
-    "$oc" --remove-section .note.cosmo.abi "$o/stack-$stack-full.o" "$o/stack-$stack-full-none.o"
+    unmark_data "$o/stack-$stack-full.o" "$o/stack-$stack-full-none.o"
     refused "stack-$stack-full-none.o: not an object of the Cosmopolitan ABI $want" \
       "$cc" -nostdlib -r -o "$o/bad.o" "$o/stack-$stack-full-none.o"
   done
@@ -199,7 +211,7 @@ EOF
       typed) printf '.data\n.globl typed_data\n.type typed_data,%%object\ntyped_data:\n.quad 1\n.size typed_data,8\n' ;;
     esac >"$o/$kind.s"
     "$cc" -c -o "$o/$kind.o" "$o/$kind.s"
-    "$oc" --remove-section .note.cosmo.abi "$o/$kind.o" "$o/$kind-none.o"
+    unmark_data "$o/$kind.o" "$o/$kind-none.o"
     refused "$kind-none.o: not an object of the Cosmopolitan ABI $want" \
       "$cc" -nostdlib -r -o "$o/bad.o" "$o/$kind-none.o"
   done
