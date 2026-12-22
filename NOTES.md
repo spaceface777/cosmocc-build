@@ -17,7 +17,7 @@ and the tag, and put the commit's archive URL and SHA-256 in `sources.txt`. The 
 pinned commit downloadable after the branch is rebased. The same rules apply to its commits
 as to patches: one logical change each, in dependency order, and corrections folded into
 the commit they repair (with a rebase). [tests/cosmopolitan](tests/cosmopolitan/README.md)
-numbers the commits from `0001` and lists the check for each.
+gives each commit a number that it keeps, and lists the check for each.
 
 Keep one logical change per patch. Fold follow-up corrections into the patch they repair.
 Keep unrelated fixes separate even when they touch the same file. Preserve the series order
