@@ -33,8 +33,11 @@ compilers = {
     'gcc': f'GCC {version("gcc")}',
     'clang': f'Clang {version("llvm")}',
 }[flavor]
-edit('This toolchain bundles GCC 14.1.0, Clang 19, Cosmopolitan Libc, LLVM',
-     f'This toolchain bundles {compilers}, Cosmopolitan Libc, LLVM')
+# upstream's compilers, whatever their versions: the fork's README follows upstream's
+theirs = re.search(r'This toolchain bundles GCC [0-9.]+, Clang [0-9.]+, Cosmopolitan Libc, LLVM', text)
+if not theirs:
+    sys.exit(f'readme.py: {readme} no longer has the list of bundled compilers')
+edit(theirs.group(), f'This toolchain bundles {compilers}, Cosmopolitan Libc, LLVM')
 generic = {
     'full': '`cc`, `c++`, `gcc`, `g++`, `clang` or `clang++`',
     'gcc': '`cc`, `c++`, `gcc` or `g++`',
@@ -117,7 +120,7 @@ with `-lNAME` (zlib, OpenSSL, libcurl, ...) embed no notices: their
 licenses, in `share/licenses/`, ask you to distribute their notices with
 your programs.
 """)
-section('Contact', 'Justine Tunney', f"""\
+section('Contact', 'jtunney@gmail.com', f"""\
 Report problems with this bundle at <{repo}/issues>.
 Cosmopolitan Libc is developed at <https://github.com/jart/cosmopolitan>.
 """)
