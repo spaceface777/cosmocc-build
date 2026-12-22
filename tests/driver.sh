@@ -375,16 +375,14 @@ EOF
     ok "$comp $a: a failed ThinLTO codegen leaves nothing in the cache"
   fi
 
-  # case labels that are constants only at run time (gcc 0001; not yet Clang)
-  if [ "$comp" = gcc ]; then
-    for opt in -O0 -O2; do
-      "$cxx" $opt -o "$o/casesxx$opt $a.com" "$d/cases.cc"
-      check "$o/casesxx$opt $a.com" "$a"
-      "$cc" $opt -std=c2y -o "$o/cases$opt $a.com" "$d/cases.c"
-      check "$o/cases$opt $a.com" "$a"
-    done
-    ok "$comp $a: run-time constants as case labels, around a switch, in C++, with labeled breaks"
-  fi
+  # case labels that are constants only at run time (gcc 0001, llvm 0002)
+  for opt in -O0 -O2; do
+    "$cxx" $opt -o "$o/casesxx$opt $a.com" "$d/cases.cc"
+    check "$o/casesxx$opt $a.com" "$a"
+    "$cc" $opt -std=c2y -o "$o/cases$opt $a.com" "$d/cases.c"
+    check "$o/cases$opt $a.com" "$a"
+  done
+  ok "$comp $a: run-time constants as case labels, around a switch, in C++, with labeled breaks"
 
   # section names with a space (from __FILE__, as Zephyr builds them) and other characters
   # that need quoting when LLVM emits assembly or uses its integrated assembler.

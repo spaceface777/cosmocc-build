@@ -6,6 +6,21 @@ refer to Cosmopolitan run-time constants. Mark referenced declarations used.
 Put the generated C initializers before libc initialization and preserve C++
 constructor priorities.
 
+Changes to the original (jart's port to LLVM 23.1.7 has only one of them, break NAME out of a loop):
+- Leave a switch within the rewritten one alone. Its cases were taken for the outer switch's, and its
+  breaks left both, silently.
+- Handle C2y's break NAME, once the label has its statement: out of the rewritten switch (which
+  crashed) or a loop around it (which only left the switch).
+- Accept the constants as case labels in C++11 and later, in templates too, but only const integers
+  declared without a value; anything else is still an error. Keep a switch's init statement and
+  condition variable, and the breaks of a range-based for.
+- Take the const off a local static array's elements too, when its initializer moves to run time. In
+  read-only memory, the array read as zeros when optimizing, and filling it in crashed at -O0.
+- Transform only the statements that hold the switch's labels or breaks, so that the others aren't
+  diagnosed twice.
+
+Test: tests/llvm/target.sh, tests/driver.sh (run-time constants as case labels).
+
 diff --git a/clang/include/clang/AST/Stmt.h b/clang/include/clang/AST/Stmt.h
 index f07ba9205..b62eaab8f 100644
 --- a/clang/include/clang/AST/Stmt.h
@@ -75,7 +90,7 @@ index a7b94639e..1e3182a8a 100644
    Visibility<[ClangOption, FlangOption]>,
    HelpText<"Omit the frame pointer from functions that don't need it. "
 diff --git a/clang/include/clang/Sema/Sema.h b/clang/include/clang/Sema/Sema.h
-index 11550340a..293aa11b3 100644
+index 11550340a..34fa4e66b 100644
 --- a/clang/include/clang/Sema/Sema.h
 +++ b/clang/include/clang/Sema/Sema.h
 @@ -909,6 +909,7 @@ class Sema final : public SemaBase {
@@ -86,15 +101,17 @@ index 11550340a..293aa11b3 100644
  
    /// \name Semantic Analysis
    /// Implementations are in Sema.cpp
-@@ -11071,6 +11072,7 @@ public:
+@@ -11071,6 +11072,9 @@ public:
  
    StmtResult ActOnDeclStmt(DeclGroupPtrTy Decl, SourceLocation StartLoc,
                             SourceLocation EndLoc);
++  void RetargetNamedBreaks(LabelStmt *LS);
++  bool IsPortCosmoConstant(const Expr *E);
 +  StmtResult RewriteStaticDeclStmt(Stmt *S);
    void ActOnForEachDeclStmt(DeclGroupPtrTy Decl);
  
    /// DiagnoseUnusedExprResult - If the statement passed in is an expression
-@@ -11127,6 +11129,8 @@ public:
+@@ -11127,6 +11131,8 @@ public:
                                      SourceLocation RParenLoc);
    StmtResult ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
                                     Stmt *Body);
@@ -210,10 +227,10 @@ index 6a25a799a..66e643ad8 100644
    }
 diff --git a/clang/lib/Sema/SemaPortCosmo.cpp b/clang/lib/Sema/SemaPortCosmo.cpp
 new file mode 100644
-index 000000000..2428b694d
+index 000000000..25858eb96
 --- /dev/null
 +++ b/clang/lib/Sema/SemaPortCosmo.cpp
-@@ -0,0 +1,490 @@
+@@ -0,0 +1,573 @@
 +//===--- SemaPortCosmo.cpp - AST Rewriting for -fportcosmo
 +//------------------===//
 +//
@@ -272,25 +289,46 @@ index 000000000..2428b694d
 +  using CmpExpr2Label = std::pair<Expr *, Stmt *>;
 +  SmallVector<CmpExpr2Label> c2ls;
 +  VarDecl *swCondVarDecl;
-+  ExprResult swCondVarRHS;
 +  LabelStmt *swDefaultLabel;
 +  LabelStmt *swEndLabel;
 +
-+  unsigned int switchDepth;
-+  unsigned int forDepth;
-+  unsigned int whileDepth;
-+  unsigned int doWhileDepth;
++  // The loops around the current statement, within the switch: a break in
++  // one leaves that loop.
++  unsigned int loopDepth;
 +
 +  PortCosmoSwitchToIf(Sema &SemaRef) : TreeTransform(SemaRef) {
 +    swCondVarDecl = nullptr;
 +    swEndLabel = nullptr;
 +    swDefaultLabel = nullptr;
-+    switchDepth = 0;
-+    forDepth = 0;
-+    whileDepth = 0;
-+    doWhileDepth = 0;
++    loopDepth = 0;
 +  }
-+  bool AlwaysRebuild() { return true; }
++  bool AlwaysRebuild() { return false; }
++
++  // Whether S holds one of the switch's own labels, breaks or fallthroughs:
++  // anything else stays as it is, so that it isn't diagnosed twice.
++  static bool needsRewrite(const Stmt *S, bool InLoop) {
++    if (!S || isa<SwitchStmt, DeclStmt, LambdaExpr, BlockExpr>(S))
++      return false;
++    if (isa<SwitchCase>(S))
++      return true;
++    if (auto *BS = dyn_cast<BreakStmt>(S))
++      return !InLoop && !BS->hasLabelTarget();
++    if (auto *AS = dyn_cast<AttributedStmt>(S))
++      if (hasSpecificAttr<FallThroughAttr>(AS->getAttrs()))
++        return true;
++    InLoop |= isa<ForStmt, WhileStmt, DoStmt, CXXForRangeStmt>(S);
++    for (const Stmt *Child : S->children())
++      if (needsRewrite(Child, InLoop))
++        return true;
++    return false;
++  }
++
++  StmtResult TransformStmt(Stmt *S,
++                           StmtDiscardKind SDK = StmtDiscardKind::Discarded) {
++    if (!needsRewrite(S, loopDepth))
++      return S;
++    return TreeTransform<PortCosmoSwitchToIf>::TransformStmt(S, SDK);
++  }
 +  bool ReplacingOriginal() { return false; }
 +
 +  LabelStmt *createCaseLabel(CaseStmt *S, StmtResult SubStmt) const {
@@ -348,54 +386,46 @@ index 000000000..2428b694d
 +
 +  /// Transforms
 +  StmtResult TransformForStmt(ForStmt *S) {
-+    forDepth += 1;
++    loopDepth += 1;
 +    StmtResult R = TreeTransform<PortCosmoSwitchToIf>::TransformForStmt(S);
-+    forDepth -= 1;
++    loopDepth -= 1;
++    return R;
++  }
++
++  StmtResult TransformCXXForRangeStmt(CXXForRangeStmt *S) {
++    loopDepth += 1;
++    StmtResult R =
++        TreeTransform<PortCosmoSwitchToIf>::TransformCXXForRangeStmt(S);
++    loopDepth -= 1;
 +    return R;
 +  }
 +
 +  StmtResult TransformWhileStmt(WhileStmt *S) {
-+    whileDepth += 1;
++    loopDepth += 1;
 +    StmtResult R = TreeTransform<PortCosmoSwitchToIf>::TransformWhileStmt(S);
-+    whileDepth -= 1;
++    loopDepth -= 1;
 +    return R;
 +  }
 +
 +  StmtResult TransformDoStmt(DoStmt *S) {
-+    doWhileDepth += 1;
++    loopDepth += 1;
 +    StmtResult R = TreeTransform<PortCosmoSwitchToIf>::TransformDoStmt(S);
-+    doWhileDepth -= 1;
++    loopDepth -= 1;
 +    return R;
 +  }
 +
-+  StmtResult TransformSwitchStmt(SwitchStmt *S) {
-+    if (switchDepth != 0 || !S->nonConstCaseExists()) {
-+      return TreeTransform<PortCosmoSwitchToIf>::TransformSwitchStmt(S);
-+    }
-+    switchDepth += 1;
++  // A switch within the one being rewritten keeps its cases and breaks. (If it
++  // had a non-constant case itself, it is a compound statement by now.)
++  StmtResult TransformSwitchStmt(SwitchStmt *S) { return S; }
 +
-+    StmtResult Init = getDerived().TransformStmt(S->getInit());
-+    if (Init.isInvalid())
++  StmtResult RewriteSwitchStmt(SwitchStmt *S) {
++    // The condition is converted and promoted already.
++    if (!S->getCond())
 +      return StmtError();
-+
-+    Sema::ConditionResult Cond =
-+        TransformCondition(S->getSwitchLoc(), S->getConditionVariable(),
-+                           S->getCond(), Sema::ConditionKind::Switch);
-+    if (Cond.isInvalid())
-+      return StmtError();
-+
-+    // Cond is valid, so second has to exist
-+    assert(Cond.get().second != nullptr);
-+    swCondVarRHS = Cond.get().second;
-+    QualType CondType = swCondVarRHS.get()->getType();
-+
-+    if (Cond.get().first) {
-+      swCondVarDecl = Cond.get().first;
-+    } else {
-+      swCondVarDecl = createTempCondVarDecl(S, CondType);
-+      swCondVarDecl->setImplicit();
-+      swCondVarDecl->setInit(Cond.get().second);
-+    }
++    QualType CondType = S->getCond()->getType().getUnqualifiedType();
++    swCondVarDecl = createTempCondVarDecl(S, CondType);
++    swCondVarDecl->setImplicit();
++    swCondVarDecl->setInit(S->getCond());
 +
 +    swEndLabel = createEndLabel(S);
 +
@@ -404,6 +434,11 @@ index 000000000..2428b694d
 +      return StmtError();
 +
 +    std::vector<Stmt *> rparts;
++    // switch (init; condition) and switch (type variable = condition)
++    if (S->getInit())
++      rparts.push_back(S->getInit());
++    if (S->getConditionVariable())
++      rparts.push_back(S->getConditionVariableDeclStmt());
 +    DeclGroupRef DGRef(swCondVarDecl);
 +    DeclStmt *cvarinit = new (SemaRef.getASTContext())
 +        DeclStmt(DGRef, S->getBeginLoc(), S->getBeginLoc());
@@ -491,7 +526,9 @@ index 000000000..2428b694d
 +  }
 +
 +  StmtResult TransformBreakStmt(BreakStmt *S) {
-+    if (forDepth || whileDepth || doWhileDepth) {
++    // C2y's break NAME waits for the statement of that label: if that's this
++    // switch, RetargetNamedBreaks() handles it, and else it needs no change.
++    if (S->hasLabelTarget() || loopDepth) {
 +      return S;
 +    }
 +    return RebuildGotoStmt(S->getBeginLoc(), S->getEndLoc(),
@@ -534,7 +571,7 @@ index 000000000..2428b694d
 +                                       bool CaseListIsIncomplete) {
 +  SwitchStmt *SS = cast<SwitchStmt>(Switch);
 +  PortCosmoSwitchToIf mod(*this);
-+  StmtResult ifswitch = mod.TransformSwitchStmt(SS);
++  StmtResult ifswitch = mod.RewriteSwitchStmt(SS);
 +  if (ifswitch.isInvalid()) {
 +    return StmtError();
 +  }
@@ -543,6 +580,64 @@ index 000000000..2428b694d
 +    ifswitch.get()->dump();
 +  });
 +  return ifswitch;
++}
++
++static void retargetNamedBreaks(ASTContext &Context, Stmt *S, LabelDecl *From,
++                                LabelDecl *To) {
++  if (isa<DeclStmt>(S))
++    return;
++  for (Stmt *&Child : S->children()) {
++    if (!Child)
++      continue;
++    if (auto *BS = dyn_cast<BreakStmt>(Child)) {
++      if (BS->getLabelDecl() == From)
++        Child = new (Context) GotoStmt(To, BS->getKwLoc(), BS->getLabelLoc());
++    } else {
++      retargetNamedBreaks(Context, Child, From, To);
++    }
++  }
++}
++
++/// Makes C2y's "break Label" leave a switch that RewriteSwitchToIfStmt()
++/// rewrote. Which switch or loop a label names is only known here, once the
++/// label has its statement.
++void Sema::RetargetNamedBreaks(LabelStmt *LS) {
++  auto *CS = dyn_cast<CompoundStmt>(LS->getInnermostLabeledStmt());
++  if (!CS || CS->body_empty())
++    return;
++  auto *End = dyn_cast<LabelStmt>(CS->body_back());
++  if (!End || !StringRef(End->getName()).starts_with("__portcosmo_ifsw_end_"))
++    return;
++  retargetNamedBreaks(Context, CS, LS->getDecl(), End->getDecl());
++}
++
++/// Whether E, a case label in C++, is constant but for Cosmopolitan's run-time
++/// constants: const integers that are declared without a value.
++bool Sema::IsPortCosmoConstant(const Expr *E) {
++  bool Found = false;
++  auto Check = [&](auto &Self, const Stmt *S) -> bool {
++    if (!S)
++      return true;
++    if (isa<CallExpr>(S))
++      return false;
++    if (auto *DRE = dyn_cast<DeclRefExpr>(S)) {
++      if (auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
++        if (VD->getType().isConstQualified() && !VD->getType().isVolatileQualified() &&
++            VD->getType()->isIntegerType() && VD->hasExternalStorage() &&
++            !VD->getAnyInitializer()) {
++          Found = true;
++          return true;
++        }
++        return VD->isUsableInConstantExpressions(Context);
++      }
++      return isa<EnumConstantDecl>(DRE->getDecl());
++    }
++    for (const Stmt *Child : S->children())
++      if (!Self(Self, Child))
++        return false;
++    return true;
++  };
++  return Check(Check, E) && Found;
 +}
 +
 +static StmtResult createInitStructMemcpy(VarDecl *dst, VarDecl *src,
@@ -690,7 +785,12 @@ index 000000000..2428b694d
 +                                            vd->getBeginLoc()));
 +      addDecl(vflag);
 +      // remove the initializer from original decl (and const if any)
-+      varType.removeLocalConst();
++      // an array's const is its elements': left there, it would put the array
++      // in read-only memory
++      Qualifiers quals;
++      varType = Context.getUnqualifiedArrayType(varType, quals);
++      quals.removeConst();
++      varType = Context.getQualifiedType(varType, quals);
 +      vd->setType(varType);
 +      vd->setInit(nullptr);
 +      // if (flag != 1) { flag = 1; memcpy(&dst, &src, sizeof(src)); }
@@ -705,7 +805,7 @@ index 000000000..2428b694d
 +  return ActOnCompoundStmt(DS->getBeginLoc(), DS->getEndLoc(), rparts, false);
 +}
 diff --git a/clang/lib/Sema/SemaStmt.cpp b/clang/lib/Sema/SemaStmt.cpp
-index 4d12b6c72..c150b4c63 100644
+index 4d12b6c72..f4f4bfce3 100644
 --- a/clang/lib/Sema/SemaStmt.cpp
 +++ b/clang/lib/Sema/SemaStmt.cpp
 @@ -80,7 +80,32 @@ StmtResult Sema::ActOnDeclStmt(DeclGroupPtrTy dg, SourceLocation StartLoc,
@@ -742,7 +842,7 @@ index 4d12b6c72..c150b4c63 100644
  }
  
  void Sema::ActOnForEachDeclStmt(DeclGroupPtrTy dg) {
-@@ -501,6 +526,17 @@ Sema::ActOnCaseExpr(SourceLocation CaseLoc, ExprResult Val) {
+@@ -501,11 +526,34 @@ Sema::ActOnCaseExpr(SourceLocation CaseLoc, ExprResult Val) {
    if (!CondExpr)
      return ExprError();
    QualType CondType = CondExpr->getType();
@@ -760,7 +860,24 @@ index 4d12b6c72..c150b4c63 100644
  
    auto CheckAndFinish = [&](Expr *E) {
      if (CondType->isDependentType() || E->isTypeDependent())
-@@ -515,8 +551,17 @@ Sema::ActOnCaseExpr(SourceLocation CaseLoc, ExprResult Val) {
+       return ExprResult(E);
+ 
++    if (getLangOpts().CPlusPlus11 && getLangOpts().PortCosmo &&
++        !E->isValueDependent() && IsPortCosmoConstant(E)) {
++      ExprResult ER = E;
++      if (CondType->isIntegerType() && !CondType->isEnumeralType())
++        ER = PerformImplicitConversion(E, CondType, AssignmentAction::Converting);
++      if (!ER.isInvalid())
++        ER = ActOnFinishFullExpr(ER.get(), ER.get()->getExprLoc(), false);
++      if (!ER.isInvalid())
++        sws->setNonConstCaseExists();
++      return ER;
++    }
++
+     if (getLangOpts().CPlusPlus11) {
+       // C++11 [stmt.switch]p2: the constant-expression shall be a converted
+       // constant expression of the promoted type of the switch condition.
+@@ -515,8 +563,17 @@ Sema::ActOnCaseExpr(SourceLocation CaseLoc, ExprResult Val) {
      }
  
      ExprResult ER = E;
@@ -779,12 +896,25 @@ index 4d12b6c72..c150b4c63 100644
      if (!ER.isInvalid())
        ER = DefaultLvalueConversion(ER.get());
      if (!ER.isInvalid())
-@@ -1342,6 +1387,16 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
+@@ -643,6 +700,8 @@ Sema::ActOnLabelStmt(SourceLocation IdentLoc, LabelDecl *TheDecl,
+   // Otherwise, things are good.  Fill in the declaration and return it.
+   LabelStmt *LS = new (Context) LabelStmt(IdentLoc, TheDecl, SubStmt);
+   TheDecl->setStmt(LS);
++  if (getLangOpts().PortCosmo)
++    RetargetNamedBreaks(LS);
+   if (!TheDecl->isGnuLocal()) {
+     TheDecl->setLocStart(IdentLoc);
+     if (!TheDecl->isMSAsmLabel()) {
+@@ -1342,6 +1401,20 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
  
    SS->setBody(BodyStmt);
  
 +  if (SS->nonConstCaseExists()) {
 +    if (getLangOpts().PortCosmo) {
++      // a template's switch is rewritten when it's instantiated, which checks
++      // its cases again
++      if (CurContext->isDependentContext())
++        return SS;
 +      Diag(SS->getBeginLoc(), diag::note_nonconst_switch);
 +      return RewriteSwitchToIfStmt(SwitchLoc, Switch, BodyStmt,
 +                                   CaseListIsIncomplete);

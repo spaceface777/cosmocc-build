@@ -49,7 +49,7 @@ other commands in `elf.sh`. Repeat after applying each patch on its own.
 | Patch | Check |
 |---|---|
 | 0001 | Build LLVM on Cosmopolitan. Invoke Clang through a symlink and check `-print-resource-dir`. The resource directory must be relative to the real bundle. |
-| 0002 | Run `target.sh` to exercise run-time constants in static initializers and switch labels. |
+| 0002 | Run `target.sh` to exercise run-time constants in static initializers and switch labels, and [driver.sh](../driver.sh) (run-time constants as case labels). LLVM 23.1.6 with the earlier patch (release 2026.12.06-97) gave wrong results for an ordinary switch inside such a switch, and for `break NAME` out of a loop around one. It crashed on `break NAME` out of the switch, and rejected the labels in C++. A local `static const` array of such constants read as zeros. |
 | 0003 | The target queries in [driver.sh](../driver.sh) must print the Cosmopolitan triples. |
 | 0004 | Run `target.sh`. AArch64 must keep `x28` free (0021 reads the thread pointer). |
 | 0005 | Run `target.sh`. x86-64 must call a TLS helper for the thread pointer. |
