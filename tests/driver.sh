@@ -492,7 +492,7 @@ EOF
   ok "$comp $a: -fopenmp"
 
   # the compilers' own code is right, before any fixupobj: TLS through cosmo's thread pointer
-  # (the __cosmo_tp_xN accessors on aarch64, the __get_tls helpers on x86-64), and GCC's nested
+  # (the __get_tls_xN accessors on aarch64, the __get_tls helpers on x86-64), and GCC's nested
   # functions, whose static chain must not be x18, which macOS and Windows keep (called
   # directly: a trampoline, for a nested function's address, would need an executable stack)
   printf '%s\n' '#include <stdio.h>' '_Thread_local int tv = 40;' 'int *tvp(void) { return &tv; }' \
@@ -503,7 +503,7 @@ EOF
   "$cc" -O2 -S -o "$o/tls $a.s" "$o/tls $a.c"
   if [ "$a" = aarch64 ]; then
     ! grep -q tpidr_el0 "$o/tls $a.s"
-    grep -Eq 'bl[[:space:]]+__cosmo_tp_x[0-9]+' "$o/tls $a.s"
+    grep -Eq 'bl[[:space:]]+__get_tls_x[0-9]+' "$o/tls $a.s"
     ! grep -qwE 'x18|w18' "$o/tls $a.s"
   else
     ! grep -q '%fs:' "$o/tls $a.s"

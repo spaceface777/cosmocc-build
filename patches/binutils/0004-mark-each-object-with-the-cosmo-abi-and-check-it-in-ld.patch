@@ -84,7 +84,7 @@ diff --git a/include/elf/common.h b/include/elf/common.h
 +   clang) and GCC have the same numbers.  */
 +#define NT_COSMO_ABI		1
 +#define COSMO_ABI_X86_64	1
-+#define COSMO_ABI_AARCH64	1
++#define COSMO_ABI_AARCH64	2
 +
  #define GNU_BUILD_ATTRIBUTE_TYPE_NUMERIC	'*'
  #define GNU_BUILD_ATTRIBUTE_TYPE_STRING		'$'

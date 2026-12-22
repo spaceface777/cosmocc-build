@@ -17,7 +17,7 @@ index ac97dd7a9..90f9764e3 100644
 +	/* Cosmopolitan's object ABI on AArch64, which	\
 +	   the libc requires: binutils' COSMO_ABI_AARCH64.  */	\
 +	if (DEFAULT_LIBC == LIBC_COSMO)		\
-+	  builtin_define ("__COSMO_ABI__=1");	\
++	  builtin_define ("__COSMO_ABI__=2");	\
      }						\
    while (0)
  

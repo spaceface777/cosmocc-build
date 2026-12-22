@@ -292,7 +292,7 @@ diff --git a/llvm/include/llvm/BinaryFormat/ELF.h b/llvm/include/llvm/BinaryForm
 +  case EM_X86_64:
 +    return 1;
 +  case EM_AARCH64:
-+    return 1;
++    return 2;
 +  default:
 +    return 0;
 +  }

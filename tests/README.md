@@ -27,7 +27,7 @@ whether the patched source builds with the affected compiler and configuration.
 |---|---|
 | 0001 | Run [driver.sh](driver.sh) (run-time constants as case labels): without jart's three fixes, g++ rejects `case AF_INET6:`, and `break NAME` in such a switch crashes cc1 or leaves the wrong statement. |
 | 0011 | Run [abi.sh](abi.sh): `__COSMO_ABI__` is the libc's version (`include/libc/elf/cosmoabi.h`) for both targets. |
-| 0012 | Run `tests/llvm/target.sh` and [driver.sh](driver.sh) (TLS): AArch64 code calls `__cosmo_tp_xN` for the thread pointer, at `-O2` and `-O0`, and never reads `tpidr_el0`. |
+| 0012 | Run `tests/llvm/target.sh` and [driver.sh](driver.sh) (TLS): AArch64 code calls `__get_tls_xN` for the thread pointer, at `-O2` and `-O0`, and never reads `tpidr_el0`. |
 
 ## GNU userland
 

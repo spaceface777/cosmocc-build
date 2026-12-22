@@ -55,7 +55,7 @@ for arch in x86_64 aarch64; do
       for opt in -O2 -O0; do
         "$cc" $opt -c "$work/tls.c" -o "$work/tls.o"
         "$bin/$arch-unknown-cosmo-objdump" -dr "$work/tls.o" >"$work/tls.dis"
-        grep -Eq 'CALL26[[:space:]]+__cosmo_tp_x[0-9]+' "$work/tls.dis"
+        grep -Eq 'CALL26[[:space:]]+__get_tls_x[0-9]+' "$work/tls.dis"
         ! grep -q tpidr_el0 "$work/tls.dis"
       done ;;
   esac

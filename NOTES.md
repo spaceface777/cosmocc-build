@@ -194,9 +194,11 @@ with the libc's header.
 
 Code gets the thread pointer from the libc, since no one register holds it on every system:
 x86-64 code calls `__get_tls_<reg>` (GCC 0003, LLVM 0005), and AArch64 code calls
-`__cosmo_tp_xN`, the accessor of the register that receives it (GCC 0012, LLVM 0021). Both
-leave every other register and the flags alone, except x16, x17 and x30 on AArch64. AArch64's
-ABI 1 also reserves x28, which the libc still sets to the thread pointer; ABI 2 frees it.
+`__get_tls_xN`, the accessor of the register that receives it (GCC 0012, LLVM 0021). Both
+leave every other register and the flags alone. On AArch64 the call itself changes x30, and
+x16 and x17 if the linker needs a veneer. The accessors have upstream's names since AArch64's
+ABI 2; in ABI 1 they were `__cosmo_tp_xN`. Both reserve x28, which the libc still sets to the
+thread pointer for old code, but stops reading once a program has started.
 
 CI starts expensive XZ compression in independent producer-local runners, not after the
 nine packages have finished. Each libc's target libraries and headers, and each deps job's

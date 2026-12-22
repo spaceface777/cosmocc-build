@@ -4,8 +4,9 @@ Cosmopolitan programs run on Linux, FreeBSD, macOS and Windows, which each
 keep the thread pointer elsewhere: tpidr_el0, a slot of the TSD that
 tpidrro_el0 points to (XNU changes tpidr_el0), or a TLS slot of the TEB
 (x18). Only the C library knows: it has an accessor for each register N,
-__cosmo_tp_xN (libc/sysv/tlsasm.S), which returns the thread pointer in
-xN and clobbers x16, x17 and x30 (its call), not even the flags.
+__get_tls_xN (libc/sysv/tlsasm.S), which returns the thread pointer in
+xN and changes nothing else, not even the flags. The call to it changes x30,
+and x16 and x17 if the linker needs a veneer.
 
 The thread pointer node selects COSMO_GET_TP on cosmo, over MOVbaseTLS
 (patch 0004's mov from x28): a pseudo that defines a GPR64noip register
@@ -28,8 +29,8 @@ index 1f2da924..978cd30e 100644
      return;
  
 +  case AArch64::COSMO_GET_TP: {
-+    // bl __cosmo_tp_<reg>, which returns the thread pointer in <reg>
-+    std::string Name = "__cosmo_tp_";
++    // bl __get_tls_<reg>, which returns the thread pointer in <reg>
++    std::string Name = "__get_tls_";
 +    Name += AArch64InstPrinter::getRegisterName(MI->getOperand(0).getReg());
 +    MCSymbol *Accessor = OutContext.getOrCreateSymbol(Name);
 +    EmitToStreamer(*OutStreamer,
@@ -49,7 +50,7 @@ index ce055fda..969eabf5 100644
    case AArch64::PAUTH_PROLOGUE:
    case AArch64::PAUTH_EPILOGUE:
      return outliner::InstrType::Illegal;
-+  // bl __cosmo_tp_xN changes LR, which an outlined function returns with
++  // bl __get_tls_xN changes LR, which an outlined function returns with
 +  case AArch64::COSMO_GET_TP:
 +    return outliner::InstrType::Illegal;
    }
@@ -72,8 +73,8 @@ index 51fb2e1d..623aba68 100644
                         [(set GPR64:$dst, AArch64threadpointer)]>, Sched<[WriteSys]>;
  
 +// Cosmopolitan's thread pointer, which only its C library knows where to find:
-+// bl __cosmo_tp_<dst> returns it in <dst>. The accessors clobber x16, x17 and
-+// x30 (the call), and nothing else, not even the flags, so this is a cheap call
++// bl __get_tls_<dst> returns it in <dst>. The call changes x30, and a linker
++// veneer may change x16 and x17, but nothing changes the flags, so this is cheap
 +// and not a call in the ABI's sense; a function that has one saves x30.
 +let Defs = [X16, X17, LR], hasSideEffects = 0, mayLoad = 0, mayStore = 0,
 +    isReMaterializable = 0, Size = 4, AddedComplexity = 10 in
