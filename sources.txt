@@ -17,7 +17,7 @@ host-ccache-x86_64 https://github.com/ccache/ccache/releases/download/v4.14.4/cc
 host-ccache-aarch64 https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-linux-aarch64-musl-static.tar.xz d8b20d0a43eba8c22b83c6a22ab5f752493f9daf510fc5c1439231ec622b36fb
 
 # libc: the bootstrap GCC (gcc-boot.sh) builds it, with the seed's make and build helpers
-cosmopolitan https://github.com/spaceface777/cosmopolitan/archive/dbbabbcbddcdafaceced6805d8d4c11d0ed17628.tar.gz      763e077b6a93a0f68983368094141cb2682e686ab09a72a0c7892ca57cd7e8f1
+cosmopolitan https://github.com/spaceface777/cosmopolitan/archive/aaebdeacffedcbedbdfbecd5450b0d0155960424.tar.gz      4ab5225a440fc8668ff1f6467e32ba11dc304848319590e9e80abde6573417d1
 tzcode       https://data.iana.org/time-zones/releases/tzcode2026f.tar.gz                                              5a18da01393679ef2559214dc687563f7f3d05691f6f58b7fbc0166f3e796cd6
 tzdata       https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz                                              01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d
 
