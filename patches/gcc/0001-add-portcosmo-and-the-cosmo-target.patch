@@ -4,6 +4,18 @@ Gautham Venkatasubramanian (ahgamut)'s gcc branch portcosmo-14.1, all 8 commits 
 of releases/gcc-14.1.0, cherry-picked onto releases/gcc-16.2.0 and squashed.
 https://github.com/ahgamut/gcc/tree/portcosmo-14.1
 
+With the three fixes of Justin Tunney (jart)'s gcc branch portcosmo-16.2, which has the same
+8 commits: 87d91c9cf (g++ lost the rewritten switch of a function that is nothing but a switch,
+and emitted a trap), c070967ab (since GCC 16, g++ rejected every case label that is a run-time
+constant, such as AF_INET6) and 7cb3f6c27 (a C2y labeled break in a rewritten
+switch crashed cc1, or left the switch instead of the loop that it named).
+https://github.com/jart/gcc/tree/portcosmo-16.2
+
+And one of ours: compare the switch's operand with the constant in the operand's type. A switch on
+a long with an int constant, as they are, crashed cc1 and cc1plus at -O0.
+
+Test: tests/driver.sh (run-time constants as case labels).
+
 diff --git a/config.sub b/config.sub
 index 38f3d037a..a087cb54f 100755
 --- a/config.sub
@@ -214,10 +226,10 @@ index 3d96a73ec..3a49c2fa0 100644
  Recognize C++ keywords like \"compl\" and \"xor\".
 diff --git a/gcc/c-family/ifswitch.cc b/gcc/c-family/ifswitch.cc
 new file mode 100644
-index 000000000..929cc765e
+index 000000000..80b25bf86
 --- /dev/null
 +++ b/gcc/c-family/ifswitch.cc
-@@ -0,0 +1,277 @@
+@@ -0,0 +1,307 @@
 +/*- mode:c++;indent-tabs-mode:nil;c-basic-offset:2;tab-width:8;coding:utf-8 -*-│
 +│vi: set net ft=c++ ts=2 sts=2 sw=2 fenc=utf-8                              :vi│
 +╞══════════════════════════════════════════════════════════════════════════════╡
@@ -326,6 +338,8 @@ index 000000000..929cc765e
 +      DEBUGF("modded case\n");
 +      result =
 +          build_modded_label(ctx->switchcount, use->name, EXPR_LOCATION(t));
++      /* the constant has its own type, e.g. int in a switch on a long */
++      replacement = fold_convert(TREE_TYPE(swcond), replacement);
 +      ifs->safe_push(build_modded_if_stmt(
 +          build2(EQ_EXPR, integer_type_node, swcond, replacement),
 +          build1(GOTO_EXPR, void_type_node, LABEL_EXPR_LABEL(result))));
@@ -396,6 +410,13 @@ index 000000000..929cc765e
 +          *check_subtree = 0;
 +          break;
 +      case BREAK_STMT:
++        if (BREAK_NAME(*tp)) {
++          /* C2y `break name`. if it names this switch, then it was already
++           * rewritten by internal_named_break_stmts(). otherwise it targets
++           * some enclosing loop or switch, so it must be left alone. */
++          *check_subtree = 0;
++          break;
++        }
 +        swt->break_count += 1;
 +        /* replace the break statement with a goto to the end */
 +        *tp = build1(GOTO_EXPR, void_type_node, LABEL_EXPR_LABEL(swt->exit_label));
@@ -416,6 +437,23 @@ index 000000000..929cc765e
 +        *check_subtree = 0;
 +  }
 +
++  return NULL_TREE;
++}
++
++/* handles C2y labeled breaks, e.g. `foo: switch (x) { ... break foo; }`.
++ * unlike a plain break, these may be nested at any depth within loops
++ * and other switches, so internal_break_stmts() can't find them all. */
++struct swmod_named_ctx {
++    tree name;
++    tree exit_label;
++};
++
++tree internal_named_break_stmts(tree *tp, int *check_subtree, void *data) {
++  struct swmod_named_ctx *nmd = (struct swmod_named_ctx *)data;
++  if (TREE_CODE(*tp) == BREAK_STMT && BREAK_NAME(*tp) == nmd->name) {
++      *tp = build1(GOTO_EXPR, void_type_node, LABEL_EXPR_LABEL(nmd->exit_label));
++      *check_subtree = 0;
++  }
 +  return NULL_TREE;
 +}
 +
@@ -444,6 +482,10 @@ index 000000000..929cc765e
 +   * only need to worry about top-level break statements.
 +   */
 +  walk_tree_without_duplicates(&(mod.swbody), internal_case_labels, &mod);
++  if (SWITCH_STMT_NAME(swexpr)) {
++    struct swmod_named_ctx nmd = {SWITCH_STMT_NAME(swexpr), mod.exit_label};
++    walk_tree_without_duplicates(&(mod.swbody), internal_named_break_stmts, &nmd);
++  }
 +  walk_tree_without_duplicates(&(mod.swbody), internal_break_stmts, &mod);
 +
 +  /* add all the if statements to the start of the switch body */
@@ -1601,10 +1643,10 @@ index 000000000..0bae0961c
 +#endif /* SUBCONTEXT_H */
 diff --git a/gcc/c-family/unpatch_ast.cc b/gcc/c-family/unpatch_ast.cc
 new file mode 100644
-index 000000000..7b3254c80
+index 000000000..e61442b4c
 --- /dev/null
 +++ b/gcc/c-family/unpatch_ast.cc
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,119 @@
 +/*- mode:c++;indent-tabs-mode:nil;c-basic-offset:2;tab-width:8;coding:utf-8 -*-│
 +│vi: set net ft=c++ ts=2 sts=2 sw=2 fenc=utf-8                              :vi│
 +╞══════════════════════════════════════════════════════════════════════════════╡
@@ -1711,6 +1753,10 @@ index 000000000..7b3254c80
 +        t2 = DECL_SAVED_TREE(t);
 +        ctx->prev = NULL;
 +        walk_tree_without_duplicates(&t2, check_usage, ctx);
++        /* if the function body is nothing but a switch statement,
++         * then the root of the tree is what got rewritten. this
++         * happens in c++, which unwraps singleton statements. */
++        DECL_SAVED_TREE(t) = t2;
 +        /* now at this stage, all uses of our macros have been
 +         * fixed, INCLUDING case labels. Let's confirm that: */
 +        check_context_clear(ctx, MAX_LOCATION_T);
@@ -2078,7 +2124,7 @@ index e262854fa..397dc66a2 100644
  ifeq ($(if $(wildcard ../stage_current),$(shell cat \
    ../stage_current)),stageautofeedback)
 diff --git a/gcc/cp/constexpr.cc b/gcc/cp/constexpr.cc
-index 7a09f2947..a82722256 100644
+index 7a09f2947..cd538d903 100644
 --- a/gcc/cp/constexpr.cc
 +++ b/gcc/cp/constexpr.cc
 @@ -42,6 +42,7 @@ along with GCC; see the file COPYING3.  If not see
@@ -2110,6 +2156,23 @@ index 7a09f2947..a82722256 100644
  	  *non_constant_p = true;
  	}
        break;
+@@ -11206,8 +11217,14 @@ cxx_eval_outermost_constant_expr (tree t, bool allow_non_constant,
+       return r;
+     }
+ 
+-  /* Check we are not trying to return the wrong type.  */
+-  if (!same_type_ignoring_top_level_qualifiers_p (type, TREE_TYPE (r)))
++  /* Check we are not trying to return the wrong type.  With -fportcosmo the
++     placeholder for a runtime constant is deliberately a wide integer, so that
++     it isn't truncated when the constant has a type such as short.  */
++  if (!same_type_ignoring_top_level_qualifiers_p (type, TREE_TYPE (r))
++      && !(flag_portcosmo
++	   && TREE_CODE (r) == INTEGER_CST
++	   && TREE_CODE (t) != INTEGER_CST
++	   && INTEGRAL_OR_ENUMERATION_TYPE_P (type)))
+     {
+       /* If so, this is not a constant expression.  */
+       if (!allow_non_constant)
 diff --git a/gcc/cp/decl.cc b/gcc/cp/decl.cc
 index 095cef2f2..8b67c949b 100644
 --- a/gcc/cp/decl.cc

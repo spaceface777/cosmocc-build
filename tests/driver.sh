@@ -80,6 +80,103 @@ __attribute__((noinline)) int init(void) {
 }
 int main(void) { dirty(); int n = init(); printf("%d\n", n); return n != 0; }
 EOF
+# Case labels that are constants only at run time, which -fportcosmo rewrites into ifs: around an
+# ordinary switch, in C++, in a function that is nothing but the switch, in a template, and with C2y
+# breaks that name the switch or a loop around it.
+cat >"$d/cases.cc" <<'EOF'
+#include <stdio.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+__attribute__((noinline)) int only(int x) {
+  switch (x) {
+    case AF_INET6: return 30;
+    default: return 1;
+  }
+}
+__attribute__((noinline)) int more(int x) {
+  int r = 0;
+  switch (x) {
+    case MAP_ANONYMOUS: r = 10; break;
+    default: r = 1;
+  }
+  return r;
+}
+template <class T>
+__attribute__((noinline)) int tmpl(T x) {
+  switch (x) {
+    case AF_INET6: return -1;
+    default: return 1;
+  }
+}
+int main() {
+  printf("%d\n", only(AF_INET6) + only(-5) + more(MAP_ANONYMOUS) + more(-5) + tmpl(AF_INET6) +
+                     tmpl(-5L));
+}
+EOF
+cat >"$d/cases.c" <<'EOF'
+#include <stdio.h>
+#include <sys/socket.h>
+__attribute__((noinline)) int f(int x) {
+  int r = 0;
+sw:
+  switch (x) {
+    case AF_INET6:
+      for (;;) {
+        r = 41;
+        break sw;
+      }
+      r = 99;
+      break;
+    default:
+      r = 1;
+  }
+  return r;
+}
+__attribute__((noinline)) int g(int x) {
+  int r = 0;
+loop:
+  for (;;) {
+    switch (x) {
+      case AF_INET6:
+        r = -1;
+        break loop;
+      default:
+        r = 0;
+    }
+    r += 1;
+    break;
+  }
+  return r;
+}
+__attribute__((noinline)) int h(int x, int y) {
+  int r = 0;
+  switch (x) {
+    case AF_INET6:
+      switch (y) {
+        case 1: r = 10; break;
+        case 2: r = 20; break;
+        default: r = 30;
+      }
+      r += 1;
+      break;
+    default:
+      r = 5;
+  }
+  return r;
+}
+// a local table of them, which is filled in when the function first runs
+__attribute__((noinline)) int table(int i) {
+  static const int t[] = {5, AF_INET6};
+  return t[i];
+}
+int main(void) {
+  if (table(0) != 5 || table(1) != AF_INET6)
+    return 1;
+  if (h(AF_INET6, 1) != 11 || h(AF_INET6, 2) != 21 || h(AF_INET6, 3) != 31 || h(1, 1) != 5)
+    return 1;
+  printf("%d\n", f(AF_INET6) + f(-5) + g(AF_INET6) + g(-5));
+}
+EOF
 # A zip asset (zipobj), which the program reads from its own /zip: the drivers finish the zip
 # after linking (zipcopy -f), for the program, zipcopy and apelink.
 printf '42\n' >"$d/asset.txt"
@@ -276,6 +373,17 @@ EOF
       fi
     done
     ok "$comp $a: a failed ThinLTO codegen leaves nothing in the cache"
+  fi
+
+  # case labels that are constants only at run time (gcc 0001; not yet Clang)
+  if [ "$comp" = gcc ]; then
+    for opt in -O0 -O2; do
+      "$cxx" $opt -o "$o/casesxx$opt $a.com" "$d/cases.cc"
+      check "$o/casesxx$opt $a.com" "$a"
+      "$cc" $opt -std=c2y -o "$o/cases$opt $a.com" "$d/cases.c"
+      check "$o/cases$opt $a.com" "$a"
+    done
+    ok "$comp $a: run-time constants as case labels, around a switch, in C++, with labeled breaks"
   fi
 
   # section names with a space (from __FILE__, as Zephyr builds them) and other characters
