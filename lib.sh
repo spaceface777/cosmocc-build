@@ -545,7 +545,8 @@ cosmo() {
     cosmo_tc=$cosmo_w
   fi
   env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS V=0 "${COSMO_MAKE:?}" -C "$SRC/cosmopolitan" \
-    COSMOCC="$cosmo_tc" TOOLCHAIN="$cosmo_tc/bin/$ARCH-linux-cosmo-" CONFIG_TARGET_ARCH= CCFLAGS="-Wno-error $GZFLAGS" "$@"
+    COSMOCC="$cosmo_tc" TOOLCHAIN="$cosmo_tc/bin/$ARCH-linux-cosmo-" CONFIG_TARGET_ARCH= TLSCC= \
+    CCFLAGS="-Wno-error $GZFLAGS" "$@"
 }
 
 # libc_src: fresh cosmopolitan sources, with current time zone data

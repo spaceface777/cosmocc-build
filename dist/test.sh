@@ -45,13 +45,13 @@ else
     clean sh "$DIST/install.sh" --archive "$archive" --dir "$I"
 fi
 check "aliases match the manifest" clean "$I/bin/ape" "$I/bin/cosmocc-env.exe" check
-check "loader installed as ~/.ape-1.12" test -x "$W/home/.ape-1.12"
+check "loader installed as ~/.ape-1.50" test -x "$W/home/.ape-1.50"
 # The loader's private program copies and its clones named after programs (ape-m1.c) may stay.
 check "no installer files left in TMPDIR" sh -c '
-  [ -z "$(find "$1" -mindepth 1 -maxdepth 1 ! -name ".ape-1.12-copy-*" ! -name .ape-1.12.d \
+  [ -z "$(find "$1" -mindepth 1 -maxdepth 1 ! -name ".ape-1.50-copy-*" ! -name .ape-1.50.d \
     -print)" ]' sh "$W/tmp"
 check "second run" clean sh "$DIST/install.sh" --archive "$archive" --dir "$I"
-check "second run keeps ~/.ape-1.12" grep -q 'home_loader.*kept' "$I/share/cosmocc/installed"
+check "second run keeps ~/.ape-1.50" grep -q 'home_loader.*kept' "$I/share/cosmocc/installed"
 check "no staging directories left" sh -c "[ \"\$(ls '$W/My Tools')\" = cosmocc ]"
 
 # An unrelated directory is never replaced.
@@ -195,12 +195,12 @@ check "#!/usr/bin/env scripts with bundle interpreters" clean bash -c '
   . "$1/activate"; printf "#!/usr/bin/env bash\necho \$BASH_VERSION\n" >"$2/envbash"; chmod +x "$2/envbash"
   case $("$2/envbash") in 5.*) ;; *) exit 1 ;; esac' sh "$I" "$W/work"
 
-# Cosmo callers without ~/.ape-1.12: execve() falls back to sh, which finds ape on PATH.
-mv "$W/home/.ape-1.12" "$W/home/.ape-1.12.away"
-check "cosmo callers without ~/.ape-1.12" clean bash -c '
-  . "$1/activate"; sh -c "make --version" >/dev/null && [ ! -e "$HOME/.ape-1.12" ] &&
-  [ ! -e "$TMPDIR/.ape-1.12" ]' sh "$I"
-mv "$W/home/.ape-1.12.away" "$W/home/.ape-1.12"
+# Cosmo callers without ~/.ape-1.50: execve() falls back to sh, which finds ape on PATH.
+mv "$W/home/.ape-1.50" "$W/home/.ape-1.50.away"
+check "cosmo callers without ~/.ape-1.50" clean bash -c '
+  . "$1/activate"; sh -c "make --version" >/dev/null && [ ! -e "$HOME/.ape-1.50" ] &&
+  [ ! -e "$TMPDIR/.ape-1.50" ]' sh "$I"
+mv "$W/home/.ape-1.50.away" "$W/home/.ape-1.50"
 
 # Relocation: the aliases are relative.
 chmod u+w "$W/My Tools"
@@ -321,7 +321,7 @@ check "a project's own target system wins" clean bash -c '
 if [ -n "$macos" ]; then
   universal() { file "$1" | grep -q 'universal binary with 2 architectures'; }
   check "bin/ape.macho is universal" universal "$K/bin/ape.macho"
-  check "~/.ape-1.12 is bin/ape.macho" cmp "$K/bin/ape.macho" "$W/home/.ape-1.12"
+  check "~/.ape-1.50 is bin/ape.macho" cmp "$K/bin/ape.macho" "$W/home/.ape-1.50"
   printf '#include <unistd.h>\nint main(void) { sleep(2); }\n' >"$W/work/sleeper.c"
   printf '#include <stdio.h>\n#include <sys/utsname.h>\nint main(void) {\n  struct utsname u;\n  return uname(&u) || puts(u.machine) < 0;\n}\n' \
     >"$W/work/machine.c"
@@ -329,11 +329,11 @@ if [ -n "$macos" ]; then
     cd "$2" && . "$1/activate" && fatcosmocc -o sleeper sleeper.c && fatcosmocc -o machine machine.c &&
     x86_64-unknown-cosmo-cc -o machine-x86.com machine.c' sh "$K" "$W/work"
   mkdir "$W/fresh"
-  u='file "$2/.ape-1.12" | grep -q "universal binary with 2 architectures"'
+  u='file "$2/.ape-1.50" | grep -q "universal binary with 2 architectures"'
   check "a program installs the universal loader" clean bash -c '
     cd "$1" && export TMPDIR="$2" HOME="$2" && ./sleeper && eval "$3"' sh "$W/work" "$W/fresh" "$u"
   check "a program's process is named after it" clean bash -c '
-    cd "$1" && export TMPDIR="$2" HOME="$2" && [ -x "$2/.ape-1.12.d/sleeper" ] &&
+    cd "$1" && export TMPDIR="$2" HOME="$2" && [ -x "$2/.ape-1.50.d/sleeper" ] &&
     { ./sleeper & sleep 1; ps -o comm= -p $!; } | grep -q "/sleeper$"' sh "$W/work" "$W/fresh"
   check "a cosmo program starts it under its name" clean bash -c '
     cd "$2" && export TMPDIR="$3" HOME="$3" &&
@@ -343,7 +343,7 @@ if [ -n "$macos" ]; then
     rm -rf "$W/fresh" && mkdir "$W/fresh"
     check "an x86-64 program from ape.S installs bin/ape.macho" clean bash -c '
       cd "$1" && export TMPDIR="$2" HOME="$2" && cp machine-x86.com before.com &&
-      arch -x86_64 /bin/sh ./machine-x86.com && cmp "$3" "$2/.ape-1.12" &&
+      arch -x86_64 /bin/sh ./machine-x86.com && cmp "$3" "$2/.ape-1.50" &&
       cmp before.com machine-x86.com' sh "$W/work" "$W/fresh" "$K/bin/ape.macho"
     [ "$(uname -m)" = arm64 ] && check "after it, a program runs natively" clean bash -c '
       cd "$1" && export TMPDIR="$2" HOME="$2" && [ "$(./machine)" = aarch64 ]' sh "$W/work" "$W/fresh"

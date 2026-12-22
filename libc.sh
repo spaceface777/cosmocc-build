@@ -12,32 +12,30 @@ LICENSES="cosmopolitan tzdata"  # what the output holds: not the compiler, nor t
 
 # The programs that cosmo's make runs from $(COSMOCC)/bin (its Makefile's BOOTSTRAP): the seed
 # release's first, then the tree's own (build)
-HELPERS="ar chmod compile cp echo gzip mkdir package rm touch objbincopy pecheck zipcopy zipobj"
+HELPERS="ar chmod compile cp echo gzip mkdir package rm touch fixupobj mkdeps objbincopy pecheck
+  zipcopy zipobj"
 
 # The shipped library modes. The empty mode is the default.
 MODES=" tiny sysv optlinux tinylinux"
 
 # cosmopolitan's host tools, installed into bin/ as in its tool/cosmocc/package.sh
-COSMO_TOOLS="apelink assimilate fixupobj mkdeps mktemper march-native objbincopy pecheck resymbol
+COSMO_TOOLS="apelink assimilate elf2pe fixupobj mkdeps mktemper march-native objbincopy pecheck resymbol
   zipcopy zipobj cocmd tlscc ar chmod compile cp echo gzip mkdir package rm sha256sum touch"
 
 # Install headers, wrappers, loaders, and tools. Use the default mode for
 # shipped tools so they support tracing. apelink leaves DWARF in the build tree.
-# Each build names the toolchain's fixupobj: the Makefile's default, the tree's prebuilt
-# build/bootstrap/fixupobj, breaks x86-64 programs with ifuncs (cp, echo, assimilate: see stage 1).
 install_cosmo() {
-  local t dest m d x f
+  local t dest m d x
   t=$1 dest=$2 m=$3
   d=$ARCH
-  f=FIXUPOBJ=$t/bin/fixupobj
-  cosmo "$t" m=$d "$f" o/cosmocc.h.txt o/$d/ape/ape.elf
+  cosmo "$t" m=$d o/cosmocc.h.txt o/$d/ape/ape.elf
   # macOS's loaders, for either architecture's libc: the arm64 clang driver links bin/ape.macho
   # into its APEs (patches/llvm/0006), as the tool jobs' toolchain does on AArch64 too
-  (ARCH=x86_64; cosmo "$t" m=x86_64 "$f" o/x86_64/ape/ape.macho o/x86_64/ape/ape.universal)
+  (ARCH=x86_64; cosmo "$t" m=x86_64 o/x86_64/ape/ape.macho o/x86_64/ape/ape.universal)
   # Windows on ARM64's loader, for either architecture's libc: apelink -W makes it the PE image of
   # an AArch64 APE, and stores it in a fat one for the x86-64 program to start it with
-  (ARCH=aarch64; cosmo "$t" m=aarch64 "$f" o/aarch64/ape/ape-arm64.exe)
-  cosmo "$t" m=$m "$f" o/$m/third_party/ctags/ctags.dbg \
+  (ARCH=aarch64; cosmo "$t" m=aarch64 o/aarch64/ape/ape-arm64.exe)
+  cosmo "$t" m=$m o/$m/third_party/ctags/ctags.dbg \
     $(for x in $COSMO_TOOLS; do echo o/$m/tool/build/$x.dbg; done)
   cd "$SRC/cosmopolitan"
 
@@ -107,11 +105,9 @@ build() {
     cp -f "$SRC/seed-$ARCH/bin/$(helper $x)" "$TC/bin/"
   done
 
-  # Stage 1: the tree's own helpers, and our fixupobj, which then post-processes every library
-  # mode: the source tree's bootstrap fixupobj still writes x86-64 ifunc code and hides the
-  # IRELATIVE relocations that the libc now applies (cosmopolitan change 0115). Stage 2, a fresh
-  # source tree with them, builds what the job installs: nothing of it comes from the seed's
-  # helpers, or from an object that the bootstrap fixupobj processed. Stage 1 links without the
+  # Stage 1: the tree's own helpers, with the seed's. Stage 2, a fresh source tree with them,
+  # builds what the job installs: nothing of it comes from the seed's helpers, or from an object
+  # that the seed's fixupobj processed. Stage 1 links without the
   # check of the object ABI (binutils' patch 0004): the seed's zipobj marks its objects, which
   # hold data alone, with the seed's version, or none.
   # Nor does it check the packages (PKG): the seed's package counts AArch64's thread pointer
@@ -120,10 +116,9 @@ build() {
   printf '#!/bin/sh\nwhile [ $# -gt 1 ] && [ "$1" != -o ]; do shift; done\n: >"$2"\n' \
     >"$B/nopackage"
   chmod +x "$B/nopackage"
-  cosmo "$TC" m=$ARCH-optlinux FIXUPOBJ=build/bootstrap/fixupobj LDFLAGS="-z nocosmo-abi" \
+  cosmo "$TC" m=$ARCH-optlinux LDFLAGS="-z nocosmo-abi" \
     PKG="$B/nopackage" \
-    $(for x in fixupobj $HELPERS; do echo o/$ARCH-optlinux/tool/build/$x.dbg; done)
-  cp -f "$SRC/cosmopolitan/o/$ARCH-optlinux/tool/build/fixupobj.dbg" "$TC/bin/fixupobj"
+    $(for x in $HELPERS; do echo o/$ARCH-optlinux/tool/build/$x.dbg; done)
   for x in $HELPERS; do
     cp -f "$SRC/cosmopolitan/o/$ARCH-optlinux/tool/build/$x.dbg" "$TC/bin/$(helper $x)"
   done
