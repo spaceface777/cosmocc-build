@@ -274,6 +274,10 @@ int main(int argc, char *argv[]) {
       Add(&cflags, "-mno-tls-direct-seg-refs");
       Add(&cppflags, "-mno-red-zone");
     }
+    // the tiny C library is built without the x87, which changes long
+    // double's ABI. the preprocessor defines LDBL_* by it
+    if (!strcmp(mode, "tiny"))
+      Add(&cppflags, "-mlong-double-64");
     Add(&ldflags, Cat3("-Wl,-T,", lib, "/ape.lds"));
     Add(&ldflags, "-Wl,-z,common-page-size=4096");
   } else {

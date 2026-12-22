@@ -64,7 +64,7 @@ diff --git a/clang/lib/Driver/ToolChains/Cosmo.cpp b/clang/lib/Driver/ToolChains
 index e8332f47..aac2a1ef 100644
 --- a/clang/lib/Driver/ToolChains/Cosmo.cpp
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -330,6 +330,9 @@ void cosmo::Linker::ConstructJob(Compilation &C, const JobAction &JA,
+@@ -339,6 +339,9 @@ void cosmo::Linker::ConstructJob(Compilation &C, const JobAction &JA,
    CmdArgs.push_back("-static");
    CmdArgs.push_back("-z");
    CmdArgs.push_back("noexecstack");

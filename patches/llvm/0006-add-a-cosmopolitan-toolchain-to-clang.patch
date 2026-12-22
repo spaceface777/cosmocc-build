@@ -265,7 +265,7 @@ new file mode 100644
 index 000000000..e8332f470
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/Cosmo.cpp
-@@ -0,0 +1,446 @@
+@@ -0,0 +1,455 @@
 +//===--- Cosmo.cpp - Cosmopolitan Libc ToolChain ----------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -521,6 +521,15 @@ index 000000000..e8332f470
 +  // -mno-ftrace decide for every architecture, -fpatchable-function-entry=
 +  // for the one that it's given to
 +  StringRef Mode = getMode(DriverArgs);
++
++  // the tiny C library is built without the x87, which changes long double's
++  // ABI
++  if (isX86(*this) && Mode == "tiny" &&
++      !DriverArgs.hasArg(options::OPT_mlong_double_64,
++                         options::OPT_mlong_double_80,
++                         options::OPT_mlong_double_128))
++    CC1Args.push_back("-mlong-double-64");
++
 +  bool SizeOpt = optimizesForSize(DriverArgs);
 +  bool Ftrace = DriverArgs.hasFlag(
 +      options::OPT_mftrace, options::OPT_mno_ftrace,

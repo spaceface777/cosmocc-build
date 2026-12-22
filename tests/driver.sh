@@ -474,6 +474,15 @@ EOF
   check "$o/temps $a.com" "$a"
   ok "$comp $a: -E without normalize.inc, and -save-temps"
 
+  # -mtiny: its C library is built without the x87, so long double is a double on x86-64
+  case $a in x86_64) mant=53 ld='%.0Lf\n' v=x ;; *) mant=113 ld='%d\n' v='(int)x' ;; esac
+  printf '%s\n' '#include <float.h>' '#include <stdio.h>' \
+    "_Static_assert(LDBL_MANT_DIG == $mant, \"long double\");" \
+    "long double x = 42; int main(void) { printf(\"$ld\", $v); }" >"$o/ld $a.c"
+  "$cc" -mtiny -O2 -o "$o/ld $a.com" "$o/ld $a.c"
+  check "$o/ld $a.com" "$a"
+  ok "$comp $a: -mtiny's long double"
+
   # OpenMP: the C library's runtime (GCC's -fopenmp reads an empty libgomp.spec)
   printf '%s\n' '#include <omp.h>' '#include <stdio.h>' \
     'int main(void) { int n = 0;' '#pragma omp parallel reduction(+:n)' '  n++;' \
