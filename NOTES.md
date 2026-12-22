@@ -260,7 +260,8 @@ PACKAGE_PARTS still emits a complete archive as before. If a residual job retry 
 its handoffs, rerun the preparation jobs (or the workflow).
 On the default branch, it publishes changed package contents, `symtabs.tar.xz`, `bsdtar`, and
 `SHA256SUMS`, as a GitHub release that it makes the latest. `BUILD_INFO` records tool versions,
-build keys, vouches, and checks. Pruning keeps the seed and the latest two releases.
+build keys, vouches, and checks. Pruning keeps every release (`KEEP_RELEASES` in `ci.sh`). It
+deletes build-cache entries older than `CACHE_DAYS` that neither the current keys nor a release use.
 
 Before it publishes, the release job uploads every pinned source that the release `sources`
 lacks (`ci.sh mirror`), as the file that its URL names, and checks the SHA-256 of those that it
